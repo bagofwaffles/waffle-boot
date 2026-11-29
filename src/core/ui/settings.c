@@ -16,4 +16,5 @@ void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev)
 	s->mtp_macos = true;
 	s->start_menu = false;
 	s->host_link = true;
+	s->key_set = false;
 }

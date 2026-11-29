@@ -18,6 +18,7 @@ struct s15_settings {
 	bool mtp_macos;  /* S-15.174: MTP for macOS, not Windows */
 	bool start_menu; /* S-15.175: start in the boot menu */
 	bool host_link;  /* S-15.176: the host link answers */
+	bool key_set;    /* S-15.206: a trusted key is stored (S-02.114) */
 };
 
 /* S-15.173: the color's default on dev, where no setting is stored: on for
@@ -27,7 +28,8 @@ struct s15_settings {
  * is the maintainer's to confirm. */
 bool s15_color_default(const struct wb_device *dev);
 /* The defaults on dev: developer mode off, the color by
- * s15_color_default(), MTP for macOS, start in boot menu off, host link on. */
+ * s15_color_default(), MTP for macOS, start in boot menu off, host link on,
+ * no trusted key. */
 void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev);
 
 #endif /* WAFFLE_UI_SETTINGS_H */

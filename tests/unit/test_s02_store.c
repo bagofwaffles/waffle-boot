@@ -124,7 +124,7 @@ static unsigned count(char kind)
 
 static struct s02_store st(bool dev, bool color, bool mtp, bool menu)
 {
-	const struct s02_store s = { dev, color, mtp, menu, true };
+	const struct s02_store s = { dev, color, mtp, menu, true, 0u, { 0 } };
 
 	return s;
 }
@@ -133,7 +133,8 @@ static bool eq(const struct s02_store *a, const struct s02_store *b)
 {
 	return a->dev_mode == b->dev_mode && a->color == b->color &&
 	       a->mtp_macos == b->mtp_macos && a->start_menu == b->start_menu &&
-	       a->host_link == b->host_link;
+	       a->host_link == b->host_link && a->key_len == b->key_len &&
+	       memcmp(a->key, b->key, a->key_len) == 0;
 }
 
 static bool is_default(const struct s02_store *a)
@@ -209,7 +210,7 @@ static void test_decode(void)
 	memset(p, 0, sizeof(p));
 	p[0] = 0x08u;
 	n = build(b, S02_STORE_MAGIC, 1u, 1u, 9u, p, 0u);
-	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ false, false, false, true, true }));
+	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ false, false, false, true, true, 0u, { 0 } }));
 	/* the stamp: another image's record, so the defaults */
 	s.start_menu = true;
 	CHECK(!s02_store_decode(b, n, 10u, &s) && is_default(&s));
@@ -218,7 +219,7 @@ static void test_decode(void)
 	p[0] = 0xF1u;
 	p[1] = 0x55u;
 	n = build(b, S02_STORE_MAGIC, 1u, 5u, 9u, p, 0u);
-	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ true, false, false, false, false }));
+	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ true, false, false, false, false, 0u, { 0 } }));
 	p[1] = 0xFEu;
 	n = build(b, S02_STORE_MAGIC, 1u, 5u, 9u, p, 0u);
 	CHECK(s02_store_decode(b, n, 9u, &s) && s.host_link);
@@ -711,13 +712,97 @@ static void test_host_link(void)
 	CHECK(s02_store_decode(b, n, 7u, &out) && eq(&out, &s));
 	s.host_link = false;
 	n = s02_store_encode(&s, 7u, b, sizeof(b));
-	CHECK(n == S02_STORE_WRITTEN_MAX && b[6] == 2u && b[13] == S02_STORE_FLAG2_HOST_OFF);
+	CHECK(n == S02_STORE_WRITTEN + 1u && b[6] == 2u && b[13] == S02_STORE_FLAG2_HOST_OFF);
 	CHECK(s02_store_decode(b, n, 7u, &out) && eq(&out, &s) && !out.host_link);
 	CHECK(s02_store_encode(&s, 7u, b, S02_STORE_WRITTEN) == 0u);
 }
 
+/* S-02.114: the trusted key in bytes 2 on: written with its length after
+ * byte 1, read only when its length and bytes are in range and the record
+ * holds it; the other settings read either way; any other save keeps it;
+ * no copy of it stays in the scratch. */
+static void test_key(void)
+{
+	static const char key[] = "waffle bench key";
+	uint8_t b[S02_PAGE_SIZE], p[S02_STORE_PAYLOAD_MAX];
+	struct s02_store s = st(true, false, true, false), out;
+	size_t n;
+
+	CHECK(s02_store_key_ok((const uint8_t *)key, 16u));
+	CHECK(!s02_store_key_ok((const uint8_t *)key, 7u) && !s02_store_key_ok((const uint8_t *)key, 33u));
+	CHECK(!s02_store_key_ok((const uint8_t *)"bench\x1fkey", 9u));
+	CHECK(!s02_store_key_ok((const uint8_t *)"bench\x7fkey", 9u));
+	s.key_len = 16u;
+	memcpy(s.key, key, 16u);
+	n = s02_store_encode(&s, 7u, b, sizeof(b));
+	CHECK(n == S02_STORE_HEADER + 3u + 16u + S02_STORE_CRC && b[6] == 19u &&
+	      b[13] == 0u && b[14] == 16u && memcmp(b + 15, key, 16u) == 0);
+	CHECK(s02_store_decode(b, n, 7u, &out) && eq(&out, &s) && out.host_link);
+	/* with the host link off, byte 1 says so */
+	s.host_link = false;
+	n = s02_store_encode(&s, 7u, b, sizeof(b));
+	CHECK(b[13] == S02_STORE_FLAG2_HOST_OFF && s02_store_decode(b, n, 7u, &out) &&
+	      eq(&out, &s) && !out.host_link);
+	s.host_link = true;
+	/* the longest record */
+	s.key_len = S02_STORE_KEY_MAX;
+	memset(s.key, '~', S02_STORE_KEY_MAX);
+	CHECK(s02_store_encode(&s, 7u, b, sizeof(b)) == S02_STORE_WRITTEN_MAX);
+	CHECK(s02_store_encode(&s, 7u, b, S02_STORE_WRITTEN_MAX - 1u) == 0u);
+	/* a key out of range reads as none, the rest as written */
+	memset(p, 0, sizeof(p));
+	p[0] = 0x05u;
+	p[2] = 7u;
+	memcpy(p + 3, key, 7u);
+	n = build(b, S02_STORE_MAGIC, 1u, 10u, 9u, p, 0u);
+	CHECK(s02_store_decode(b, n, 9u, &out) && out.key_len == 0u && out.dev_mode && out.mtp_macos);
+	p[2] = 16u;
+	memcpy(p + 3, key, 16u);
+	n = build(b, S02_STORE_MAGIC, 1u, 18u, 9u, p, 0u);	/* N short of 3 + L */
+	CHECK(s02_store_decode(b, n, 9u, &out) && out.key_len == 0u && out.dev_mode);
+	p[3 + 4] = 0x09u;
+	n = build(b, S02_STORE_MAGIC, 1u, 19u, 9u, p, 0u);	/* a byte below 0x20 */
+	CHECK(s02_store_decode(b, n, 9u, &out) && out.key_len == 0u && out.dev_mode);
+	p[3 + 4] = (uint8_t)key[4];
+	n = build(b, S02_STORE_MAGIC, 1u, 25u, 9u, p, 0u);	/* bytes after it ignored */
+	CHECK(s02_store_decode(b, n, 9u, &out) && out.key_len == 16u && memcmp(out.key, key, 16u) == 0);
+	/* the sector: saved, read back, kept by another save, then forgotten */
+	for (unsigned k = 0; k < 2u; k++) {
+		struct s02_store with = st(false, false, true, false);
+
+		setup(k);
+		with.key_len = 16u;
+		memcpy(with.key, key, 16u);
+		CHECK(s02_store_write(&g_env, &g_run, &with) == S02_STORE_OK && only_store_written(k));
+		for (size_t i = 0; i < S02_STORE_SIZE; i++)
+			if (g_env.scratch[i] != 0u) {
+				CHECK(false);	/* the scratch wiped */
+				break;
+			}
+		CHECK(s02_store_read(&g_env, &g_run, &out) && eq(&out, &with));
+		CHECK(g_env.scratch[0] == 0u && g_env.scratch[S02_PAGE_SIZE - 1u] == 0u);
+		with.dev_mode = true;
+		CHECK(s02_store_write(&g_env, &g_run, &with) == S02_STORE_OK);
+		CHECK(s02_store_read(&g_env, &g_run, &out) && out.dev_mode && out.key_len == 16u);
+		/* the same key again writes nothing; another key is a new record */
+		ff_reset(&g_f);
+		CHECK(s02_store_write(&g_env, &g_run, &with) == S02_STORE_OK && g_f.nmut == 0u);
+		with.key[0] = 'W';
+		CHECK(s02_store_write(&g_env, &g_run, &with) == S02_STORE_OK && g_f.nmut == 1u);
+		with.key_len = 0u;
+		CHECK(s02_store_write(&g_env, &g_run, &with) == S02_STORE_OK);
+		CHECK(s02_store_read(&g_env, &g_run, &out) && out.key_len == 0u && out.dev_mode);
+		/* the factory reset's clear takes it with the rest */
+		with.key_len = 16u;
+		CHECK(s02_store_write(&g_env, &g_run, &with) == S02_STORE_OK);
+		CHECK(s02_store_clear(&g_env, &g_run) == S02_STORE_OK);
+		CHECK(!s02_store_read(&g_env, &g_run, &out) && out.key_len == 0u);
+	}
+}
+
 int main(void)
 {
+	RUN(test_key);
 	RUN(test_host_link);
 	RUN(test_place);
 	RUN(test_encode);

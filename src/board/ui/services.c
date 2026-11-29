@@ -8,6 +8,7 @@
 #include "waffle/board/boot.h"
 #include "waffle/board/emmc_bridge.h"
 #include "waffle/drivers/bf70x/core.h"
+#include "waffle/util/bytes.h"
 
 /* --- S-06: dropped frames go to the log (S-16.020) --- */
 
@@ -1618,24 +1619,70 @@ static enum s15_store_save env_settings_save(void *ctx, const struct s15_setting
 					     struct s15_settings *now)
 {
 	struct opxy_master *m = ctx;
-	const struct s02_store want = { s->dev_mode, s->color, s->mtp_macos, s->start_menu,
-					 s->host_link };
-	struct s02_store after;
-	const enum s15_store_save r = opxy_boot_store_save(m, &want, &after);
+	/* S-02.114: the trusted key goes with every save */
+	struct s02_store want = m->sv.store, after;
+	enum s15_store_save r;
 
+	want.dev_mode = s->dev_mode;
+	want.color = s->color;
+	want.mtp_macos = s->mtp_macos;
+	want.start_menu = s->start_menu;
+	want.host_link = s->host_link;
+	r = opxy_boot_store_save(m, &want, &after);
+	wb_wipe(&want, sizeof want);
+	if (after.key_len != m->sv.store.key_len ||
+	    !wb_equal(after.key, m->sv.store.key, after.key_len))
+		m->sv.key_gen++;
 	m->sv.store = after;
-	now->dev_mode = after.dev_mode;
-	now->color = after.color;
-	now->mtp_macos = after.mtp_macos;
-	now->start_menu = after.start_menu;
-	now->host_link = after.host_link;
+	wb_wipe(&after, sizeof after);
+	now->dev_mode = m->sv.store.dev_mode;
+	now->color = m->sv.store.color;
+	now->mtp_macos = m->sv.store.mtp_macos;
+	now->start_menu = m->sv.store.start_menu;
+	now->host_link = m->sv.store.host_link;
+	now->key_set = m->sv.store.key_len != 0u;
 	return r;
 }
 
-/* S-02.105 */
+/* S-02.105: the trusted key goes with the record (S-02.114) */
 static enum s15_store_save env_settings_clear(void *ctx)
 {
-	return opxy_boot_store_clear(ctx);
+	struct opxy_master *m = ctx;
+	const enum s15_store_save r = opxy_boot_store_clear(m);
+
+	if (r == S15_STORE_SAVED) {
+		wb_wipe(m->sv.store.key, sizeof m->sv.store.key);
+		m->sv.store.key_len = 0u;
+		m->sv.key_gen++;
+	}
+	return r;
+}
+
+/* S-15.206, S-02.114: the trusted key saved, or forgotten with n 0, the
+ * other settings as they are stored; every save changes the generation,
+ * so a trusted session ends (S-10c.140) */
+static enum s15_store_save env_key_save(void *ctx, const uint8_t *key, size_t n, bool *set)
+{
+	struct opxy_master *m = ctx;
+	struct s02_store want = m->sv.store, after;
+	enum s15_store_save r;
+
+	if (n > sizeof want.key)
+		n = 0u;
+	wb_wipe(want.key, sizeof want.key);
+	want.key_len = (uint8_t)n;
+	if (n != 0u)
+		wb_copy(want.key, key, n);
+	r = opxy_boot_store_save(m, &want, &after);
+	wb_wipe(&want, sizeof want);
+	m->sv.store = after;
+	wb_wipe(&after, sizeof after);
+	m->sv.key_gen++;
+	*set = m->sv.store.key_len != 0u;
+	s14_log_str(&m->sv.log, S14_INFO, S14_TAG("host"),
+		    r != S15_STORE_SAVED ? "host link: key not saved" :
+		    n != 0u ? "host link: key saved" : "host link: key forgotten");
+	return r;
 }
 #endif
 
@@ -1669,6 +1716,7 @@ void opxy_menu_env(struct opxy_master *m, struct s15_env_ops *env)
 	env->option = env_option;
 	env->settings_save = OPXY_TESTOS_OR(NULL, env_settings_save);
 	env->settings_clear = OPXY_TESTOS_OR(NULL, env_settings_clear);
+	env->key_save = OPXY_TESTOS_OR(NULL, env_key_save);	/* S-15.206 */
 	env->continue_os = OPXY_TESTOS_OR(NULL, env_continue_os);
 	env->start_log_read = env_start_log_read;
 	env->files_scan = env_files_scan;
@@ -1732,6 +1780,7 @@ void opxy_settings_read(struct opxy_master *m, struct s15_settings *s)
 	s->mtp_macos = m->sv.store.mtp_macos;
 	s->start_menu = m->sv.store.start_menu;
 	s->host_link = m->sv.store.host_link;
+	s->key_set = m->sv.store.key_len != 0u;
 }
 
 /* S-10c.057, S-16.095: the FSN from the ROM's ADI-area read; a failed read

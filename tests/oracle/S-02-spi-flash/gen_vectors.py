@@ -2054,10 +2054,16 @@ SET_DEFAULTS = 0x04                          # developer mode off, color off, MT
                                              # sector's own: the board then takes the color's by device (S-15.173)
 
 
-def set_record(flags, stamp, payload=None, version=1, length=None, magic=SET_MAGIC, crc=None):
+def set_record(flags, stamp, payload=None, version=1, length=None, magic=SET_MAGIC, crc=None, key=None):
     """S-02.096: magic, version u16, length u16, stamp u32, payload, CRC-32 over all before it. The
-    payload a writer writes: byte 0's flags, and with the host link off (0x10) byte 1, 0x01."""
-    pl = (bytes([flags & 0x0F]) + (b"\x01" if flags & 0x10 else b"")) if payload is None else payload
+    payload a writer writes: byte 0's flags, and with the host link off (0x10) byte 1, 0x01; with a trusted
+    key (S-02.114) byte 1 always, then the key's length and the key."""
+    if payload is not None:
+        pl = payload
+    elif key is not None:
+        pl = bytes([flags & 0x0F, 0x01 if flags & 0x10 else 0x00, len(key)]) + key
+    else:
+        pl = bytes([flags & 0x0F]) + (b"\x01" if flags & 0x10 else b"")
     n = len(pl) if length is None else length
     head = magic + version.to_bytes(2, "little") + n.to_bytes(2, "little") + stamp.to_bytes(4, "little") + pl
     c = zlib.crc32(head) if crc is None else crc
@@ -2079,6 +2085,25 @@ def set_decode(page, stamp):
         return None, "stamp"
     host_off = 0x10 if n >= 2 and page[SET_HEADER + 1] & 0x01 else 0
     return (page[SET_HEADER] & 0x0F) | host_off, "valid"
+
+
+def set_key_of(page):
+    """S-02.114: the trusted key a valid record holds: byte 2 its length L, 8 to 32, the record's payload
+    holding 3 + L bytes, each key byte 0x20 to 0x7E; None otherwise."""
+    n = int.from_bytes(page[6:8], "little")
+    if n < 3:
+        return None
+    k = page[SET_HEADER + 2]
+    key = page[SET_HEADER + 3:SET_HEADER + 3 + k]
+    if not 8 <= k <= 32 or n < 3 + k or not all(0x20 <= c <= 0x7E for c in key):
+        return None
+    return bytes(key)
+
+
+def set_pick_key(sector, stamp):
+    """The trusted key of the page set_pick() takes, or None."""
+    _, pg = set_pick(sector, stamp)
+    return None if pg is None else set_key_of(set_pages(sector)[pg])
 
 
 def set_pages(sector):
@@ -2119,12 +2144,12 @@ def set_usable(run, now=None):
     return tag == TAG and 1 <= ln <= SET_SLOT_MAX and now == rec
 
 
-def set_save_ops(slot, sector, flags, stamp):
+def set_save_ops(slot, sector, flags, stamp, key=None):
     """S-02.098: the operations of a save from this sector and the sector after it, the guard passed."""
     base = SET_SECTOR[slot]
     ops = [["read", "0x%05x" % RECORD[slot], 12], ["read", "0x%05x" % base, SECTOR]]
     have, _ = set_pick(sector, stamp)
-    if set_pick(sector, stamp)[1] is not None and have == flags:
+    if set_pick(sector, stamp)[1] is not None and have == flags and set_pick_key(sector, stamp) == key:
         return ops, sector, None
     used, ok = set_layout(sector)
     out = bytearray(sector)
@@ -2132,7 +2157,7 @@ def set_save_ops(slot, sector, flags, stamp):
         ops += [["erase", "0x%05x" % base], ["read", "0x%05x" % base, SECTOR]]
         out[:] = b"\xff" * SECTOR
         used = 0
-    rec = set_record(flags, stamp)
+    rec = set_record(flags, stamp, key=key)
     at = base + used * PAGE
     ops += [["program", "0x%05x" % at, rec.hex()], ["read", "0x%05x" % at, len(rec)]]
     out[used * PAGE:used * PAGE + len(rec)] = rec
@@ -2238,8 +2263,11 @@ def settings_sector():
     dev = set_record(0x07, st)
     longer = set_record(0, st, payload=b"\x0e\x5a\xa5\x00\xff")
     longest = set_record(0, st, payload=bytes([0x0B]) + bytes((i * 7) & 0xFF for i in range(SET_MAX_PAYLOAD - 1)))
+    key16, key32 = b"waffle bench key", b" " + bytes(range(0x60, 0x7E)) + b"~"   # 16 and 32 bytes
+    with_key = set_record(0x05, st, key=key16)
     records = [("defaults", dflt), ("all_on", allon), ("start_in_boot_menu", menu), ("developer_mode", dev),
-               ("longer_unknown_bytes", longer), ("longest", longest)]
+               ("longer_unknown_bytes", longer), ("longest", longest), ("key16", with_key),
+               ("key32_host_link_off", set_record(0x15, st, key=key32))]
     # reads: (name, the sector, its stamp) -> flags and the page that gave them
     full = {i: set_record(i & 0x0F, st) for i in range(SET_PAGES)}
     reads = [
@@ -2269,16 +2297,31 @@ def settings_sector():
         ("wrong_crc", set_sector_of({0: set_record(0x0E, st, crc=zlib.crc32(menu[:13]) ^ 1)})),
         ("image_bytes", pattern(SECTOR, 9)),
         ("zeros", bytes(SECTOR)),
+        # S-02.114: the trusted key
+        ("key", set_sector_of({0: with_key})),
+        ("key32_host_link_off", set_sector_of({0: set_record(0x15, st, key=key32)})),
+        ("key_then_none", set_sector_of({0: with_key, 1: set_record(0x05, st)})),
+        ("none_then_key", set_sector_of({0: set_record(0x05, st), 1: with_key})),
+        ("key_too_short", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x07" + key16[:7])})),
+        ("key_too_long", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x21" + key16 * 2 + b"x")})),
+        ("key_record_short", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x10" + key16[:15])})),
+        ("key_byte_below_0x20", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x10" + key16[:4] +
+                                                                     b"\x09" + key16[5:])})),
+        ("key_byte_0x7f", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x10" + key16[:15] + b"\x7f")})),
+        ("key_bytes_after", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x10" + key16 + b"\xff\x00")})),
+        ("key_wrong_stamp", set_sector_of({0: set_record(0x05, other, key=key16)})),
     ]
     for k in range(len(menu)):                      # a torn program: the first k bytes on page 1, page 0 older
         reads.append(("torn_%d" % k, set_sector_of({0: dflt, 1: menu[:k]})))
     out_reads = []
     for n, sec in reads:
         f, pg = set_pick(sec, st)
+        k = set_pick_key(sec, st)
         out_reads.append({"name": n, "stamp": "0x%08x" % st, "pages": set_hex_pages(sec), "fill": "ff",
-                          "flags": f, "page": pg, "gives": "a record" if pg is not None else "defaults"})
+                          "flags": f, "page": pg, "gives": "a record" if pg is not None else "defaults",
+                          "key": None if k is None else k.decode("ascii")})
     out_reads.append({"name": "failed_read", "stamp": "0x%08x" % st, "pages": None, "flags": SET_DEFAULTS,
-                      "page": None, "gives": "defaults"})
+                      "page": None, "gives": "defaults", "key": None})
     # the guard: the running slot as this start found it
     def rec_of(ln, tag=TAG, crc=st):
         return crc.to_bytes(4, "little") + ln.to_bytes(4, "little") + tag.to_bytes(4, "little")
@@ -2319,14 +2362,25 @@ def settings_sector():
         ops, after, used = set_save_ops(slot, set_sector_of({0: dflt}), 0x17, st)
         saves.append({"name": "host_link_off", "slot": slot, "stamp": "0x%08x" % st, "flags": 0x17,
                       "before": set_hex_pages(set_sector_of({0: dflt})), "before_pattern": None,
-                      "ops": ops, "page": used, "after": set_hex_pages(after),
+                      "ops": ops, "page": used, "after": set_hex_pages(after), "key": None,
                       "footprint": ["0x%05x" % SET_SECTOR[slot], "0x%05x" % (SET_SECTOR[slot] + SECTOR)]})
+        # S-02.114: a key saved, the same key again, another key, and forgotten
+        for name, sec, key in (("key", set_sector_of({0: dflt}), key16),
+                               ("key_same", set_sector_of({0: dflt, 1: set_record(0x07, st, key=key16)}), key16),
+                               ("key_other", set_sector_of({0: set_record(0x07, st, key=key16)}), key32),
+                               ("key_forgotten", set_sector_of({0: set_record(0x07, st, key=key16)}), None)):
+            ops, after, used = set_save_ops(slot, sec, 0x07, st, key=key)
+            saves.append({"name": name, "slot": slot, "stamp": "0x%08x" % st, "flags": 0x07,
+                          "before": set_hex_pages(sec), "before_pattern": None,
+                          "ops": ops, "page": used, "after": set_hex_pages(after),
+                          "key": None if key is None else key.decode("ascii"),
+                          "footprint": ["0x%05x" % SET_SECTOR[slot], "0x%05x" % (SET_SECTOR[slot] + SECTOR)]})
         for name, sec in starts:
             ops, after, used = set_save_ops(slot, sec, 0x07, st)
             saves.append({"name": name, "slot": slot, "stamp": "0x%08x" % st, "flags": 0x07,
                           "before": set_hex_pages(sec) if name != "image_bytes" else None,
                           "before_pattern": 9 if name == "image_bytes" else None,
-                          "ops": ops, "page": used, "after": set_hex_pages(after),
+                          "ops": ops, "page": used, "after": set_hex_pages(after), "key": None,
                           "footprint": ["0x%05x" % SET_SECTOR[slot], "0x%05x" % (SET_SECTOR[slot] + SECTOR)]})
     clears = []
     for slot in (0, 1):
@@ -2361,7 +2415,8 @@ def settings_sector():
         "sectors": [{"slot": k, "start": "0x%05x" % SET_SECTOR[k], "end": "0x%05x" % (SET_SECTOR[k] + SECTOR)}
                     for k in (0, 1)],
         "slot_max_length": "0x%x" % SET_SLOT_MAX,
-        "records": [{"name": n, "length": len(r), "bytes": r.hex()} for n, r in records],
+        "records": [{"name": n, "length": len(r), "bytes": r.hex(),
+                     "key": None if set_key_of(r) is None else set_key_of(r).decode("ascii")} for n, r in records],
         "reads": out_reads, "guards": guards, "saves": saves, "clears": clears, "cuts": cuts,
         "upgrade": upgrade, "recovery": set_recovery(), "checks": checks,
         "torn_check": set_torn_check([st, other, 0, 0xFFFFFFFF])}

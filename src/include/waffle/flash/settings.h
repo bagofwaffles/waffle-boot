@@ -16,9 +16,13 @@
  * color, bit 2 MTP target macOS, bit 3 start in boot menu; bits 4 to 7 are
  * written 0 and ignored when read. Byte 1, bit 0: the host link is off (its
  * other bits written 0 and ignored); with no byte 1 the host link is on.
- * A writer writes N = 1 while the host link is on, N = 2 when it is off; a
- * reader takes any N from 1 up, uses the bytes it knows and ignores the
- * rest. Byte 1 is S-02.096's too.
+ * Byte 2 (S-02.114): the trusted key's length L, 0 or S02_STORE_KEY_MIN to
+ * S02_STORE_KEY_MAX; bytes 3 to 3 + L - 1: the key, each 0x20 to 0x7E. A
+ * writer with no key writes N = 1 while the host link is on, N = 2 when it
+ * is off; with a key, N = 3 + L. A reader takes any N from 1 up, uses the
+ * bytes it knows and ignores the rest; a key whose length or bytes are out
+ * of range, or that N does not hold, reads as no key. Byte 1 is S-02.096's
+ * too.
  *
  * A page is used when any of its bytes is not 0xFF. The sector reads valid
  * when its used pages are its first ones, with no erased page before a used
@@ -56,10 +60,12 @@
 #define S02_STORE_FLAG_MTP_MACOS  0x04u
 #define S02_STORE_FLAG_START_MENU 0x08u
 #define S02_STORE_FLAG2_HOST_OFF  0x01u	/* payload byte 1 */
-/* The record a writer writes: one payload byte, or two with the host link
- * off. */
+#define S02_STORE_KEY_MIN     8u	/* S-02.114: the trusted key's bytes */
+#define S02_STORE_KEY_MAX     32u
+/* The record a writer writes: one payload byte, two with the host link
+ * off, or 3 and the key's with a key. */
 #define S02_STORE_WRITTEN     (S02_STORE_HEADER + 1u + S02_STORE_CRC)
-#define S02_STORE_WRITTEN_MAX (S02_STORE_WRITTEN + 1u)
+#define S02_STORE_WRITTEN_MAX (S02_STORE_HEADER + 3u + S02_STORE_KEY_MAX + S02_STORE_CRC)
 
 struct s02_store {
 	bool dev_mode;		/* developer mode */
@@ -67,6 +73,8 @@ struct s02_store {
 	bool mtp_macos;		/* S-15.174 */
 	bool start_menu;	/* S-15.175 */
 	bool host_link;		/* the host link answers */
+	uint8_t key_len;	/* S-02.114: the trusted key, 0 for none */
+	uint8_t key[S02_STORE_KEY_MAX];
 };
 
 /* The running slot as this start found it (S-01.002, S-02.054): its index,
@@ -90,9 +98,12 @@ enum s02_store_rc {
 /* The settings sector of slot `slot` (0 or 1). */
 uint32_t s02_store_off(unsigned slot);
 /* The defaults: developer mode off, color off, MTP for macOS, start in boot
- * menu off, host link on. The board takes the color's by device where no
- * record gives it (opxy_store_defaults(), S-15.173). */
+ * menu off, host link on, no trusted key. The board takes the color's by
+ * device where no record gives it (opxy_store_defaults(), S-15.173). */
 void s02_store_defaults(struct s02_store *s);
+/* S-02.114: whether n bytes at k make a trusted key: S02_STORE_KEY_MIN to
+ * S02_STORE_KEY_MAX of them, each 0x20 to 0x7E. */
+bool s02_store_key_ok(const uint8_t *k, size_t n);
 /* The record at p, n bytes from a page's start, with the stamp it must
  * hold. False, with the defaults, when it is not a valid record. */
 bool s02_store_decode(const uint8_t *p, size_t n, uint32_t stamp, struct s02_store *out);

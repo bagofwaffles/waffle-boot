@@ -375,6 +375,21 @@ extern const char s15_once_item[];		/* S15_ST_ITEM, digit 3 */
 extern const char s15_no_hold_item_off[];
 extern const char s15_no_hold_item_on[];
 extern const char s15_host_link_no_hold[];
+/* S-15.206: the Developer screen's digit 7 (S15_ST_ITEM) and the Trusted
+ * Key screen; S-15.207: Settings' digit 7 while a trusted session is live
+ * (S15_ST_ITEM_ON) */
+extern const char s15_key_item_none[];
+extern const char s15_key_item_set[];
+extern const char s15_host_link_trusted[];
+extern const char s15_key_none[];		/* S15_ST_TEXT */
+extern const char s15_key_set[];		/* S15_ST_TEXT */
+extern const char s15_key_locked[];		/* S15_ST_WARN */
+extern const char s15_key_offer[];		/* S15_ST_HEAD */
+extern const char s15_key_replaces[];		/* S15_ST_DIM */
+extern const char s15_key_saved[];		/* S15_ST_OK */
+extern const char s15_key_forgotten[];		/* S15_ST_OK */
+extern const char s15_key_failed[];		/* S15_ST_ERROR */
+extern const char s15_key_unusable[];		/* S15_ST_ERROR */
 extern const char s15_once_not_started[];	/* S15_ST_ERROR */
 extern const char s15_once_restarting[];	/* S15_ST_WARN */
 /* The reason, for s15_reason_line(); file with S15_ONCE_FILE. */

@@ -50,13 +50,16 @@
  *   startlog                       -> STEP STATE SLOT NEXT UNFINISHED  (S-02.095:
  *                                                  fr_log_start(); STEP go, marked or
  *                                                  recovery; STATE ok, none, odd, full or io)
- *   storeread SLOT EST GOOD [REC]  -> VALID FLAGS      (S-02.097: s02_store_read() for running
+ *   storeread SLOT EST GOOD [REC]  -> VALID FLAGS [KEY]      (S-02.097: s02_store_read() for running
  *                                                  slot SLOT, established EST, its image good
  *                                                  GOOD, with the record REC (12 bytes, hex) as
  *                                                  the start read it, or the one the flash holds
  *                                                  now; FLAGS the settings read as the payload's
  *                                                  flag bits, VALID whether a record gave them)
- *   storewrite SLOT EST GOOD FLAGS [REC] -> RC         (S-02.098: s02_store_write(), enum s02_store_rc)
+ *   storewrite SLOT EST GOOD FLAGS [REC] -> RC         (S-02.098: s02_store_write(), enum s02_store_rc),
+ *                                                  with the trusted key storekey last gave
+ *   storekey HEX|-                 -> ok               (S-02.114: the key the next saves write until
+ *                                                  the next load, or none)
  *   storeclear SLOT EST GOOD [REC] -> RC               (S-02.105: s02_store_clear())
  *   logohead REC HEADER            -> USABLE LEN FUSABLE FLEN  (S-02.109, S-02.111: the header
  *                                                  checked by wb_logo_parse() and by the front's
@@ -90,6 +93,9 @@
 
 static uint8_t flash[S02_FLASH_SIZE];
 static uint8_t scratch[S02_SECTOR_SIZE];
+/* S-02.114: the key storewrite writes (storekey) */
+static uint8_t store_key[S02_STORE_KEY_MAX];
+static size_t store_key_n;
 
 enum fault { F_NONE = 0, F_AFTER, F_FAIL, F_TEAR, F_STUCK, F_LATE };
 
@@ -668,12 +674,23 @@ static void flash_command(const struct h_cmd *c)
 		valid = s02_store_read(&env, &run, &s);
 		h_putu(valid);
 		h_putx(store_flags(&s));
+		if (s.key_len != 0u)
+			h_puthex(s.key, s.key_len);
+	} else if (strcmp(k, "storekey") == 0) {
+		const char *a = h_str(c, 1);
+
+		store_key_n = a != NULL && strcmp(a, "-") != 0 ?
+			      h_hex(c, 1, store_key, sizeof store_key) : 0u;
+		h_put("ok");
 	} else if (strcmp(k, "storewrite") == 0) {
 		struct s02_store_slot run;
 		struct s02_store s;
 		const unsigned long f = h_num(c, 4);
 
 		store_run(c, &run, 5);
+		s02_store_defaults(&s);
+		s.key_len = (uint8_t)store_key_n;
+		memcpy(s.key, store_key, store_key_n);
 		s.dev_mode = (f & S02_STORE_FLAG_DEV) != 0u;
 		s.color = (f & S02_STORE_FLAG_COLOR) != 0u;
 		s.mtp_macos = (f & S02_STORE_FLAG_MTP_MACOS) != 0u;
@@ -721,6 +738,7 @@ static void command(const struct h_cmd *c)
 
 	if (strcmp(k, "load") == 0) {
 		rf_n = 0;
+		store_key_n = 0u;	/* no key until storekey */
 		cmd_load(c);
 	} else if (strcmp(k, "save") == 0) {
 		cmd_save(c);

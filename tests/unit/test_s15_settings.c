@@ -17,7 +17,7 @@
  * the color's by device, on for the OP-1F alone */
 static void test_defaults(void)
 {
-	struct s15_settings s = { true, true, false, true, false };
+	struct s15_settings s = { true, true, false, true, false, true };
 
 	s15_settings_defaults(&s, &wb_device_opxy);
 	CHECK(!s.dev_mode && !s.color && s.mtp_macos && !s.start_menu && s.host_link,

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The settings sector, S-02.096 - S-02.099, S-02.105 (waffle/flash/settings.h). */
+/* The settings sector, S-02.096 - S-02.099, S-02.105, S-02.114 (waffle/flash/settings.h). */
 #include "waffle/flash/settings.h"
 
 #include "waffle/util/bytes.h"
@@ -17,6 +17,19 @@ void s02_store_defaults(struct s02_store *s)
 	s->mtp_macos = true;
 	s->start_menu = false;
 	s->host_link = true;
+	s->key_len = 0u;
+	for (size_t i = 0; i < S02_STORE_KEY_MAX; i++)
+		s->key[i] = 0u;
+}
+
+bool s02_store_key_ok(const uint8_t *k, size_t n)
+{
+	if (n < S02_STORE_KEY_MIN || n > S02_STORE_KEY_MAX)
+		return false;
+	for (size_t i = 0; i < n; i++)
+		if (k[i] < 0x20u || k[i] > 0x7Eu)
+			return false;
+	return true;
 }
 
 bool s02_store_decode(const uint8_t *p, size_t n, uint32_t stamp, struct s02_store *out)
@@ -46,12 +59,22 @@ bool s02_store_decode(const uint8_t *p, size_t n, uint32_t stamp, struct s02_sto
 	out->start_menu = (f & S02_STORE_FLAG_START_MENU) != 0u;
 	if (len >= 2u)
 		out->host_link = (p[S02_STORE_HEADER + 1u] & S02_STORE_FLAG2_HOST_OFF) == 0u;
+	/* S-02.114: byte 2, the key's length, then the key; else no key */
+	if (len >= 3u) {
+		const uint32_t k = p[S02_STORE_HEADER + 2u];
+
+		if (len >= 3u + k && s02_store_key_ok(p + S02_STORE_HEADER + 3u, k)) {
+			out->key_len = (uint8_t)k;
+			wb_copy(out->key, p + S02_STORE_HEADER + 3u, k);
+		}
+	}
 	return true;
 }
 
 size_t s02_store_encode(const struct s02_store *s, uint32_t stamp, uint8_t *buf, size_t cap)
 {
-	const uint32_t n = s->host_link ? 1u : 2u;
+	const bool key = s02_store_key_ok(s->key, s->key_len);
+	const uint32_t n = key ? 3u + s->key_len : s->host_link ? 1u : 2u;
 	uint8_t f = 0u;
 
 	if (cap < S02_STORE_HEADER + n + S02_STORE_CRC)
@@ -69,7 +92,12 @@ size_t s02_store_encode(const struct s02_store *s, uint32_t stamp, uint8_t *buf,
 	wb_put_le16(buf + 6, (uint16_t)n);
 	wb_put_le32(buf + 8, stamp);
 	buf[S02_STORE_HEADER] = f;
-	buf[S02_STORE_HEADER + 1u] = S02_STORE_FLAG2_HOST_OFF;	/* used when n is 2 */
+	/* used when n is 2 or more */
+	buf[S02_STORE_HEADER + 1u] = (uint8_t)(s->host_link ? 0u : S02_STORE_FLAG2_HOST_OFF);
+	if (key) {
+		buf[S02_STORE_HEADER + 2u] = s->key_len;
+		wb_copy(buf + S02_STORE_HEADER + 3u, s->key, s->key_len);
+	}
 	wb_put_le32(buf + S02_STORE_HEADER + n,		/* software, as above */
 		    wire_crc32(0u, buf, S02_STORE_HEADER + n));
 	return S02_STORE_HEADER + n + S02_STORE_CRC;
@@ -163,36 +191,48 @@ static enum s02_store_rc erase_sector(const struct s02_env *env, const struct s0
 	return S02_STORE_OK;
 }
 
+/* S-02.114: the sector's bytes may hold the trusted key; none stays in the
+ * scratch after a read, a save or a clear. */
+static void scratch_wipe(const struct s02_env *env)
+{
+	if (env->scratch != NULL && env->scratch_len >= S02_STORE_SIZE)
+		wb_wipe(env->scratch, S02_STORE_SIZE);
+}
+
 bool s02_store_read(const struct s02_env *env, const struct s02_store_slot *run,
 		    struct s02_store *out)
 {
+	bool ok;
+
 	s02_store_defaults(out);
-	if (!usable(env, run) || sector_read(env, run) != 0)
+	if (!usable(env, run))
 		return false;
-	return s02_store_pick(env->scratch, run->rec.crc32, out);
+	ok = sector_read(env, run) == 0 && s02_store_pick(env->scratch, run->rec.crc32, out);
+	scratch_wipe(env);
+	return ok;
 }
 
 static bool same(const struct s02_store *a, const struct s02_store *b)
 {
+	const bool ka = s02_store_key_ok(a->key, a->key_len);
+	const bool kb = s02_store_key_ok(b->key, b->key_len);
+
 	return a->dev_mode == b->dev_mode && a->color == b->color &&
 	       a->mtp_macos == b->mtp_macos && a->start_menu == b->start_menu &&
-	       a->host_link == b->host_link;
+	       a->host_link == b->host_link && ka == kb &&
+	       (!ka || (a->key_len == b->key_len && wb_equal(a->key, b->key, a->key_len)));
 }
 
-enum s02_store_rc s02_store_write(const struct s02_env *env, const struct s02_store_slot *run,
-				  const struct s02_store *s)
+static enum s02_store_rc store_write(const struct s02_env *env, const struct s02_store_slot *run,
+				     const struct s02_store *s, uint8_t *rec, struct s02_store *now)
 {
-	uint8_t rec[S02_STORE_WRITTEN_MAX];
-	struct s02_store now;
 	uint32_t used, at;
 	size_t n;
 
-	if (!usable(env, run))
-		return S02_STORE_UNUSABLE;
-	n = s02_store_encode(s, run->rec.crc32, rec, sizeof(rec));
+	n = s02_store_encode(s, run->rec.crc32, rec, S02_STORE_WRITTEN_MAX);
 	if (n == 0u || sector_read(env, run) != 0)
 		return S02_STORE_IO;
-	if (s02_store_pick(env->scratch, run->rec.crc32, &now) && same(&now, s))
+	if (s02_store_pick(env->scratch, run->rec.crc32, now) && same(now, s))
 		return S02_STORE_OK;
 	if (!layout(env->scratch, &used) || used == S02_STORE_PAGES) {
 		const enum s02_store_rc rc = erase_sector(env, run);
@@ -211,15 +251,35 @@ enum s02_store_rc s02_store_write(const struct s02_env *env, const struct s02_st
 	return wb_equal(env->scratch, rec, n) ? S02_STORE_OK : S02_STORE_VERIFY;
 }
 
+enum s02_store_rc s02_store_write(const struct s02_env *env, const struct s02_store_slot *run,
+				  const struct s02_store *s)
+{
+	uint8_t rec[S02_STORE_WRITTEN_MAX];
+	struct s02_store now;
+	enum s02_store_rc rc;
+
+	if (!usable(env, run))
+		return S02_STORE_UNUSABLE;
+	rc = store_write(env, run, s, rec, &now);
+	wb_wipe(rec, sizeof rec);
+	wb_wipe(&now, sizeof now);
+	scratch_wipe(env);
+	return rc;
+}
+
 enum s02_store_rc s02_store_clear(const struct s02_env *env, const struct s02_store_slot *run)
 {
+	enum s02_store_rc rc;
 	uint32_t used;
 
 	if (!usable(env, run))
 		return S02_STORE_UNUSABLE;
 	if (sector_read(env, run) != 0)
-		return S02_STORE_IO;
-	if (layout(env->scratch, &used) && used == 0u)
-		return S02_STORE_OK;
-	return erase_sector(env, run);
+		rc = S02_STORE_IO;
+	else if (layout(env->scratch, &used) && used == 0u)
+		rc = S02_STORE_OK;
+	else
+		rc = erase_sector(env, run);
+	scratch_wipe(env);
+	return rc;
 }

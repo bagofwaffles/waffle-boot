@@ -73,9 +73,14 @@ static void leave(struct s15_menu *m)
 	m->osw_host = false;
 }
 
+static void offer_drop(struct s15_menu *m);
+static void draw_key(struct s15_menu *m, bool armed);
+
 /* A screen is opened or drawn: what belongs to the screen it leaves goes. */
 static void enter(struct s15_menu *m, enum s15_screen s, const char *title)
 {
+	if (m->screen == S15_SCR_KEY && s != S15_SCR_KEY)
+		offer_drop(m);		/* S-15.206: an offer lasts while its screen does */
 	leave(m);
 	m->screen = s;
 	view(m, title);
@@ -603,8 +608,11 @@ static void draw_settings(struct s15_menu *m)
 	if (m->env->settings_save != NULL)                 /* S-15.175 */
 		sline(m, S15_ST_ITEM, m->start_menu ? "6 Start in boot menu\tOn" :
 						       "6 Start in boot menu\tOff");
-	/* S-15.202: a session with no hold says so here too, in red */
-	if (m->host_link && m->dev_mode && m->host_no_hold)
+	/* S-15.207: a trusted session says so, in red; S-15.202: so does a
+	 * session with no hold */
+	if (m->host_link && m->host_trusted)
+		sline(m, S15_ST_ITEM_ON, s15_host_link_trusted);
+	else if (m->host_link && m->dev_mode && m->host_no_hold)
 		sline(m, S15_ST_ITEM_ON, s15_host_link_no_hold);
 	else
 		sline(m, S15_ST_ITEM, m->host_link ? "7 Host link\tOn" : "7 Host link\tOff");
@@ -753,6 +761,7 @@ static void clear_settings(struct s15_menu *m)
 			m->changes++;	/* every pixel changes, not only the lines */
 		m->dev_mode = d.dev_mode;
 		m->host_no_hold = false;	/* S-15.202 */
+		m->key_set = false;		/* S-02.114: the record is gone */
 		m->color = d.color;
 		m->mtp_macos = d.mtp_macos;
 		m->start_menu = d.start_menu;
@@ -1570,7 +1579,12 @@ static void draw_factory(struct s15_menu *m)
 		sline(m, S15_ST_ITEM, s15_no_hold_item_off);
 	sline(m, S15_ST_ITEM, "5 Write /os.ldr to boot partition");
 	sline(m, S15_ST_ITEM, s15_restart_item);
-	blank(m);
+	/* S-15.206: with the item, no blank row above the way back, so that
+	 * a two-line reason under the screen leaves every item shown */
+	if (m->env->key_save != NULL)
+		sline(m, S15_ST_ITEM, m->key_set ? s15_key_item_set : s15_key_item_none);
+	else
+		blank(m);
 	sline(m, S15_ST_BACK, "8 Back to Main Menu");
 }
 
@@ -1840,12 +1854,175 @@ static void factory_key(struct s15_menu *m, unsigned key)
 	case 6:
 		restart(m);                        /* S-15.095 */
 		break;
+	case 7:
+		/* S-15.206: opened by the unit's own key */
+		if (m->env->key_save != NULL && !m->host_event)
+			draw_key(m, false);
+		break;
 	case 8:
 		open_main(m);
 		break;
 	default:
 		break;
 	}
+}
+
+/* ---- the trusted key: S-15.206 ------------------------------------- */
+
+/* The offered key's row on its screen. */
+#define KEY_ROW 2u
+
+/* An offer's bytes and the row that showed them, wiped. */
+static void offer_drop(struct s15_menu *m)
+{
+	static const char blanks[] = "                                ";
+
+	if (m->offer_len == 0u)
+		return;
+	if (m->screen == S15_SCR_KEY)
+		s15_console_put(&m->con, KEY_ROW, S15_ST_TEXT, blanks);
+	wb_wipe(m->offer, sizeof m->offer);
+	m->offer_len = 0u;
+}
+
+/*
+ * The screen: with an offer, the key in full and its hold to trust it;
+ * else whether a key is set, and its hold to forget it. The key's row is
+ * drawn but not logged: no log line ever holds the key. The held item
+ * stays in place, its hold's row to follow.
+ */
+static void draw_key(struct s15_menu *m, bool armed)
+{
+	enter(m, S15_SCR_KEY, "Trusted Key");
+	blank(m);
+	if (m->offer_len != 0u) {
+		char k[S15_KEY_MAX + 1u];
+
+		sline(m, S15_ST_HEAD, s15_key_offer);
+		wb_copy((uint8_t *)k, m->offer, m->offer_len);
+		k[m->offer_len] = '\0';
+		blank(m);
+		s15_console_set(&m->con, S15_ST_TEXT, k);	/* row KEY_ROW, not logged */
+		wb_wipe(k, sizeof k);
+		if (m->key_set)
+			sline(m, S15_ST_DIM, s15_key_replaces);
+		blank(m);
+		named_item(m, 1u, "Trust", armed);
+		sline(m, S15_ST_BACK, "8 Cancel");
+		return;
+	}
+	if (!m->key_set) {
+		line(m, s15_key_none);
+		blank(m);
+	} else {
+		line(m, s15_key_set);
+		if (m->key_locked)
+			sline(m, S15_ST_WARN, s15_key_locked);
+		blank(m);
+		if (armed) {
+			held_item(m, 5u, "Forget key");
+		} else {
+			sline(m, S15_ST_ITEM, "5 Forget key");
+			sline(m, S15_ST_DIM, s15_hold_line);
+		}
+		blank(m);
+	}
+	sline(m, S15_ST_BACK, "8 Back to Developer");
+}
+
+/* A save that did not take: why, under the screen. */
+static void key_failed(struct s15_menu *m, enum s15_store_save r)
+{
+	if (r == S15_STORE_UNUSABLE)
+		sline(m, S15_ST_ERROR, s15_key_unusable);
+	else if (r != S15_STORE_SAVED)
+		sline(m, S15_ST_ERROR, s15_key_failed);
+}
+
+/* 1 held: the offered key saved; the offer goes either way. */
+static void key_trust(struct s15_menu *m)
+{
+	bool set = m->key_set;
+	const enum s15_store_save r = m->env->key_save(m->env->ctx, m->offer, m->offer_len, &set);
+
+	m->key_set = set;
+	offer_drop(m);
+	draw_key(m, false);
+	if (r == S15_STORE_SAVED)
+		sline(m, S15_ST_OK, s15_key_saved);
+	else
+		key_failed(m, r);
+}
+
+/* 5 held: the key forgotten; its result is a view of its own. */
+static void key_forget(struct s15_menu *m)
+{
+	bool set = m->key_set;
+	const enum s15_store_save r = m->env->key_save(m->env->ctx, NULL, 0u, &set);
+
+	m->key_set = set;
+	enter(m, S15_SCR_KEY_DONE, "Trusted Key");
+	blank(m);
+	if (r == S15_STORE_SAVED)
+		sline(m, S15_ST_OK, s15_key_forgotten);
+	else
+		key_failed(m, r);
+	blank(m);
+	sline(m, S15_ST_BACK, "8 Back to Trusted Key");
+}
+
+/* Only the unit's own keys reach here (s15_menu_key()); a knob click
+ * starts no hold. */
+static void key_screen_key(struct s15_menu *m, unsigned key)
+{
+	const unsigned d = s15_digit(m->dev, key);
+
+	if (d == 8u && m->offer_len != 0u) {
+		offer_drop(m);
+		draw_key(m, false);
+	} else if (d == 8u) {
+		draw_factory(m);
+	} else if (d == 1u && m->offer_len != 0u && !knob_click(m, key)) {
+		draw_key(m, true);
+		hold_begin(m, S15_ARM_KEY_TRUST, key);
+	} else if (d == 5u && m->offer_len == 0u && m->key_set && !knob_click(m, key)) {
+		draw_key(m, true);
+		hold_begin(m, S15_ARM_KEY_FORGET, key);
+	}
+}
+
+bool s15_menu_key_offer(struct s15_menu *m, const uint8_t *key, size_t n)
+{
+	if (!m->dev_mode || m->screen != S15_SCR_KEY || m->offer_len != 0u ||
+	    m->armed != S15_ARM_NONE || m->busy || m->hold || n < S15_KEY_MIN ||
+	    n > S15_KEY_MAX)
+		return false;
+	for (size_t i = 0; i < n; i++)
+		if (key[i] < 0x20u || key[i] > 0x7Eu)
+			return false;
+	wb_copy(m->offer, key, n);
+	m->offer_len = (uint8_t)n;
+	draw_key(m, false);
+	return true;
+}
+
+bool s15_menu_key_offered(const struct s15_menu *m)
+{
+	return m->offer_len != 0u;
+}
+
+void s15_menu_host_trust(struct s15_menu *m, bool trusted, bool locked)
+{
+	if (m->host_trusted == trusted && m->key_locked == locked)
+		return;
+	m->host_trusted = trusted;
+	m->key_locked = locked;
+	if (m->armed != S15_ARM_NONE)
+		return;				/* drawn when the hold ends */
+	if (m->screen == S15_SCR_SETTINGS)
+		draw_settings(m);
+	else if (m->screen == S15_SCR_KEY && m->offer_len == 0u)
+		draw_key(m, false);
 }
 
 /* ---- the host link's approval ------------------------------------- */
@@ -2591,6 +2768,10 @@ static void hold_cancel(struct s15_menu *m)
 	case S15_ARM_OS_REMOVE:
 		draw_os_file(m, 0u, 0u);
 		break;
+	case S15_ARM_KEY_TRUST:
+	case S15_ARM_KEY_FORGET:
+		draw_key(m, false);
+		break;
 	case S15_ARM_NONE:
 	default:
 		break;
@@ -2634,6 +2815,12 @@ static void hold_run(struct s15_menu *m)
 		break;
 	case S15_ARM_OS_REMOVE:
 		os_remove(m);                       /* S-15.205 */
+		break;
+	case S15_ARM_KEY_TRUST:
+		key_trust(m);                       /* S-15.206 */
+		break;
+	case S15_ARM_KEY_FORGET:
+		key_forget(m);                      /* S-15.206 */
 		break;
 	case S15_ARM_NONE:
 	default:
@@ -2733,6 +2920,13 @@ static void key_down(struct s15_menu *m, unsigned key)
 		if (s15_digit(m->dev, key) == 8u)   /* S-15.205 */
 			open_os_files(m);
 		break;
+	case S15_SCR_KEY:
+		key_screen_key(m, key);             /* S-15.206 */
+		break;
+	case S15_SCR_KEY_DONE:
+		if (s15_digit(m->dev, key) == 8u)   /* S-15.206 */
+			draw_key(m, false);
+		break;
 	case S15_SCR_STARTING:                      /* S-15.190: no key */
 	case S15_SCR_BRIDGE:                        /* S-15.200: no key */
 	case S15_SCR_NONE:
@@ -2747,9 +2941,11 @@ void s15_menu_key(struct s15_menu *m, unsigned key, bool down)
 
 	if (key >= m->dev->keys.count)        /* S-15.014 */
 		return;
-	/* the approval and the PSoC warning read the unit's own keys alone */
+	/* the approval, the PSoC warning and the trusted key (S-15.206) read
+	 * the unit's own keys alone */
 	if (m->host_event && (m->screen == S15_SCR_APPROVE || m->screen == S15_SCR_WARN ||
-			      m->screen == S15_SCR_BRIDGE))
+			      m->screen == S15_SCR_BRIDGE || m->screen == S15_SCR_KEY ||
+			      m->screen == S15_SCR_KEY_DONE))
 		return;
 	was_down = bit(m->down, key);
 	set_bit(m->down, key, down);
@@ -2837,6 +3033,11 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->option_on = false;            /* Off after any reset */
 	m->dev_mode = false;
 	m->host_no_hold = false;         /* S-15.202: off at every start */
+	m->key_set = false;              /* S-15.206 */
+	m->key_locked = false;
+	m->host_trusted = false;
+	m->offer_len = 0u;
+	wb_fill(m->offer, 0u, sizeof m->offer);
 	m->color = s15_color_default(dev);	/* S-15.173 */
 	m->mtp_macos = true;
 	m->start_menu = false;
@@ -2899,6 +3100,7 @@ void s15_menu_start(struct s15_menu *m)
 	m->mtp_macos = m->boot->settings.mtp_macos;  /* S-15.174 */
 	m->start_menu = m->boot->settings.start_menu; /* S-15.175 */
 	m->host_link = m->boot->settings.host_link;
+	m->key_set = m->boot->settings.key_set;      /* S-15.206 */
 	for (unsigned i = 0; i < sizeof m->down; i++)
 		m->stale[i] = m->down[i];         /* S-15.013 */
 	m->hold = false;	/* here: s15_menu_init() runs before the key read */
