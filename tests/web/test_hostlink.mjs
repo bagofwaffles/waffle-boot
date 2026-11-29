@@ -182,8 +182,8 @@ test('an older or newer unit fails cleanly', async () => {
 });
 
 // The key calls (S-10c.138 - S-10c.140) of a unit, as tests/tools/test_hostlink_tool.py's KeyUnit has them.
-function keyUnit({ key = null, outcome = 'accept', after = 2 } = {}) {
-	const u = { key, offered: null, challenge: null, wrong: 0, session: 0, polls: 0, made: 0, calls: [], q: [] };
+function keyUnit({ key = null, outcome = 'accept', after = 2, gen = 0 } = {}) {
+	const u = { key, gen, offered: null, challenge: null, wrong: 0, session: 0, polls: 0, made: 0, calls: [], q: [] };
 	const serve = (op, a) => {
 		if (op === hl.C.KEY_OFFER) {
 			u.offered = Uint8Array.from(a);
@@ -191,18 +191,20 @@ function keyUnit({ key = null, outcome = 'accept', after = 2 } = {}) {
 		}
 		if (op === hl.C.KEY_CHALLENGE) {
 			if (u.offered && ++u.polls >= after) {
-				if (outcome === 'accept')
+				if (outcome === 'accept') {
 					u.key = u.offered;
+					u.gen = (u.gen + 1) & 0xff;
+				}
 				u.offered = null;
 			}
 			if (u.offered)
-				return [0, [2]];
+				return [0, [2, u.gen]];
 			if (u.wrong >= 5)
-				return [0, [3]];
+				return [0, [3, u.gen]];
 			if (!u.key)
-				return [0, [0]];
+				return [0, [0, u.gen]];
 			u.challenge = createHash('sha256').update(`challenge ${++u.made}`).digest().subarray(0, 16);
-			return [0, [1, ...u.challenge]];
+			return [0, [1, u.gen, ...u.challenge]];
 		}
 		if (op === hl.C.KEY_ANSWER) {
 			const ch = u.challenge;
@@ -250,11 +252,17 @@ test('the trusted key: the mac, as the Python tool makes it', async () => {
 test('the trusted key: an offer, then the challenge and answer', async () => {
 	let u = keyUnit({ after: 3 });
 	let asked = 0;
-	assert.equal(await new hl.HostLink(u.link).offerKey(KEY, { onOffered: () => asked++ }), 'trusted');
+	assert.equal(await new hl.HostLink(u.link).offerKey(KEY, { onOffered: () => asked++ }), true);
 	assert.equal(asked, 1);
-	assert.deepEqual(u.calls, [hl.C.KEY_OFFER, hl.C.KEY_CHALLENGE, hl.C.KEY_CHALLENGE, hl.C.KEY_CHALLENGE, hl.C.KEY_ANSWER]);
-	u = keyUnit({ outcome: 'cancel', after: 1 });
-	await assert.rejects(new hl.HostLink(u.link).offerKey(KEY), (e) => e instanceof hl.KeyRefused && e.state === 'none');
+	assert.deepEqual(u.calls, [hl.C.KEY_CHALLENGE, hl.C.KEY_OFFER, hl.C.KEY_CHALLENGE, hl.C.KEY_CHALLENGE, hl.C.KEY_CHALLENGE]);
+	u = keyUnit({ key: Buffer.from('the-older-key'), gen: 255, after: 1 });
+	assert.equal(await new hl.HostLink(u.link).offerKey(KEY), true);
+	assert.equal(u.gen, 0);
+	// canceled over a key set before: no answer sent, no strike
+	u = keyUnit({ key: Buffer.from('the-older-key'), outcome: 'cancel', after: 1 });
+	assert.equal(await new hl.HostLink(u.link).offerKey(KEY), false);
+	assert.equal(u.wrong, 0);
+	assert.ok(!u.calls.includes(hl.C.KEY_ANSWER));
 
 	u = keyUnit({ key: Buffer.from(KEY) });
 	const c = new hl.HostLink(u.link);

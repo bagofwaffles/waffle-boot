@@ -21,7 +21,8 @@ The wiki's [Recovery Reference](https://github.com/bagofwaffles/waffle-boot/wiki
   (`KEY_OFFER` `0x07`, `KEY_CHALLENGE` `0x08`, `KEY_ANSWER` `0x09` for the trusted key), the session
   names in `SESSIONS` (6 `trusted`) and INFO's flags in `infoRecord` (`trustedKey`, bit 8).
   `offerKey(key)` pairs a key: it puts the key on the unit's Trusted Key screen, asks every quarter
-  second until the person holds 1 or cancels, then answers one challenge with it. `authenticate(key)`
+  second until the person holds 1 or cancels, and gives `true` when the key's generation byte changed
+  (saved), with no answer sent. `authenticate(key)`
   answers a challenge and gives `'trusted'`; a key the unit does not take rejects with `KeyRefused`
   (its `state`, or `triesLeft` after a wrong answer). The mac is HMAC-SHA256 with WebCrypto
   (`keyMac`), so the page must be served over HTTPS or from `localhost`. The key stays in the page:

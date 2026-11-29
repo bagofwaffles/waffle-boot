@@ -395,8 +395,9 @@ class KeyUnit:
     PSOC_OPEN, and any other call served in an approved session (status 2 outside one). accept_after
     KEY_CHALLENGE polls answer an offer on the unit: 'accept', 'cancel', or None to leave it showing."""
 
-    def __init__(self, key=None, screen=True, outcome='accept', accept_after=3):
+    def __init__(self, key=None, screen=True, outcome='accept', accept_after=3, gen=0):
         self.key, self.screen, self.outcome, self.accept_after = key, screen, outcome, accept_after
+        self.gen = gen          # changes on every save or forget
         self.offered, self.challenge, self.wrong, self.session, self.polls = None, None, 0, 0, 0
         self.made = 0
         self.requests, self.pending, self.rx, self.seq = [], bytearray(), bytearray(), 0
@@ -436,18 +437,18 @@ class KeyUnit:
                 self.polls += 1
                 if self.outcome and self.polls >= self.accept_after:
                     if self.outcome == 'accept':
-                        self.key = self.offered
+                        self.key, self.gen = self.offered, (self.gen + 1) & 0xFF
                         self.session = 0 if self.session == 6 else self.session
                     self.offered = None
                 if self.offered is not None:
-                    return 0, [2]
+                    return 0, [2, self.gen]
             if self.wrong >= 5:
-                return 0, [3]
+                return 0, [3, self.gen]
             if self.key is None:
-                return 0, [0]
+                return 0, [0, self.gen]
             self.made += 1
             self.challenge = hashlib.sha256(b'challenge %d' % self.made).digest()[:16]
-            return 0, [1] + list(self.challenge)
+            return 0, [1, self.gen] + list(self.challenge)
         if op == hl.KEY_ANSWER:
             if len(a) != 32:
                 return 4, b''
@@ -508,33 +509,36 @@ class TrustedKey(unittest.TestCase):
     def test_offer_saved(self):
         u = KeyUnit(accept_after=3)
         c = hl.Client(u)
-        self.assertEqual(c.offer_key(KEY, 5.0, every=0), 'trusted')
+        self.assertTrue(c.offer_key(KEY, 5.0, every=0))
         self.assertEqual(u.key, KEY.encode())
-        self.assertEqual(u.requests, [hl.KEY_OFFER] + [hl.KEY_CHALLENGE] * 3 + [hl.KEY_ANSWER])
+        # the gen read first, then the offer, then polls while it shows; no answer is sent
+        self.assertEqual(u.requests, [hl.KEY_CHALLENGE, hl.KEY_OFFER] + [hl.KEY_CHALLENGE] * 3)
+        # a key set before, the gen wrapping: saved all the same
+        u = KeyUnit(key=b'the-older-key', gen=255)
+        self.assertTrue(hl.Client(u).offer_key(KEY, 5.0, every=0))
+        self.assertEqual((u.key, u.gen, u.wrong), (KEY.encode(), 0, 0))
         # the command line, without printing the key
         u = KeyUnit()
         rc, out = self.run_quiet(hl.command, hl.Client(u), ['key-offer', KEY, '5'])
         self.assertEqual(rc, 0)
-        self.assertIn('key saved; session trusted', out)
+        self.assertIn('key saved', out)
         self.assertNotIn(KEY, out)
+        self.assertNotIn(hl.KEY_ANSWER, u.requests)
 
     def test_offer_canceled(self):
-        c = hl.Client(KeyUnit(outcome='cancel'))
-        with self.assertRaises(hl.KeyRefused) as e:
-            c.offer_key(KEY, 5.0, every=0)
-        self.assertEqual(e.exception.state, 'none')
-        # canceled over a key set before: the check with the offered key is a wrong answer
-        u = KeyUnit(key=b'the-older-key', outcome='cancel')
-        with self.assertRaises(hl.KeyRefused) as e:
-            hl.Client(u).offer_key(KEY, 5.0, every=0)
-        self.assertEqual((e.exception.tries_left, u.key), (4, b'the-older-key'))
+        self.assertFalse(hl.Client(KeyUnit(outcome='cancel')).offer_key(KEY, 5.0, every=0))
+        # canceled over a key set before: the gen alone tells, so no strike
+        u = KeyUnit(key=b'the-older-key', outcome='cancel', gen=7)
+        self.assertFalse(hl.Client(u).offer_key(KEY, 5.0, every=0))
+        self.assertEqual((u.key, u.wrong, u.gen), (b'the-older-key', 0, 7))
+        self.assertNotIn(hl.KEY_ANSWER, u.requests)
         # no answer on the unit within the wait
         with self.assertRaises(hl.KeyRefused) as e:
             hl.Client(KeyUnit(outcome=None)).offer_key(KEY, 0.05, every=0)
         self.assertEqual(e.exception.state, 'offered')
         rc, out = self.run_quiet(hl.command, hl.Client(KeyUnit(outcome='cancel')), ['key-offer', KEY, '5'])
         self.assertEqual(rc, 1)
-        self.assertIn('not saved', out)
+        self.assertIn('not saved: canceled on the unit', out)
 
     def test_offer_refused(self):
         u = KeyUnit(screen=False)
@@ -542,10 +546,10 @@ class TrustedKey(unittest.TestCase):
             hl.command(hl.Client(u), ['key-offer', KEY])
         self.assertIn('7 Trusted key', str(e.exception))
         self.assertNotIn(KEY, str(e.exception))
-        self.assertEqual(u.requests, [hl.KEY_OFFER])
+        self.assertEqual(u.requests, [hl.KEY_CHALLENGE, hl.KEY_OFFER])
         with self.assertRaises(SystemExit):     # checked before anything is sent
             hl.Client(u).key_offer('short')
-        self.assertEqual(u.requests, [hl.KEY_OFFER])
+        self.assertEqual(u.requests, [hl.KEY_CHALLENGE, hl.KEY_OFFER])
 
     def test_auth(self):
         u = KeyUnit(key=KEY.encode())
@@ -580,8 +584,8 @@ class TrustedKey(unittest.TestCase):
         # a challenge is used up by any answer
         u = KeyUnit(key=KEY.encode())
         c = hl.Client(u)
-        state, ch = c.key_challenge()
-        self.assertEqual((state, len(ch)), ('ready', 16))
+        state, gen, ch = c.key_challenge()
+        self.assertEqual((state, gen, len(ch)), ('ready', 0, 16))
         with self.assertRaises(hl.KeyRefused):
             c.answer('not-the-key', ch)
         with self.assertRaises(hl.HostLinkError) as e:
@@ -622,7 +626,7 @@ class TrustedKey(unittest.TestCase):
         self.assertEqual(u.requests, [hl.KEY_CHALLENGE, hl.KEY_ANSWER])
         u = KeyUnit(accept_after=1)
         self.assertEqual(main(['key-offer'], u, env=KEY)[0], 0)
-        self.assertEqual(u.requests[0], hl.KEY_OFFER)
+        self.assertEqual(u.requests[:2], [hl.KEY_CHALLENGE, hl.KEY_OFFER])
         self.assertEqual(u.key, KEY.encode())
 
     def test_psoc_without_countdown(self):

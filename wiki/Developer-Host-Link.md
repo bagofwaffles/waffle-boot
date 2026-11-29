@@ -88,23 +88,24 @@ again.
    ```
 
    (the third line only when a key is set). Check that the key shown is the one sent.
-3. Hold **1** for 5 s to save it, or press **8** to cancel. The screen has no timeout; leaving it any
-   other way cancels too. Only the unit's own keys act here: a key a computer sends (`dev-key`) never
+3. Hold **1** for 5 s to save it (`Key saved: this computer is trusted.`), or press **8** to cancel. The
+   screen has no timeout; leaving it any other way cancels too. Only the unit's own keys act here: a key a computer sends (`dev-key`) never
    accepts, cancels or forgets.
 
-The client asks KEY_CHALLENGE every quarter second while the offer shows, then answers one challenge
-with the key to say whether it was saved. When a key was set and the offer was canceled, that answer
-is a wrong one and counts toward the lockout below.
+The client reads KEY_CHALLENGE's `gen` before the offer, asks again every quarter second while the
+offer shows, and then knows it was saved when `gen` changed, canceled when it did not. It sends no
+answer for that.
 
-With a key set, the screen says `Key set.`; **5 Forget key**, held 5 s, removes it (`Key forgotten.`, left
-with 8). Saving or forgetting a key ends any trusted session. Developer's 7 shows `Set` or `None`.
+With a key set, the screen says `Key set.`; **5 Forget key**, held 5 s, removes it (`Key forgotten.`,
+then `8 Back to Trusted Key`). Saving or forgetting a key ends any trusted session. Developer's 7 shows
+`Set` or `None`.
 
 ### The calls
 
 | Call | Id | Request after call and tag | Reply data |
 | --- | --- | --- | --- |
 | KEY_OFFER | `07` | `key`: 8 to 32 bytes, each `20` to `7E` | |
-| KEY_CHALLENGE | `08` | | `state:1`, then `challenge:16` in state 1 only |
+| KEY_CHALLENGE | `08` | | `state:1 gen:1`, then `challenge:16` in state 1 only |
 | KEY_ANSWER | `09` | `mac:32` | ok: `session:1` (6); wrong: `tries_left:1` |
 
 All three are safe: they need no approval.
@@ -112,9 +113,10 @@ All three are safe: they need no approval.
 - **KEY_OFFER** answers 4 for a key of the wrong length or a byte outside `20` to `7E`; 15 with Developer
   mode off, or when the unit is not on the Trusted Key screen with no offer showing (an offer is never
   kept for later); 10 while a PSoC request holds the unit or a job is queued or running. Ok: the unit
-  shows the offer.
+  shows the offer. While a PSoC request holds the unit, the other two answer 10 as well.
 - **KEY_CHALLENGE**'s states: 0 no key (or Developer mode off), 1 ready, with 16 new challenge bytes that
-  replace any earlier ones, 2 an offer on the screen, 3 locked until restart.
+  replace any earlier ones, 2 an offer on the screen, 3 locked until restart. `gen` changes (wrapping)
+  on every save or forget of the key on the unit, and never otherwise.
 - **KEY_ANSWER**'s mac is HMAC-SHA256, its key the key's bytes, over the 9 ASCII bytes `WBHL-KEY1`
   followed by the 16 challenge bytes. Any answer uses the challenge up. 7: no challenge outstanding
   (none asked, already used, or the key or Developer mode changed since); 4: not 32 bytes; 10: the
@@ -200,7 +202,7 @@ HELLO's lists of calls, actions and roots; a call it does not have answers statu
 | SET | `05` | `setting:1 value:1` | | needs approval; setting 2 never |
 | JOB | `06` | `job:1` | a job record | safe |
 | KEY_OFFER | `07` | `key` | ([the key calls](#the-calls)) | safe |
-| KEY_CHALLENGE | `08` | | `state:1`, `challenge:16` in state 1 | safe |
+| KEY_CHALLENGE | `08` | | `state:1 gen:1`, `challenge:16` in state 1 | safe |
 | KEY_ANSWER | `09` | `mac:32` | `session:1`, or `tries_left:1` | safe |
 | STAT | `10` | `path` | `type:1 size:4 mtime:4` | safe on `/yaffs2`, else needs approval |
 | LIST | `11` | `index:2 path` | `next:2`, then entries `type:1 size:4 len:1 name` | safe on `/yaffs2`, else needs approval |

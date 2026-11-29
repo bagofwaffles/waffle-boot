@@ -18,8 +18,7 @@ menu's serial port, and a command line over it.
     key-offer [KEY [S]]   offer KEY (8 to 32 printable ASCII characters; without it the key of --key
                           or WB_HOST_KEY, else asked for) as the trusted key, with the developer
                           menu's 7 Trusted key open on the unit; wait up to S seconds (default
-                          300) for 1 held or 8 there, then say whether it was saved, by answering a
-                          challenge with it
+                          300) for 1 held or 8 there, then say whether it was saved
     auth                  answer the unit's challenge with the key of --key or WB_HOST_KEY (asked
                           for when neither is given), and print the session: trusted
     ls PATH               a directory: /yaffs2/... (the drive), /os (the OS copies, read only),
@@ -302,10 +301,11 @@ class Client:
         self.call(KEY_OFFER, key_bytes(key))
 
     def key_challenge(self):
-        """(state, challenge): the 16 bytes only in state 'ready'; each ask replaces the last."""
+        """(state, gen, challenge): gen changes on every save or forget of the key; the 16 challenge
+        bytes come only in state 'ready', and each ask replaces the last."""
         d = self.call(KEY_CHALLENGE)[1]
         state = KEY_STATES[d[0]] if d[0] < len(KEY_STATES) else d[0]
-        return state, bytes(d[1:17]) if state == 'ready' else None
+        return state, d[1], bytes(d[2:18]) if state == 'ready' else None
 
     def answer(self, key, challenge):
         """The session ('trusted'); KeyRefused with tries_left for a wrong key."""
@@ -319,7 +319,7 @@ class Client:
 
     def authenticate(self, key):
         """One challenge and its answer: the session, 'trusted'; KeyRefused otherwise."""
-        state, challenge = self.key_challenge()
+        state, _, challenge = self.key_challenge()
         if state != 'ready':
             raise KeyRefused({'none': 'the unit has no trusted key, or Developer mode is off',
                               'offered': 'a key offer is waiting on the unit',
@@ -328,21 +328,21 @@ class Client:
         return self.answer(key, challenge)
 
     def offer_key(self, key, wait=300.0, every=0.25, asked=None):
-        """Offers the key, waits while the unit shows it, then tries it: 'trusted' when the unit
-        saved it; KeyRefused when it was canceled, or the stored key is another."""
+        """Offers the key and waits while the unit shows it: True when the person saved it, False
+        when they canceled, told by the key's gen; no answer is sent. KeyRefused when the wait ends
+        first."""
+        _, gen, _ = self.key_challenge()
         self.key_offer(key)
         if asked:
             asked()
         end = time.monotonic() + wait
-        state, challenge = self.key_challenge()
+        state, now, _ = self.key_challenge()
         while state == 'offered' and time.monotonic() < end:
             time.sleep(every)
-            state, challenge = self.key_challenge()
+            state, now, _ = self.key_challenge()
         if state == 'offered':
             raise KeyRefused('no answer on the unit in %d s' % wait, state=state)
-        if state != 'ready':
-            raise KeyRefused('not saved' if state == 'none' else 'key state %s' % state, state=state)
-        return self.answer(key, challenge)
+        return now != gen and state != 'none'
 
     # --- an OS image into RAM
 
@@ -603,7 +603,7 @@ def command(c, a):
     elif cmd == 'key-offer':
         key = a[0] if a else c.key or ask_key()
         try:
-            state = c.offer_key(key, float(a[1]) if len(a) > 1 else 300.0,
+            saved = c.offer_key(key, float(a[1]) if len(a) > 1 else 300.0,
                                 asked=lambda: print('hold 1 on the unit to trust the key, 8 to cancel'))
         except HostLinkError as e:
             if e.status == 15:
@@ -613,7 +613,10 @@ def command(c, a):
         except KeyRefused as e:
             print('the key was not saved: %s' % e)
             return 1
-        print('key saved; session %s' % state)
+        if not saved:
+            print('the key was not saved: canceled on the unit')
+            return 1
+        print('key saved: auth, --key or WB_HOST_KEY now give a trusted session')
     elif cmd == 'auth':
         try:
             print(c.authenticate(c.key or ask_key()))

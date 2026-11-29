@@ -171,8 +171,8 @@ The factory reset and Protected writes stay out of its reach.
 | Screen shows | Keys |
 | --- | --- |
 | `No key. Send one from the computer now.` | 8 Back to Developer |
-| `Key set.` (and `Wrong key 5 times: refused until restart.` after five wrong answers) | 5 Forget key (hold to select): removes the key, then `Key forgotten.`, left with 8; 8 Back to Developer |
-| `Trust this computer's key?`, the key in full, and `It replaces the key set now.` when one is set | 1 Trust (hold to select) saves it; 8 Cancel. No timeout; leaving the screen cancels |
+| `Key set.` (and `Wrong key 5 times: refused until restart.` after five wrong answers) | 5 Forget key (hold to select): removes the key, then `Key forgotten.` and `8 Back to Trusted Key`; 8 Back to Developer |
+| `Trust this computer's key?`, the key in full, and `It replaces the key set now.` when one is set | 1 Trust (hold to select) saves it (`Key saved: this computer is trusted.`); 8 Cancel. No timeout; leaving the screen cancels |
 
 Only the unit's own keys act on this screen. Saving or forgetting a key ends a computer's trusted session.
 The key is kept with the settings, a new image starts with none, and the factory reset removes it. A save

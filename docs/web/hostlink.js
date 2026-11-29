@@ -14,7 +14,7 @@
 //
 // With a key paired in the developer menu's 7 Trusted key, no hold: a trusted session.
 //
-//     await hl.offerKey(key, { onOffered });       // pairing: "hold 1 on the unit"; 'trusted' once saved
+//     await hl.offerKey(key, { onOffered });       // pairing: "hold 1 on the unit"; true once saved
 //     await hl.authenticate(key);                  // later: 'trusted', with nobody at the unit
 //
 // Every call rejects with a HostLinkError carrying the unit's status (S below); E.APPROVAL means the
@@ -405,11 +405,12 @@ export class HostLink {
 
 	// ---- the trusted key (S-10c.138 - S-10c.140)
 
-	// {state, challenge}: the 16 bytes only in state 'ready'; each ask replaces the last.
+	// {state, gen, challenge}: gen changes on every save or forget of the key; the 16 challenge bytes
+	// come only in state 'ready', and each ask replaces the last.
 	async keyChallenge() {
 		const [, d] = await this.call(C.KEY_CHALLENGE);
 		const state = KEY_STATES[d[0]] ?? d[0];
-		return { state, challenge: state === 'ready' ? d.slice(1, 17) : null };
+		return { state, gen: d[1], challenge: state === 'ready' ? d.slice(2, 18) : null };
 	}
 
 	// The session, 'trusted'; a KeyRefused with triesLeft for a wrong key.
@@ -435,24 +436,23 @@ export class HostLink {
 	}
 
 	// Pairing: the key on the unit's Trusted Key screen (Developer menu, 7, open on the unit), then
-	// asks every quarter second while it shows, then tries it. 'trusted' when the person held 1; a
-	// KeyRefused when they canceled, or the key stored is another (that try counts as a wrong one).
+	// asks every quarter second while it shows. true when the person held 1, false when they
+	// canceled, told by the key's gen; no answer is sent. A KeyRefused when waitMs ends first;
 	// E.REFUSED: Developer mode off or the screen not open. onOffered(): show "hold 1 on the unit".
 	async offerKey(key, { waitMs = 300000, onOffered = null } = {}) {
+		const { gen } = await this.keyChallenge();
 		await this.call(C.KEY_OFFER, keyBytes(key));
 		if (onOffered)
 			onOffered();
 		const end = Date.now() + waitMs;
-		let { state, challenge } = await this.keyChallenge();
-		while (state === 'offered' && Date.now() < end) {
+		let now = await this.keyChallenge();
+		while (now.state === 'offered' && Date.now() < end) {
 			await new Promise((r) => setTimeout(r, 250));
-			({ state, challenge } = await this.keyChallenge());
+			now = await this.keyChallenge();
 		}
-		if (state === 'offered')
-			throw new KeyRefused('no answer on the unit', { state });
-		if (state !== 'ready')
-			throw new KeyRefused(state === 'none' ? 'not saved' : `key state ${state}`, { state });
-		return this.answerKey(key, challenge);
+		if (now.state === 'offered')
+			throw new KeyRefused('no answer on the unit', { state: now.state });
+		return now.gen !== gen && now.state !== 'none';
 	}
 
 	async getInfo() {
