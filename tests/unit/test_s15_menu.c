@@ -105,6 +105,12 @@ struct fake {
 	uint32_t osf_sizes[16];
 	char osf_path[S15_OS_NAME_MAX + 16u];
 	unsigned osf_place, osf_named;
+	/* S-15.206: the trusted key's saves, the key last given, what they give */
+	unsigned key_saves;
+	uint8_t key[S15_KEY_MAX];
+	size_t key_n;
+	enum s15_store_save key_rc;
+	bool key_stored;                  /* a key is stored after the save */
 };
 
 static struct fake F;
@@ -284,6 +290,20 @@ static void f_files(void *c)
 	BOOT.files_way = S15_FILES_FOR_WRITE;
 }
 
+/* S-15.206 */
+static enum s15_store_save f_key_save(void *c, const uint8_t *key, size_t n, bool *set)
+{
+	(void)c;
+	F.key_saves++;
+	F.key_n = n;
+	if (n != 0u && n <= sizeof F.key)
+		memcpy(F.key, key, n);
+	if (F.key_rc == S15_STORE_SAVED)
+		F.key_stored = n != 0u;
+	*set = F.key_stored;
+	return F.key_rc;
+}
+
 static enum s15_store_save f_clear(void *c)
 {
 	(void)c;
@@ -344,7 +364,7 @@ static const struct s15_env_ops env = {
 	f_manifest, f_remove, f_erase, f_format, f_os_write, f_reset,
 	f_sysinfo, f_scan, f_option, f_settings, NULL, f_lost, f_continue,
 	f_logread, f_files, f_clear, f_once_check, f_once,
-	NULL, NULL, NULL, NULL, NULL, f_os_files, f_os_file,
+	NULL, NULL, NULL, NULL, NULL, f_os_files, f_os_file, f_key_save,
 };
 
 /* A board with no boot store, no continue_os for the host and no file
@@ -353,7 +373,7 @@ static const struct s15_env_ops env_bare = {
 	f_usb, f_volcal, f_leds, f_refused, f_dir_exists, f_pack_dir,
 	f_manifest, f_remove, f_erase, f_format, f_os_write, f_reset,
 	f_sysinfo, f_scan, f_option, NULL, NULL, f_lost, NULL,
-	NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+	NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
 };
 
 static void clear_records(void)
@@ -1494,7 +1514,8 @@ static void test_rules(void)
 				next = M.screen;
 
 				rule(R_SCREEN, next != S15_SCR_NONE && next != S15_SCR_APPROVE &&
-				     next <= S15_SCR_OS_DONE, n, key, down, &got);
+				     (next <= S15_SCR_OS_DONE || next == S15_SCR_KEY ||
+				      next == S15_SCR_KEY_DONE), n, key, down, &got);
 				/* any other key down, or the held key's release,
 				 * cancels; its repeated down and precomp do nothing */
 				if (armed_st && ((down && key != hk && key != 0x17u) ||
@@ -1584,6 +1605,12 @@ static void test_rules(void)
 					case S15_SCR_DISPLAY:
 						ok = next == S15_SCR_SETTINGS &&
 						     only(&got, "open");
+						break;
+					case S15_SCR_KEY:       /* S-15.206: no offer in this walk */
+						ok = next == S15_SCR_FACTORY;
+						break;
+					case S15_SCR_KEY_DONE:
+						ok = next == S15_SCR_KEY;
 						break;
 					case S15_SCR_LOGO:      /* no logo item in this walk */
 					case S15_SCR_LOGO_VIEW:
@@ -2940,6 +2967,126 @@ static void test_no_hold(void)
 	press(0x09);
 	CHECK(!M.host_no_hold, "S-15.202 4 again turns it off");
 	expect_screen("factory");
+}
+
+/* No log line ever holds the key's text. */
+static bool logged_key(const char *key)
+{
+	for (unsigned i = 0; i < n_app; i++)
+		if (strstr(app[i], key) != NULL)
+			return true;
+	return false;
+}
+
+/* S-15.206: Developer's 7, the Trusted Key screen: a computer's offer shown
+ * only there, with Developer mode on; key 1 held saves it, 8 cancels it,
+ * leaving the screen drops it; key 5 held forgets a stored key, its result
+ * a view of its own; the unit's own keys alone; the key never logged.
+ * S-15.207: Settings' Host link row while a trusted session is live. */
+static void test_trusted_key(void)
+{
+	static const uint8_t k1[] = "bench key one", k2[] = "bench key two";
+
+	reset_fake(); default_boot(); start();
+	CHECK(!s15_menu_key_offer(&M, k1, sizeof k1 - 1u), "S-15.206 no offer off the screen");
+	press(0x08);
+	expect_screen("factory");
+	press(0x14);
+	CHECK(M.screen == S15_SCR_KEY, "S-15.206 7 opens it");
+	expect_title("key");
+	expect_screen("key_none");
+	/* malformed offers are not shown */
+	CHECK(!s15_menu_key_offer(&M, k1, 7u), "S-15.206 too short");
+	CHECK(!s15_menu_key_offer(&M, (const uint8_t *)"bench\tkey", 9u), "S-15.206 a byte under 0x20");
+	CHECK(!s15_menu_key_offered(&M), "S-15.206 nothing kept");
+	/* an offer, canceled with 8 */
+	CHECK(s15_menu_key_offer(&M, k1, sizeof k1 - 1u), "S-15.206 offered on its screen");
+	CHECK(s15_menu_key_offered(&M), "S-15.206 shown");
+	expect_screen("key_offer");
+	CHECK(!logged_key("bench key one"), "S-15.206 the key is not logged");
+	CHECK(!s15_menu_key_offer(&M, k2, sizeof k2 - 1u), "S-15.206 one offer at a time");
+	press(0x15);
+	CHECK(!s15_menu_key_offered(&M) && M.offer_len == 0u && M.offer[0] == 0u,
+	      "S-15.206 8 cancels and wipes it");
+	expect_screen("key_none");
+	CHECK(F.key_saves == 0u, "S-15.206 nothing saved");
+	/* a host's keys do nothing here */
+	CHECK(s15_menu_key_offer(&M, k1, sizeof k1 - 1u), "S-15.206 offered again");
+	s15_menu_host_event(&M, 0x06, true);
+	tick(S15_HOLD_MS);
+	s15_menu_host_event(&M, 0x06, false);
+	s15_menu_host_event(&M, 0x15, true);
+	s15_menu_host_event(&M, 0x15, false);
+	CHECK(s15_menu_key_offered(&M) && F.key_saves == 0u, "S-15.206 never a host's key");
+	/* 1 held, released early, cancels */
+	ev(0x06, true);
+	expect_screen("key_offer_held");
+	tick(S15_HOLD_MS / 2u);
+	ev(0x06, false);
+	CHECK(F.key_saves == 0u && s15_menu_key_offered(&M), "S-15.015 released early");
+	expect_screen("key_offer");
+	/* 1 held saves it */
+	hold(0x06);
+	CHECK(F.key_saves == 1u && F.key_n == sizeof k1 - 1u &&
+	      memcmp(F.key, k1, sizeof k1 - 1u) == 0, "S-15.206 1 held saves the key");
+	CHECK(M.key_set && !s15_menu_key_offered(&M) && M.offer[0] == 0u,
+	      "S-15.206 set, the offer wiped");
+	expect_screen("key_saved");
+	CHECK(appended("Key saved: this computer is trusted.") && !logged_key("bench key one"),
+	      "S-15.206 the result logged, the key not");
+	/* a second offer says it replaces the key */
+	CHECK(s15_menu_key_offer(&M, k2, sizeof k2 - 1u), "S-15.206 offered over a key");
+	expect_screen("key_offer_replace");
+	/* leaving the screen drops the offer */
+	press(0x15);
+	press(0x15);
+	CHECK(M.screen == S15_SCR_FACTORY, "S-15.206 8 back to Developer");
+	expect_screen("factory_key_set");
+	press(0x14);
+	CHECK(s15_menu_key_offer(&M, k2, sizeof k2 - 1u), "S-15.206 offered");
+	s15_menu_os_once(&M);		/* a host's start, another screen drawn */
+	CHECK(!s15_menu_key_offered(&M) && M.offer[0] == 0u, "S-15.206 gone with its screen");
+	/* locked, then forgotten */
+	reset_fake(); default_boot();
+	BOOT.settings.key_set = true;
+	start();
+	F.key_stored = true;
+	press(0x08);
+	press(0x14);
+	expect_screen("key_set");
+	s15_menu_host_trust(&M, false, true);
+	expect_screen("key_set_locked");
+	s15_menu_host_trust(&M, false, false);
+	ev(0x12, true);
+	expect_screen("key_forget_held");
+	tick(S15_HOLD_MS);
+	ev(0x12, false);
+	CHECK(F.key_saves == 1u && F.key_n == 0u && !M.key_set, "S-15.206 5 held forgets it");
+	CHECK(M.screen == S15_SCR_KEY_DONE, "S-15.206 its own view");
+	expect_screen("key_forgotten");
+	press(0x06);
+	CHECK(M.screen == S15_SCR_KEY_DONE, "S-15.206 8 alone acts there");
+	press(0x15);
+	expect_screen("key_none");
+	/* a save that fails */
+	F.key_rc = S15_STORE_FAILED;
+	F.key_stored = false;
+	CHECK(s15_menu_key_offer(&M, k1, sizeof k1 - 1u), "S-15.206 offered");
+	hold(0x06);
+	CHECK(!M.key_set, "S-15.206 not set when not saved");
+	expect_screen("key_save_failed");
+	/* Developer mode off: no offer is taken */
+	M.dev_mode = false;
+	CHECK(!s15_menu_key_offer(&M, k1, sizeof k1 - 1u), "S-15.206 Developer mode off");
+	M.dev_mode = true;
+	/* S-15.207: Settings while a trusted session is live */
+	press(0x15);
+	press(0x15);
+	press(0x07);
+	s15_menu_host_trust(&M, true, false);
+	expect_screen("settings_trusted");
+	s15_menu_host_trust(&M, false, false);
+	CHECK(on_screen("item:7 Host link\tOn"), "S-15.207 gone when the session ends");
 }
 
 static void test_factory(void)
@@ -5069,6 +5216,7 @@ int main(void)
 	test_format();
 	test_factory();
 	test_no_hold();
+	test_trusted_key();
 	test_os_once();
 	test_os_write();
 	test_hold();

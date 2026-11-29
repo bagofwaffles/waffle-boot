@@ -21,6 +21,8 @@
 #include <string.h>
 
 #include "waffle/util/bytes.h"
+#include "waffle/util/hmac.h"
+#include "waffle/drivers/bf70x/core.h"
 #include "waffle/drivers/bf70x/usb.h"
 #include "waffle/host/hostlink.h"
 #include "waffle/emmc/emmc.h"
@@ -245,6 +247,8 @@ static void info(void *ctx, uint8_t o[HL_INFO_LEN])
 	f |= mn->host_link ? 0x20u : 0u;
 	f |= m->slave_present && !s09_files_slave_lost(&m->sv.files) ? 0x40u : 0u;
 	f |= m->sv.files.mounted ? 0x80u : 0u;
+	/* S-10c.139: a trusted key is usable */
+	f |= mn->dev_mode && m->sv.store.key_len != 0u ? HL_INFO_F_KEY : 0u;
 	wb_put_le16(o + 14, (uint16_t)f);
 }
 
@@ -622,6 +626,91 @@ static bool no_hold(void *ctx)
 
 	return m->sv.menu.dev_mode && m->sv.menu.host_no_hold;
 }
+
+#if !defined(OPXY_TEST_OS)
+/* ---- the trusted key (S-10c.138 - S-10c.140) ---- */
+
+static void key_log(struct opxy_master *m, const char *what)
+{
+	s14_log_str(&m->sv.log, S14_INFO, S14_TAG("host"), what);
+}
+
+/* A key stored with Developer mode on; an offer on the screen. */
+static uint8_t key_state(void *ctx)
+{
+	const struct opxy_master *m = ctx;
+
+	if (s15_menu_key_offered(&m->sv.menu))
+		return HL_K_OFFERED;
+	return m->sv.menu.dev_mode && m->sv.store.key_len != 0u ? HL_K_READY : HL_K_NONE;
+}
+
+/* S-10c.138: shown on the Trusted Key screen, or refused. */
+static int key_offer(void *ctx, const uint8_t *key, size_t n)
+{
+	struct opxy_master *m = ctx;
+
+	if (m->sv.working || !s15_menu_key_offer(&m->sv.menu, key, n))
+		return HL_E_REFUSED;
+	opxy_menu_show(m);
+	key_log(m, "host link: key offered");
+	return HL_OK;
+}
+
+static uint8_t key_gen(void *ctx)
+{
+	const struct opxy_master *m = ctx;
+
+	return m->sv.key_gen;
+}
+
+/* S-10c.139: bytes that never repeat: the cycle counter, the time, a count
+ * and the bytes before, hashed. */
+static void key_challenge(void *ctx, uint8_t out[HL_KEY_CHALLENGE_LEN])
+{
+	static uint8_t last[32];
+	static uint32_t count;
+	struct opxy_master *m = ctx;
+	br_sha256_context c;
+	uint8_t b[16];
+
+	wb_put_le32(b, (uint32_t)wb_core_cycles());
+	wb_put_le32(b + 4, (uint32_t)(wb_core_cycles() >> 32));
+	wb_put_le32(b + 8, (uint32_t)wb_time_ms(&m->hw.time));
+	wb_put_le32(b + 12, ++count);
+	br_sha256_init(&c);
+	br_sha256_update(&c, b, sizeof b);
+	br_sha256_update(&c, last, sizeof last);
+	br_sha256_out(&c, last);
+	wb_copy(out, last, HL_KEY_CHALLENGE_LEN);
+}
+
+/* S-10c.139: the answer against the stored key, which goes nowhere else. */
+static bool key_check(void *ctx, const uint8_t *msg, size_t n, const uint8_t mac[HL_KEY_MAC_LEN])
+{
+	struct opxy_master *m = ctx;
+	uint8_t want[WB_HMAC_LEN];
+	bool right;
+
+	if (m->sv.store.key_len == 0u)
+		return false;
+	wb_hmac_sha256(m->sv.store.key, m->sv.store.key_len, msg, n, want);
+	right = wb_equal_ct(want, mac, sizeof want);
+	wb_wipe(want, sizeof want);
+	key_log(m, right ? "host link: trusted key" : "host link: wrong key");
+	return right;
+}
+
+/* S-10c.138: where the key's bytes are, which the developer reads refuse. */
+bool opxy_key_bytes(const struct opxy_master *m, uint32_t addr, uint32_t len)
+{
+	const uintptr_t a = (uintptr_t)addr, e = a + len;
+	const uintptr_t k = (uintptr_t)m->sv.store.key, o = (uintptr_t)m->sv.menu.offer;
+
+	return (a < k + sizeof m->sv.store.key && e > k) ||
+	       (a < o + sizeof m->sv.menu.offer && e > o);
+}
+#endif
 
 /* ---- actions ---- */
 
@@ -1018,8 +1107,13 @@ static int psoc_warn(void *ctx, uint8_t what, uint8_t seconds)
 	if (!s15_menu_warn_open(&m->sv.menu, w, seconds))
 		return HL_E_BUSY;
 	opxy_menu_show(m);
-	psoc_log(m, what == HL_PW_RESET ? "backplane reset asked, counting down" :
-					  "backplane link asked, counting down");
+	/* S-10c.140: a trusted session's starts with no countdown */
+	if (seconds == 0u)
+		psoc_log(m, what == HL_PW_RESET ? "backplane reset asked, trusted: at once" :
+						  "backplane link asked, trusted: at once");
+	else
+		psoc_log(m, what == HL_PW_RESET ? "backplane reset asked, counting down" :
+						  "backplane link asked, counting down");
 	return HL_OK;
 }
 
@@ -1195,6 +1289,12 @@ void opxy_hostlink_start(struct opxy_master *m)
 	o->run = run;
 	o->set = set;
 	o->no_hold = no_hold;
+	/* S-10c.138: the test OS keeps no settings, so no key */
+	o->key_state = OPXY_TESTOS_OR(NULL, key_state);
+	o->key_offer = OPXY_TESTOS_OR(NULL, key_offer);
+	o->key_gen = OPXY_TESTOS_OR(NULL, key_gen);
+	o->key_challenge = OPXY_TESTOS_OR(NULL, key_challenge);
+	o->key_check = OPXY_TESTOS_OR(NULL, key_check);
 	/* S-10c.135: the test OS starts no OS, from RAM or elsewhere */
 	o->ram_open = OPXY_TESTOS_OR(NULL, ram_open);
 	o->ram_write = OPXY_TESTOS_OR(NULL, ram_write);
@@ -1221,9 +1321,11 @@ void opxy_hostlink_start(struct opxy_master *m)
 	m->sv.hl_route = s06_route(S06_ADDR_MASTER, S06_ADDR_HOST);
 }
 
+/* S-10c.140: a trusted session counts as approved by the hold */
 bool opxy_hostlink_approved(const struct opxy_master *m)
 {
-	return m->sv.menu.host_link && m->sv.hl.session == HL_S_APPROVED;
+	return m->sv.menu.host_link &&
+	       (m->sv.hl.session == HL_S_APPROVED || m->sv.hl.session == HL_S_TRUSTED);
 }
 
 bool opxy_hostlink_frame(struct opxy_master *m, unsigned link, const struct s06_frame *f)
@@ -1287,6 +1389,14 @@ void opxy_hostlink_poll(struct opxy_master *m)
 		opxy_menu_show(m);
 	}
 	hl_poll(h);
+	/* S-15.207, S-15.206: what the screens show of the trusted key */
+	if (h->ops->key_state != NULL) {
+		const bool locked = hl_key_locked(h);
+
+		if (locked && !m->sv.menu.key_locked)
+			approval_log(m, "key locked until restart");
+		s15_menu_host_trust(&m->sv.menu, h->session == HL_S_TRUSTED, locked);
+	}
 	/* S-10c.128: the log goes to a host only in an approved session */
 	if (m->sv.log.cdc_on && !opxy_hostlink_approved(m))
 		m->sv.log.cdc_on = false;

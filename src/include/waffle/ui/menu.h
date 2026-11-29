@@ -47,8 +47,14 @@ enum s15_screen {
 	S15_SCR_OS_FILE,    /* S-15.204: one of them and what it can do */
 	S15_SCR_OS_DONE,    /* S-15.205: a removal's result: digit 8 alone acts */
 	S15_SCR_WARN,       /* S-15.200: a host's PSoC request counting down */
-	S15_SCR_BRIDGE      /* S-15.200: a host has the PSoC link; no key acts */
+	S15_SCR_BRIDGE,     /* S-15.200: a host has the PSoC link; no key acts */
+	S15_SCR_KEY,        /* S-15.206: the trusted key: the unit's keys alone */
+	S15_SCR_KEY_DONE    /* S-15.206: a removal's result: digit 8 alone acts */
 };
+
+/* S-15.206: a trusted key's bytes (S-02.114, S-10c.138). */
+#define S15_KEY_MIN 8u
+#define S15_KEY_MAX 32u
 
 /* S-15.200: what a host's PSoC request asks for. */
 enum s15_warn {
@@ -79,7 +85,9 @@ enum s15_arm {
 	S15_ARM_LOGO_SAVE,  /* saving the boot logo shown */
 	S15_ARM_LOGO_REMOVE, /* removing the stored boot logo */
 	S15_ARM_OS_INSTALL, /* installing the OS file shown (S-15.204) */
-	S15_ARM_OS_REMOVE   /* removing it (S-15.204) */
+	S15_ARM_OS_REMOVE,  /* removing it (S-15.204) */
+	S15_ARM_KEY_TRUST,  /* saving the key a computer offers (S-15.206) */
+	S15_ARM_KEY_FORGET  /* forgetting the stored key (S-15.206) */
 };
 
 /* S-09: the slave's state, for Device Info. */
@@ -320,6 +328,11 @@ struct s15_env_ops {
 	 * from here on, path at list place `place` (from 0); path NULL:
 	 * /yaffs2/os.ldr again. */
 	void (*os_file)(void *ctx, const char *path, unsigned place);
+	/* S-15.206, S-02.114: the trusted key saved in the running slot's
+	 * settings record, n bytes, or forgotten with n 0; *set: whether one is
+	 * stored afterwards, also after a failed or refused save. NULL: no
+	 * trusted key in this build, and Developer has no item for it. */
+	enum s15_store_save (*key_save)(void *ctx, const uint8_t *key, size_t n, bool *set);
 };
 
 /* What the upgrade screen is doing (S-15.103). */
@@ -376,6 +389,13 @@ struct s15_menu {
 	bool start_menu;           /* S-15.175 */
 	bool host_link;            /* the host link answers */
 	bool host_no_hold;         /* S-15.202: approved with no hold, this start */
+
+	/* S-15.206, S-15.207: the trusted key */
+	bool key_set;              /* one is stored */
+	bool key_locked;           /* refused until restart (S-10c.139) */
+	bool host_trusted;         /* a trusted session is live */
+	uint8_t offer_len;         /* the key a computer offers; 0: none */
+	uint8_t offer[S15_KEY_MAX];
 
 	/* the host link's approval screen */
 	enum s15_approve approve;
@@ -516,6 +536,18 @@ void s15_menu_warn_bridge(struct s15_menu *m);
  * waits up to seconds for the PSoC, where no key acts. */
 void s15_menu_warn_resetting(struct s15_menu *m, unsigned seconds);
 void s15_menu_warn_close(struct s15_menu *m);
+/*
+ * S-15.206: a computer's key offer, n bytes (S15_KEY_MIN to S15_KEY_MAX,
+ * each 0x20 to 0x7E): shown, for the unit's own key 1 held to save it or 8
+ * to cancel it, only while developer mode is on and the Trusted Key screen
+ * shows no offer and nothing is under way; false otherwise, and nothing is
+ * kept. s15_menu_key_offered(): an offer is shown.
+ */
+bool s15_menu_key_offer(struct s15_menu *m, const uint8_t *key, size_t n);
+bool s15_menu_key_offered(const struct s15_menu *m);
+/* S-15.206, S-15.207: a trusted session is live, and the key is refused
+ * until restart (S-10c.139); drawn again where it shows. */
+void s15_menu_host_trust(struct s15_menu *m, bool trusted, bool locked);
 /* A host's OS write with the developer menu's code (S-15.094), from the
  * file at path, which the board's os_write reads; false when the menu is
  * busy. The screen names the file, and 8 goes back to the screen shown

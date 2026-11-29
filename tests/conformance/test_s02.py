@@ -2465,7 +2465,7 @@ class SettingsSector(unittest.TestCase):
         return out
 
     @scenario('S-02/SC-SETTINGS')
-    @requirement('S-02.096', 'S-02.097')
+    @requirement('S-02.096', 'S-02.097', 'S-02.114')
     def test_SC_SETTINGS_reads(self):
         """Every row of `reads` in each slot's sector with the row's stamp in that slot's record: the flags
         and validity the row gives; the reads are the slot's record and one read of the sector; nothing is
@@ -2491,7 +2491,8 @@ class SettingsSector(unittest.TestCase):
         for k, (slot, r) in enumerate(rows):
             res, ops = split(out[4 * k + 2])
             what = (slot, r['name'])
-            self.assertEqual(res, ['1' if r['page'] is not None else '0', hex(r['flags'])], what)
+            key = [] if r.get('key') is None else [r['key'].encode('ascii').hex()]    # S-02.114
+            self.assertEqual(res, ['1' if r['page'] is not None else '0', hex(r['flags'])] + key, what)
             self.assertEqual(writes(ops), [], what)
             self.assertEqual(ops[0], 'r:%x:c' % SET_RECORD[slot], what)
             self.assertEqual(ops[1:], ['r:%x:1000' % SET_SECTOR[slot]], what)
@@ -2547,7 +2548,7 @@ class SettingsSector(unittest.TestCase):
                 self.assertEqual(bytes.fromhex(o[8]), before, what)
 
     @scenario('S-02/SC-SETTINGS')
-    @requirement('S-02.098', 'S-02.099')
+    @requirement('S-02.098', 'S-02.099', 'S-02.114')
     def test_SC_SETTINGS_saves(self):
         """Every row of `saves`: from the row's sector a save of its flags makes the row's operations in
         order (the record read, the sector's read, the erase and its read-back where the sector is full or not
@@ -2558,19 +2559,20 @@ class SettingsSector(unittest.TestCase):
         for r in v['saves']:
             slot, st = r['slot'], int(r['stamp'], 16)
             fl = self.flash(slot, st, sector=r['before'], pattern=r['before_pattern'])
-            cmds += ['load ' + save('set_s_%d_%s.bin' % (slot, r['name']), fl),
+            key = '-' if r.get('key') is None else r['key'].encode('ascii').hex()     # S-02.114
+            cmds += ['load ' + save('set_s_%d_%s.bin' % (slot, r['name']), fl), 'storekey ' + key,
                      'storewrite %d 1 1 %d' % (slot, r['flags']), 'peek 0 0x100000', 'storeread %d 1 1' % slot]
             r['_before'] = fl
         out = run('s02', cmds)
         names = {r['name'] for r in v['saves']}
         self.assertTrue({'from_erased', 'append', 'same_value', 'full_wraps', 'not_valid_gap', 'image_bytes',
-                         'append_after_torn'} <= names)
+                         'append_after_torn', 'key', 'key_same', 'key_other', 'key_forgotten'} <= names)
         for k, r in enumerate(v['saves']):
             slot, what = r['slot'], (r['slot'], r['name'])
-            res, ops = split(out[4 * k + 1])
+            res, ops = split(out[5 * k + 2])
             self.assertEqual(res, [str(STORE_OK)], what)
             self.assertEqual(ops, self.want_ops(r['ops']), what)
-            after = bytes.fromhex(out[4 * k + 2])
+            after = bytes.fromhex(out[5 * k + 3])
             want = bytearray(b'\xff' * 0x1000)
             for pg, hexb in r['after'].items():
                 d = b(hexb)
@@ -2578,7 +2580,8 @@ class SettingsSector(unittest.TestCase):
             self.assertEqual(after[SET_SECTOR[slot]:SET_SECTOR[slot] + 0x1000], bytes(want), what)
             lo, hi = SET_SECTOR[slot], SET_SECTOR[slot] + 0x1000
             self.assertEqual(after[:lo] + after[hi:], r['_before'][:lo] + r['_before'][hi:], what)
-            self.assertEqual(split(out[4 * k + 3])[0], ['1', hex(r['flags'])], what)
+            key = [] if r.get('key') is None else [r['key'].encode('ascii').hex()]
+            self.assertEqual(split(out[5 * k + 4])[0], ['1', hex(r['flags'])] + key, what)
 
     @scenario('S-02/SC-SETTINGS')
     @requirement('S-02.105')

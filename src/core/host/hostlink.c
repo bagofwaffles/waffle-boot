@@ -10,6 +10,9 @@ const struct hl_entry hl_calls[] = {
 	{ HL_APPROVE, HL_SAFE },    { HL_END, HL_SAFE },
 	{ HL_INFO, HL_SAFE },       { HL_SET, HL_NEEDS },
 	{ HL_JOB, HL_SAFE },
+	/* S-10c.138, S-10c.139: no approval; the person's hold saves a key */
+	{ HL_KEY_OFFER, HL_SAFE },  { HL_KEY_CHALLENGE, HL_SAFE },
+	{ HL_KEY_ANSWER, HL_SAFE },
 	{ HL_STAT, HL_BY_ROOT },    { HL_LIST, HL_BY_ROOT },
 	{ HL_GET, HL_NEEDS },       { HL_HASH, HL_NEEDS },
 	{ HL_PUT_OPEN, HL_NEEDS },  { HL_PUT_DATA, HL_NEEDS },
@@ -114,13 +117,15 @@ void hl_init(struct hostlink *h, const struct hl_ops *ops)
 
 bool hl_approved(const struct hostlink *h)
 {
-	return (h->session == HL_S_APPROVED || h->session == HL_S_NO_HOLD) &&
-	       h->ops->link_on(h->ops->ctx);
+	return (h->session == HL_S_APPROVED || h->session == HL_S_NO_HOLD ||
+		h->session == HL_S_TRUSTED) && h->ops->link_on(h->ops->ctx);
 }
 
+/* S-10c.140: a trusted session serves what the hold's does */
 bool hl_held(const struct hostlink *h)
 {
-	return h->session == HL_S_APPROVED && h->ops->link_on(h->ops->ctx);
+	return (h->session == HL_S_APPROVED || h->session == HL_S_TRUSTED) &&
+	       h->ops->link_on(h->ops->ctx);
 }
 
 static bool no_hold(const struct hostlink *h)
@@ -343,8 +348,8 @@ static void psoc_step(struct hostlink *h)
 		return;
 	}
 	el = o->now_ms(o->ctx) - h->psoc.start_ms;
-	if (el < HL_PSOC_COUNT_MS) {
-		const uint8_t s = seconds_left(HL_PSOC_COUNT_MS, el);
+	if (el < h->psoc.count_ms) {
+		const uint8_t s = seconds_left(h->psoc.count_ms, el);
 
 		if (s != h->psoc.seconds) {
 			h->psoc.seconds = s;
@@ -371,15 +376,20 @@ static int psoc_ask(struct hostlink *h, uint8_t what)
 	const bool greeted = o->psoc_greeted(o->ctx);
 	int rc;
 
+	/* S-10c.140: no countdown in a trusted session: the warning's screen
+	 * shows until the next pass takes the request on */
+	const uint32_t count = h->session == HL_S_TRUSTED ? 0u : HL_PSOC_COUNT_MS;
+
 	if (hl_psoc_busy(h) || h->job.state == HL_J_QUEUED || h->job.state == HL_J_RUNNING)
 		return HL_E_BUSY;
-	rc = o->psoc_warn(o->ctx, what, (uint8_t)(HL_PSOC_COUNT_MS / 1000u));
+	rc = o->psoc_warn(o->ctx, what, seconds_left(count, 0));
 	if (rc != HL_OK)
 		return rc;
 	h->psoc.state = HL_PS_COUNTING;
 	h->psoc.what = what;
 	h->psoc.flags = greeted ? HL_PF_GREETED_AT : 0u;
-	h->psoc.seconds = seconds_left(HL_PSOC_COUNT_MS, 0);
+	h->psoc.count_ms = count;
+	h->psoc.seconds = seconds_left(count, 0);
 	h->psoc.start_ms = o->now_ms(o->ctx);
 	h->psoc.dropped = 0;
 	h->psoc.head = h->psoc.count = 0;
@@ -436,6 +446,108 @@ static int psoc_call(struct hostlink *h, uint8_t op, const uint8_t *a, size_t n,
 	return rc;
 }
 
+/* ---- the trusted key (S-10c.138 - S-10c.140) ---- */
+
+static bool key_built(const struct hostlink *h)
+{
+	return h->ops->key_state != NULL;
+}
+
+static bool is_key_call(uint8_t op)
+{
+	return op >= HL_KEY_OFFER && op <= HL_KEY_ANSWER;
+}
+
+bool hl_key_locked(const struct hostlink *h)
+{
+	return h->key.wrong >= HL_KEY_TRIES;
+}
+
+/* S-10c.140: a trusted session lasts while its key does: Developer mode
+ * on, the key stored, neither saved again nor forgotten since */
+static bool trusted_ok(const struct hostlink *h)
+{
+	const struct hl_ops *o = h->ops;
+
+	return key_built(h) && o->key_state(o->ctx) == HL_K_READY &&
+	       o->key_gen(o->ctx) == h->key.session_gen;
+}
+
+/* S-10c.138: shown on the unit, or refused; never kept for later. */
+static int key_offer(struct hostlink *h, const uint8_t *a, size_t n)
+{
+	if (n < HL_KEY_MIN || n > HL_KEY_MAX)
+		return HL_E_BAD;
+	for (size_t i = 0; i < n; i++)
+		if (a[i] < 0x20u || a[i] > 0x7Eu)
+			return HL_E_BAD;
+	if (h->job.state == HL_J_QUEUED || h->job.state == HL_J_RUNNING)
+		return HL_E_BUSY;
+	return h->ops->key_offer(h->ops->ctx, a, n);
+}
+
+/* S-10c.139: the state and the key's generation, and with a key to answer
+ * by, a challenge that replaces any earlier one. */
+static int key_challenge(struct hostlink *h, size_t n, uint8_t *d, size_t *dn)
+{
+	const struct hl_ops *o = h->ops;
+	const uint8_t st = hl_key_locked(h) ? (uint8_t)HL_K_LOCKED : o->key_state(o->ctx);
+
+	if (n != 0u)
+		return HL_E_BAD;
+	d[0] = st;
+	d[1] = o->key_gen(o->ctx);
+	*dn = 2u;
+	h->key.given = false;
+	if (st == HL_K_READY) {
+		o->key_challenge(o->ctx, h->key.challenge);
+		h->key.given = true;
+		h->key.given_gen = d[1];
+		wb_copy(d + 2, h->key.challenge, HL_KEY_CHALLENGE_LEN);
+		*dn = 2u + HL_KEY_CHALLENGE_LEN;
+	}
+	return HL_OK;
+}
+
+/* S-10c.139: any answer uses the challenge up; a right one trusts the
+ * session, a wrong one counts towards the lockout. */
+static int key_answer(struct hostlink *h, const uint8_t *a, size_t n, uint8_t *d, size_t *dn)
+{
+	const struct hl_ops *o = h->ops;
+	uint8_t msg[HL_KEY_LABEL_LEN + HL_KEY_CHALLENGE_LEN];
+	const bool given = h->key.given;
+	bool right;
+
+	if (n != HL_KEY_MAC_LEN)
+		return HL_E_BAD;
+	if (h->session == HL_S_PENDING)
+		return HL_E_BUSY;	/* the approval screen is up */
+	if (hl_key_locked(h)) {
+		d[0] = 0u;
+		*dn = 1u;
+		return HL_E_REFUSED;
+	}
+	h->key.given = false;
+	if (!given || o->key_state(o->ctx) != HL_K_READY ||
+	    o->key_gen(o->ctx) != h->key.given_gen)
+		return HL_E_NOT_FOUND;
+	wb_copy(msg, (const uint8_t *)HL_KEY_LABEL, HL_KEY_LABEL_LEN);
+	wb_copy(msg + HL_KEY_LABEL_LEN, h->key.challenge, HL_KEY_CHALLENGE_LEN);
+	right = o->key_check(o->ctx, msg, sizeof msg, a);
+	wb_wipe(h->key.challenge, sizeof h->key.challenge);
+	if (!right) {
+		h->key.wrong++;
+		d[0] = (uint8_t)(HL_KEY_TRIES - h->key.wrong);
+		*dn = 1u;
+		return HL_E_REFUSED;
+	}
+	h->session = HL_S_TRUSTED;
+	h->key.session_gen = h->key.given_gen;
+	d[0] = h->session;
+	*dn = 1u;
+	return HL_OK;
+}
+
 void hl_end(struct hostlink *h)
 {
 	put_drop(h);
@@ -457,6 +569,10 @@ void hl_poll(struct hostlink *h)
 		hl_end(h);
 	/* S-10c.137: the item or Developer mode off ends a session it allowed */
 	else if (h->session == HL_S_NO_HOLD && !no_hold(h))
+		hl_end(h);
+	/* S-10c.140: and Developer mode off, or the key saved or forgotten,
+	 * one its key allowed */
+	else if (h->session == HL_S_TRUSTED && !trusted_ok(h))
 		hl_end(h);
 	psoc_step(h);
 }
@@ -541,6 +657,8 @@ static bool served(const struct hostlink *h, uint8_t op)
 {
 	if (op == HL_RAM_OPEN || op == HL_RAM_DATA || op == HL_RAM_END)
 		return ram_served(h);
+	if (is_key_call(op))
+		return key_built(h);
 	return !is_psoc_call(op) || psoc_built(h);
 }
 
@@ -903,8 +1021,11 @@ static int call(struct hostlink *h, uint8_t op, const uint8_t *a, size_t n,
 		break;
 	case HL_APPROVE:
 		/* S-10c.137: with the Developer item on, allowed at once; a
-		 * session allowed so asks again for the hold an install needs */
-		if (h->session != HL_S_APPROVED && h->session != HL_S_PENDING &&
+		 * session allowed so asks again for the hold an install needs.
+		 * S-10c.140: a trusted session has nothing to ask. */
+		if (h->session == HL_S_TRUSTED) {
+			/* as it is */
+		} else if (h->session != HL_S_APPROVED && h->session != HL_S_PENDING &&
 		    h->session != HL_S_NO_HOLD && no_hold(h)) {
 			h->session = HL_S_NO_HOLD;
 		} else if (h->session != HL_S_APPROVED && h->session != HL_S_PENDING) {
@@ -928,6 +1049,15 @@ static int call(struct hostlink *h, uint8_t op, const uint8_t *a, size_t n,
 		if (hl_class_of(hl_settings, hl_nsettings, a[0]) == 0xFFu)
 			return HL_E_UNKNOWN;
 		rc = o->set(o->ctx, a[0], a[1]);
+		break;
+	case HL_KEY_OFFER:
+		rc = key_offer(h, a, n);
+		break;
+	case HL_KEY_CHALLENGE:
+		rc = key_challenge(h, n, d, dn);
+		break;
+	case HL_KEY_ANSWER:
+		rc = key_answer(h, a, n, d, dn);
 		break;
 	case HL_JOB:
 		if (n != 1u || h->job.id == 0u || a[0] != h->job.id)

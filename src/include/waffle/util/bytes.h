@@ -86,6 +86,15 @@ static inline void wb_fill(uint8_t *dst, uint8_t v, size_t n)
 		dst[i] = v;
 }
 
+/* n bytes set to 0 by stores the compiler keeps: for a secret's last copy. */
+static inline void wb_wipe(void *p, size_t n)
+{
+	volatile uint8_t *b = p;
+
+	while (n-- > 0u)
+		*b++ = 0u;
+}
+
 /* 1 when the n bytes at a and b are equal, else 0. */
 static inline int wb_equal(const uint8_t *a, const uint8_t *b, size_t n)
 {

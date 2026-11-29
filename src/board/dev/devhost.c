@@ -470,9 +470,10 @@ bool opxy_dev_host(struct opxy_master *m, const struct s06_frame *f)
 			for (uint32_t i = 0; i < words; i++) {
 				const uint32_t a = addr + 4u * i;
 
+				/* S-10c.110, S-10c.138: never the trusted key's bytes */
 				wr32(out + 1 + 4u * i,
-				     opxy_dev_mem_ok(a, false) ? wb_mmr_read32(a) :
-				     0xDEADBEEFu);
+				     opxy_dev_mem_ok(a, false) && !opxy_key_bytes(m, a, 4u) ?
+				     wb_mmr_read32(a) : 0xDEADBEEFu);
 			}
 			n = 1u + words * 4u;
 		}
@@ -481,7 +482,7 @@ bool opxy_dev_host(struct opxy_master *m, const struct s06_frame *f)
 	case OPXY_DEV_WRITE: {
 		const uint32_t addr = f->len >= 9u ? rd32(f->payload + 1) : 1u;
 
-		if (!opxy_dev_mem_ok(addr, true)) {
+		if (!opxy_dev_mem_ok(addr, true) || opxy_key_bytes(m, addr, 4u)) {
 			out[0] = OPXY_DEV_REFUSED;
 		} else {
 			wb_mmr_write32(addr, rd32(f->payload + 5));

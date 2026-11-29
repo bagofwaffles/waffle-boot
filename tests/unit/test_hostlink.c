@@ -4,14 +4,16 @@
  * the one classification table, the session's approval, the file calls
  * over a volume in memory (a put's temporary name, its check before the
  * rename), the jobs, and the calls that are never served; an image into
- * RAM and its start (S-10c.135, S-10c.136), and the approval with no hold
- * (S-10c.137).
+ * RAM and its start (S-10c.135, S-10c.136), the approval with no hold
+ * (S-10c.137), and the trusted key and its session (S-10c.138 -
+ * S-10c.140).
  */
 #include <string.h>
 
 #include "support/check.h"
 
 #include "waffle/host/hostlink.h"
+#include "waffle/util/hmac.h"
 #include "bearssl_hash.h"
 
 static void wb_put_le32_t(uint8_t *p, uint32_t v)
@@ -315,6 +317,77 @@ static void o_ram_drop(void *ctx)
 	V.ram_drops++;
 }
 
+/* ---- the trusted key, behind the key ops (S-10c.138 - S-10c.140) ---- */
+
+static struct {
+	bool dev;			/* Developer mode */
+	bool screen;			/* the Trusted Key screen, no offer */
+	bool offered;
+	uint8_t key[HL_KEY_MAX], offer[HL_KEY_MAX];
+	size_t key_n, offer_n;
+	uint8_t gen;
+	unsigned challenges, checks;
+} K;
+
+static uint8_t k_state(void *ctx)
+{
+	(void)ctx;
+	if (K.offered)
+		return HL_K_OFFERED;
+	return K.dev && K.key_n != 0u ? HL_K_READY : HL_K_NONE;
+}
+
+static int k_offer(void *ctx, const uint8_t *key, size_t n)
+{
+	(void)ctx;
+	if (!K.dev || !K.screen || K.offered)
+		return HL_E_REFUSED;
+	memcpy(K.offer, key, n);
+	K.offer_n = n;
+	K.offered = true;
+	return HL_OK;
+}
+
+static uint8_t k_gen(void *ctx)
+{
+	(void)ctx;
+	return K.gen;
+}
+
+static void k_challenge(void *ctx, uint8_t o[HL_KEY_CHALLENGE_LEN])
+{
+	(void)ctx;
+	K.challenges++;
+	for (unsigned i = 0; i < HL_KEY_CHALLENGE_LEN; i++)
+		o[i] = (uint8_t)(K.challenges * 31u + i);
+}
+
+static bool k_check(void *ctx, const uint8_t *msg, size_t n, const uint8_t mac[HL_KEY_MAC_LEN])
+{
+	uint8_t want[WB_HMAC_LEN];
+
+	(void)ctx;
+	K.checks++;
+	wb_hmac_sha256(K.key, K.key_n, msg, n, want);
+	return wb_equal_ct(want, mac, sizeof want);
+}
+
+/* The person holds 1 on the offer: it is the key now. */
+static void k_accept(void)
+{
+	memcpy(K.key, K.offer, K.offer_n);
+	K.key_n = K.offer_n;
+	K.offered = false;
+	K.gen++;
+}
+
+static void k_set(const char *key)
+{
+	K.dev = true;
+	K.key_n = strlen(key);
+	memcpy(K.key, key, K.key_n);
+}
+
 static const struct hl_ops ops = {
 	.link_on = o_on, .approve_open = o_approve, .info = o_info, .root_ok = o_root_ok,
 	.stat = o_stat, .list = o_list, .read = o_read, .hash = o_hash,
@@ -322,9 +395,11 @@ static const struct hl_ops ops = {
 	.remove = o_remove, .mkdir = o_mkdir, .rename = o_rename, .run = o_run, .set = o_set,
 	.no_hold = o_no_hold, .ram_open = o_ram_open, .ram_write = o_ram_write,
 	.ram_end = o_ram_end, .ram_drop = o_ram_drop,
+	.key_state = k_state, .key_offer = k_offer, .key_gen = k_gen,
+	.key_challenge = k_challenge, .key_check = k_check,
 };
 
-/* The same, as a build with no RAM image and no Developer item. */
+/* The same, as a build with no RAM image, no Developer item and no key. */
 static const struct hl_ops ops_plain = {
 	.link_on = o_on, .approve_open = o_approve, .info = o_info, .root_ok = o_root_ok,
 	.stat = o_stat, .list = o_list, .read = o_read, .hash = o_hash,
@@ -460,6 +535,21 @@ static const struct hl_ops pops = {
 	.psoc_event = p_event,
 };
 
+/* The PSoC's ops with the trusted key's (S-10c.140). */
+static const struct hl_ops tops = {
+	.link_on = o_on, .approve_open = o_approve, .info = o_info, .root_ok = o_root_ok,
+	.stat = o_stat, .list = o_list, .read = o_read, .hash = o_hash,
+	.create = o_create, .write = o_write, .finish = o_finish, .abandon = o_abandon,
+	.remove = o_remove, .mkdir = o_mkdir, .rename = o_rename, .run = o_run, .set = o_set,
+	.now_ms = p_now, .psoc_warn = p_warn, .psoc_greeted = p_greeted,
+	.psoc_canceled = p_canceled, .psoc_gone = p_gone, .psoc_enter = p_enter,
+	.psoc_leave = p_leave, .psoc_read = p_read, .psoc_write = p_write,
+	.psoc_lost = p_lost, .psoc_reset = p_reset, .psoc_reset_alone = p_reset_alone,
+	.psoc_event = p_event,
+	.key_state = k_state, .key_offer = k_offer, .key_gen = k_gen,
+	.key_challenge = k_challenge, .key_check = k_check,
+};
+
 static struct hostlink H;
 static uint8_t out[HL_PAYLOAD];
 static size_t out_n;
@@ -467,6 +557,7 @@ static size_t out_n;
 static void fresh(void)
 {
 	memset(&V, 0, sizeof(V));
+	memset(&K, 0, sizeof(K));
 	V.on = true;
 	V.screen_ok = true;
 	V.writing = -1;
@@ -568,7 +659,8 @@ static void test_table(void)
 					 HL_RUN, HL_SET, HL_RAM_OPEN, HL_RAM_DATA,
 					 HL_RAM_END };
 	static const uint8_t safe[] = { HL_HELLO, HL_SESSION, HL_APPROVE, HL_END,
-					HL_INFO, HL_JOB, HL_PSOC_STATE };
+					HL_INFO, HL_JOB, HL_PSOC_STATE, HL_KEY_OFFER,
+					HL_KEY_CHALLENGE, HL_KEY_ANSWER };
 	/* S-10c.131: no approval; the unit warns and counts down */
 	static const uint8_t warned[] = { HL_PSOC_OPEN, HL_PSOC_DATA, HL_PSOC_CLOSE,
 					  HL_PSOC_RESET };
@@ -656,9 +748,9 @@ static void test_hello_and_off(void)
 	/* a build with no RAM image lists neither its calls nor its action
 	 * (S-10c.135) and serves neither; it has no PSoC calls either */
 	hl_init(&H, &ops_plain);
-	CHECK(req(HL_HELLO, NULL, 0) == HL_OK && out[13 + HL_INFO_LEN] == hl_ncalls - 8u);
+	CHECK(req(HL_HELLO, NULL, 0) == HL_OK && out[13 + HL_INFO_LEN] == hl_ncalls - 11u);
 	{
-		const size_t a = 13u + HL_INFO_LEN + 1u + hl_ncalls - 8u;
+		const size_t a = 13u + HL_INFO_LEN + 1u + hl_ncalls - 11u;
 
 		CHECK(out[a] == 6u);
 		for (size_t i = 0; i < out[a]; i++)
@@ -667,6 +759,9 @@ static void test_hello_and_off(void)
 	approve();
 	CHECK(req(HL_RAM_END, NULL, 0) == HL_E_UNKNOWN);
 	CHECK(req(HL_RUN, (const uint8_t[]){ HL_A_RAM_START }, 1) == HL_E_UNKNOWN);
+	/* S-10c.138: nor the key calls */
+	CHECK(req(HL_KEY_CHALLENGE, NULL, 0) == HL_E_UNKNOWN);
+	CHECK(req(HL_KEY_OFFER, "abcdefgh", 8) == HL_E_UNKNOWN);
 	hl_init(&H, &ops);
 }
 
@@ -1199,8 +1294,9 @@ static void open_bridge(bool entry)
 static void test_psoc_gate(void)
 {
 	pfresh();
-	/* every call but the three RAM ones, which these ops do not take */
-	CHECK(req(HL_HELLO, NULL, 0) == HL_OK && out[13 + HL_INFO_LEN] == hl_ncalls - 3u);
+	/* every call but the three RAM ones and the three key ones, which
+	 * these ops do not take */
+	CHECK(req(HL_HELLO, NULL, 0) == HL_OK && out[13 + HL_INFO_LEN] == hl_ncalls - 6u);
 	V.on = false;
 	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 1 }, 1) == HL_E_OFF && P.warns == 0u);
 	CHECK(req(HL_PSOC_RESET, NULL, 0) == HL_E_OFF && P.warns == 0u);
@@ -1537,6 +1633,198 @@ static void test_psoc_reset(void)
 	CHECK(P.resets == 1u && P.alone == 0u);
 }
 
+/* ---- the trusted key (S-10c.138 - S-10c.140) ---- */
+
+/* KEY_CHALLENGE, then KEY_ANSWER with the key given; the answer's status. */
+static int answer_with(const char *key)
+{
+	uint8_t msg[HL_KEY_LABEL_LEN + HL_KEY_CHALLENGE_LEN], mac[HL_KEY_MAC_LEN];
+
+	CHECK(req(HL_KEY_CHALLENGE, NULL, 0) == HL_OK && out[3] == HL_K_READY &&
+	      out_n == 5u + HL_KEY_CHALLENGE_LEN);
+	memcpy(msg, HL_KEY_LABEL, HL_KEY_LABEL_LEN);
+	memcpy(msg + HL_KEY_LABEL_LEN, out + 5, HL_KEY_CHALLENGE_LEN);
+	wb_hmac_sha256((const uint8_t *)key, strlen(key), msg, sizeof msg, mac);
+	return req(HL_KEY_ANSWER, mac, sizeof mac);
+}
+
+static bool listed(uint8_t call)
+{
+	for (size_t i = 0; i < out[13 + HL_INFO_LEN]; i++)
+		if (out[14 + HL_INFO_LEN + i] == call)
+			return true;
+	return false;
+}
+
+/* S-10c.138: an offer of 8 to 32 bytes of 0x20 to 0x7E, shown on the
+ * screen or refused, never kept; no approval asked. */
+static void test_key_offer(void)
+{
+	char k33[34];
+
+	fresh();
+	CHECK(req(HL_HELLO, NULL, 0) == HL_OK && listed(HL_KEY_OFFER) &&
+	      listed(HL_KEY_CHALLENGE) && listed(HL_KEY_ANSWER));
+	K.dev = true;
+	CHECK(req(HL_KEY_OFFER, "bench-key", 9) == HL_E_REFUSED && !K.offered);
+	K.screen = true;
+	CHECK(req(HL_KEY_OFFER, "seven77", 7) == HL_E_BAD);
+	memset(k33, 'k', sizeof k33);
+	CHECK(req(HL_KEY_OFFER, k33, 33) == HL_E_BAD);
+	CHECK(req(HL_KEY_OFFER, "bench\x1fkey", 9) == HL_E_BAD);
+	CHECK(req(HL_KEY_OFFER, "bench\x7fkey", 9) == HL_E_BAD && !K.offered);
+	CHECK(req(HL_KEY_OFFER, k33, 32) == HL_OK && K.offered && K.offer_n == 32u);
+	CHECK(V.screens == 0u && H.session == HL_S_NONE);
+	/* one offer at a time; the state says it waits */
+	CHECK(req(HL_KEY_OFFER, "bench key", 9) == HL_E_REFUSED);
+	CHECK(req(HL_KEY_CHALLENGE, NULL, 0) == HL_OK && out[3] == HL_K_OFFERED &&
+	      out[4] == 0u && out_n == 5u);
+	/* the person holds 1: the generation changes */
+	k_accept();
+	CHECK(req(HL_KEY_CHALLENGE, NULL, 0) == HL_OK && out[3] == HL_K_READY && out[4] == 1u);
+	/* a job under way */
+	K.screen = true;
+	H.job.state = HL_J_RUNNING;
+	CHECK(req(HL_KEY_OFFER, "bench key", 9) == HL_E_BUSY);
+	H.job.state = HL_J_NONE;
+	/* Host link off */
+	V.on = false;
+	CHECK(req(HL_KEY_OFFER, "bench key", 9) == HL_E_OFF);
+}
+
+/* S-10c.139: the challenge and the answer; a challenge answers once; five
+ * wrong answers lock the key until the next start. */
+static void test_key_answer(void)
+{
+	uint8_t c1[HL_KEY_CHALLENGE_LEN], mac[HL_KEY_MAC_LEN];
+
+	fresh();
+	/* no key, or Developer mode off: no challenge */
+	CHECK(req(HL_KEY_CHALLENGE, NULL, 0) == HL_OK && out[3] == HL_K_NONE && out_n == 5u);
+	CHECK(req(HL_KEY_CHALLENGE, "x", 1) == HL_E_BAD);
+	k_set("bench key one");
+	K.dev = false;
+	CHECK(req(HL_KEY_CHALLENGE, NULL, 0) == HL_OK && out[3] == HL_K_NONE);
+	K.dev = true;
+	/* each challenge new */
+	CHECK(req(HL_KEY_CHALLENGE, NULL, 0) == HL_OK && out[3] == HL_K_READY);
+	memcpy(c1, out + 5, sizeof c1);
+	CHECK(req(HL_KEY_CHALLENGE, NULL, 0) == HL_OK && memcmp(c1, out + 5, sizeof c1) != 0);
+	/* malformed, and no challenge waiting after an answer */
+	memset(mac, 0, sizeof mac);
+	CHECK(req(HL_KEY_ANSWER, mac, 31) == HL_E_BAD);
+	CHECK(answer_with("bench key one") == HL_OK && out[3] == HL_S_TRUSTED && out_n == 4u);
+	CHECK(H.session == HL_S_TRUSTED && hl_held(&H) && hl_approved(&H));
+	CHECK(req(HL_KEY_ANSWER, mac, sizeof mac) == HL_E_NOT_FOUND);
+	CHECK(req(HL_SESSION, NULL, 0) == HL_OK && out[3] == HL_S_TRUSTED);
+	/* the key saved again or Developer mode off between the challenge and
+	 * the answer: not found, and no wrong answer counted */
+	hl_end(&H);
+	CHECK(req(HL_KEY_CHALLENGE, NULL, 0) == HL_OK);
+	K.gen++;
+	CHECK(req(HL_KEY_ANSWER, mac, sizeof mac) == HL_E_NOT_FOUND && H.key.wrong == 0u);
+	CHECK(req(HL_KEY_CHALLENGE, NULL, 0) == HL_OK);
+	K.dev = false;
+	CHECK(req(HL_KEY_ANSWER, mac, sizeof mac) == HL_E_NOT_FOUND && H.key.wrong == 0u);
+	K.dev = true;
+	/* while the approval screen is up: busy, the challenge kept */
+	CHECK(req(HL_APPROVE, NULL, 0) == HL_OK && H.session == HL_S_PENDING);
+	CHECK(answer_with("bench key one") == HL_E_BUSY && H.key.given);
+	hl_answer(&H, HL_S_REFUSED);
+	/* wrong answers count down, then the key is refused until restart */
+	for (unsigned i = 1; i <= HL_KEY_TRIES; i++) {
+		CHECK(answer_with("bench key two") == HL_E_REFUSED && out_n == 4u &&
+		      out[3] == HL_KEY_TRIES - i);
+		CHECK(req(HL_KEY_ANSWER, mac, sizeof mac) == HL_E_NOT_FOUND || i == HL_KEY_TRIES);
+	}
+	CHECK(hl_key_locked(&H) && H.session == HL_S_REFUSED);
+	CHECK(req(HL_KEY_CHALLENGE, NULL, 0) == HL_OK && out[3] == HL_K_LOCKED && out_n == 5u);
+	CHECK(req(HL_KEY_ANSWER, mac, sizeof mac) == HL_E_REFUSED && out[3] == 0u);
+	/* a new start: the count is gone */
+	hl_init(&H, &ops);
+	CHECK(answer_with("bench key one") == HL_OK && H.session == HL_S_TRUSTED);
+}
+
+/* S-10c.140: a trusted session serves what the hold's does, the install
+ * included; the never ones stay never; it ends with Developer mode, the
+ * key's save or forget, Host link and END. */
+static void test_trusted(void)
+{
+	fresh();
+	k_set("bench key one");
+	CHECK(answer_with("bench key one") == HL_OK);
+	/* APPROVE has nothing to ask */
+	CHECK(req(HL_APPROVE, NULL, 0) == HL_OK && out[3] == HL_S_TRUSTED && V.screens == 0u);
+	CHECK(req(HL_RUN, "\x01\xff/yaffs2/p.tfw", 15) != HL_E_APPROVAL);
+	CHECK(V.runs == 1u && V.run_action == HL_A_INSTALL);
+	CHECK(req_str(HL_GET, "\0\0\0\0\x10/yaffs2/x") != HL_E_APPROVAL);
+	CHECK(req(HL_RUN, (const uint8_t[]){ HL_A_FACTORY_RESET }, 1) == HL_E_NEVER);
+	CHECK(req(HL_RUN, (const uint8_t[]){ HL_A_PROTECTED_WRITES }, 1) == HL_E_NEVER);
+	CHECK(req(HL_SET, (const uint8_t[]){ HL_SET_PROTECTED, 0 }, 2) == HL_E_NEVER);
+	/* the no-hold item neither makes nor ends it */
+	V.no_hold = true;
+	hl_poll(&H);
+	CHECK(H.session == HL_S_TRUSTED);
+	V.no_hold = false;
+	hl_poll(&H);
+	CHECK(H.session == HL_S_TRUSTED);
+	/* what ends it */
+	K.dev = false;
+	hl_poll(&H);
+	CHECK(H.session == HL_S_NONE);
+	K.dev = true;
+	CHECK(answer_with("bench key one") == HL_OK);
+	K.gen++;
+	hl_poll(&H);
+	CHECK(H.session == HL_S_NONE);
+	CHECK(answer_with("bench key one") == HL_OK);
+	K.key_n = 0u;
+	hl_poll(&H);
+	CHECK(H.session == HL_S_NONE);
+	k_set("bench key one");
+	CHECK(answer_with("bench key one") == HL_OK);
+	V.on = false;
+	hl_poll(&H);
+	CHECK(H.session == HL_S_NONE);
+	V.on = true;
+	CHECK(answer_with("bench key one") == HL_OK);
+	CHECK(req(HL_END, NULL, 0) == HL_OK && H.session == HL_S_NONE);
+	/* a held session turns trusted with a right answer */
+	approve();
+	CHECK(answer_with("bench key one") == HL_OK && H.session == HL_S_TRUSTED);
+}
+
+/* S-10c.140: the PSoC calls in a trusted session: the warning's screen up,
+ * no countdown, taken on at the next pass; S-10c.134: the key calls busy
+ * while one holds the unit. */
+static void test_trusted_psoc(void)
+{
+	pfresh();
+	hl_init(&H, &tops);
+	k_set("bench key one");
+	CHECK(answer_with("bench key one") == HL_OK);
+	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 1 }, 1) == HL_OK);
+	CHECK(P.warns == 1u && P.seconds == 0u && H.psoc.state == HL_PS_COUNTING);
+	CHECK(req(HL_KEY_CHALLENGE, NULL, 0) == HL_E_BUSY);
+	CHECK(req(HL_KEY_OFFER, "bench key", 9) == HL_E_BUSY);
+	tick(0);
+	CHECK(H.psoc.state == HL_PS_OPEN && P.enters == 1u && P.entry);
+	CHECK(req(HL_PSOC_CLOSE, NULL, 0) == HL_OK && H.psoc.state == HL_PS_ENDED);
+	/* the reset, at the next pass */
+	CHECK(req(HL_PSOC_RESET, NULL, 0) == HL_OK && P.seconds == 0u);
+	tick(0);
+	CHECK(P.resets == 1u);
+	/* not trusted: the countdown as before */
+	pfresh();
+	hl_init(&H, &tops);
+	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 0 }, 1) == HL_OK &&
+	      P.seconds == HL_PSOC_COUNT_MS / 1000u);
+	tick(HL_PSOC_COUNT_MS - 1u);
+	CHECK(H.psoc.state == HL_PS_COUNTING && P.enters == 0u);
+	tick(1u);
+	CHECK(H.psoc.state == HL_PS_OPEN);
+}
+
 int main(void)
 {
 	RUN(test_paths);
@@ -1557,5 +1845,9 @@ int main(void)
 	RUN(test_psoc_overrun);
 	RUN(test_psoc_end);
 	RUN(test_psoc_reset);
+	RUN(test_key_offer);
+	RUN(test_key_answer);
+	RUN(test_trusted);
+	RUN(test_trusted_psoc);
 	return check_summary("test_hostlink");
 }

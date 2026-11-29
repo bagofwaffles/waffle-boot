@@ -29,6 +29,16 @@
  * the unit shows a warning and counts down HL_PSOC_COUNT_MS first, and its
  * key 8 cancels.
  *
+ * S-10c.138 - S-10c.140: the trusted key. With Developer mode on, a
+ * computer offers a key while the unit shows its Trusted Key screen, and a
+ * person holds 1 to save it (KEY_OFFER). A computer that knows it answers
+ * a challenge (KEY_CHALLENGE, KEY_ANSWER: HMAC-SHA256 keyed by it over
+ * HL_KEY_LABEL and the challenge), and the session is trusted
+ * (HL_S_TRUSTED): it serves all that the hold's does, and the PSoC calls
+ * with no countdown. HL_KEY_TRIES wrong answers refuse the key until the
+ * next restart. A trusted session ends too when Developer mode goes off or
+ * the key is saved or forgotten.
+ *
  * This file is portable: the board gives the volumes, the approval screen
  * and the actions through struct hl_ops (src/board/usb/hostlink.c).
  */
@@ -39,7 +49,7 @@
 
 #define HL_FRAME_ID   0x7Cu
 #define HL_MAGIC      0x4C484257u	/* "WBHL" little-endian */
-#define HL_VERSION    2u		/* this protocol's version: 2 adds S-10c.135 - S-10c.137 */
+#define HL_VERSION    3u		/* 2 adds S-10c.135 - S-10c.137, 3 S-10c.138 - S-10c.140 */
 #define HL_MIN_CLIENT 1u		/* the oldest client version served */
 #define HL_PAYLOAD    249u		/* S06_MAX_PAYLOAD */
 #define HL_CHUNK      224u		/* data bytes in GET's reply and PUT_DATA */
@@ -51,6 +61,7 @@
 enum hl_call {
 	HL_HELLO = 0x00, HL_SESSION = 0x01, HL_APPROVE = 0x02, HL_END = 0x03,
 	HL_INFO = 0x04, HL_SET = 0x05, HL_JOB = 0x06,
+	HL_KEY_OFFER = 0x07, HL_KEY_CHALLENGE = 0x08, HL_KEY_ANSWER = 0x09,
 	HL_STAT = 0x10, HL_LIST = 0x11, HL_GET = 0x12, HL_HASH = 0x13,
 	HL_PUT_OPEN = 0x14, HL_PUT_DATA = 0x15, HL_PUT_END = 0x16,
 	HL_REMOVE = 0x17, HL_MKDIR = 0x18, HL_RENAME = 0x19,
@@ -83,9 +94,11 @@ enum hl_status {
 	HL_E_NOT_OPEN = 17,	/* the PSoC bridge is not open */
 };
 
-/* HL_HOLD: needs an approval given by the hold on the unit; a session the
- * Developer item approved (HL_S_NO_HOLD) is not enough (S-10c.137).
- * HL_WARNED: no approval; the unit warns and counts down (S-10c.131). */
+/* HL_HOLD: needs an approval given by the hold on the unit, or a trusted
+ * session (S-10c.140); a session the Developer item approved
+ * (HL_S_NO_HOLD) is not enough (S-10c.137).
+ * HL_WARNED: no approval; the unit warns and counts down (S-10c.131), at
+ * once in a trusted session (S-10c.140). */
 enum hl_class { HL_SAFE = 0, HL_NEEDS = 1, HL_NEVER_C = 2, HL_BY_ROOT = 3,
 		HL_HOLD = 4, HL_WARNED = 5 };
 
@@ -150,7 +163,26 @@ int hl_path_parse(const uint8_t *p, size_t n, struct hl_path *out);
 
 /* The session (enum hl_session); a refusal or timeout is kept to be read. */
 enum hl_session { HL_S_NONE = 0, HL_S_PENDING = 1, HL_S_APPROVED = 2,
-		  HL_S_REFUSED = 3, HL_S_TIMEOUT = 4, HL_S_NO_HOLD = 5 };
+		  HL_S_REFUSED = 3, HL_S_TIMEOUT = 4, HL_S_NO_HOLD = 5,
+		  HL_S_TRUSTED = 6 };
+
+/*
+ * S-10c.138 - S-10c.140: the trusted key. KEY_OFFER key (HL_KEY_MIN to
+ * HL_KEY_MAX bytes, each 0x20 to 0x7E) is shown on the unit; KEY_CHALLENGE
+ * answers state:1 gen:1 and, in HL_K_READY, HL_KEY_CHALLENGE_LEN bytes;
+ * KEY_ANSWER mac:32 answers session:1 when right, and HL_E_REFUSED with
+ * tries_left:1 when wrong. gen changes on every save or forget of the key.
+ */
+enum hl_key_state { HL_K_NONE = 0, HL_K_READY = 1, HL_K_OFFERED = 2, HL_K_LOCKED = 3 };
+#define HL_KEY_MIN           8u
+#define HL_KEY_MAX           32u
+#define HL_KEY_CHALLENGE_LEN 16u
+#define HL_KEY_MAC_LEN       32u
+#define HL_KEY_TRIES         5u	/* wrong answers in a start before the lockout */
+#define HL_KEY_LABEL         "WBHL-KEY1"	/* the answer's message, then the challenge */
+#define HL_KEY_LABEL_LEN     9u
+/* INFO's flags: a trusted key is usable (Developer mode on, a key stored). */
+#define HL_INFO_F_KEY        0x0100u
 
 /*
  * S-10c.135: an OS image into the unit's RAM, never to a file. RAM_OPEN
@@ -241,6 +273,21 @@ struct hl_ops {
 	/* S-10c.137: Developer mode and its Host link without hold item both
 	 * on. NULL: never. */
 	bool (*no_hold)(void *ctx);
+	/*
+	 * S-10c.138 - S-10c.140; key_state NULL: no trusted key in this build,
+	 * and the key calls are unknown. key_state: HL_K_NONE (no key, or
+	 * Developer mode off), HL_K_READY (a key stored, Developer mode on) or
+	 * HL_K_OFFERED (an offer on the screen). key_offer: the offer shown
+	 * (HL_OK), or HL_E_REFUSED. key_gen: changes on every save or forget.
+	 * key_challenge: bytes that never repeat. key_check: whether mac is
+	 * the HMAC-SHA256 of msg keyed by the stored key.
+	 */
+	uint8_t (*key_state)(void *ctx);
+	int (*key_offer)(void *ctx, const uint8_t *key, size_t n);
+	uint8_t (*key_gen)(void *ctx);
+	void (*key_challenge)(void *ctx, uint8_t out[HL_KEY_CHALLENGE_LEN]);
+	bool (*key_check)(void *ctx, const uint8_t *msg, size_t n,
+			  const uint8_t mac[HL_KEY_MAC_LEN]);
 	/* S-10c.135: room for size bytes (any held image dropped first); the
 	 * bytes at off; the whole checked, its SHA-256 out and *why S-05.024's
 	 * refusal (HL_E_REFUSED); dropped. ram_open NULL: no RAM image in this
@@ -301,8 +348,16 @@ struct hostlink {
 		uint8_t sha[32];
 	} ram;
 	struct {
+		bool given;			/* a challenge waits for its answer */
+		uint8_t given_gen;		/* the key's generation at the challenge */
+		uint8_t session_gen;		/* and at the right answer */
+		uint8_t wrong;			/* wrong answers in this start */
+		uint8_t challenge[HL_KEY_CHALLENGE_LEN];
+	} key;
+	struct {
 		uint8_t state, what, flags, seconds;	/* the record's */
 		uint32_t start_ms;		/* the countdown's start */
+		uint32_t count_ms;		/* its length: 0 in a trusted session */
 		uint32_t dropped;		/* bytes the ring had no room for */
 		uint32_t lost_at;		/* psoc_lost() at the open */
 		uint16_t head, count;
@@ -326,8 +381,10 @@ bool hl_psoc_busy(const struct hostlink *h);
 /* The PSoC record (HL_PSOC_REC bytes). */
 void hl_psoc_record(const struct hostlink *h, uint8_t *out);
 bool hl_approved(const struct hostlink *h);
-/* Approved by the hold on the unit, as HL_HOLD needs. */
+/* Approved by the hold on the unit, or trusted, as HL_HOLD needs. */
 bool hl_held(const struct hostlink *h);
+/* S-10c.139: the key refused until the next restart. */
+bool hl_key_locked(const struct hostlink *h);
 /* The RAM image is gone (the board took its memory): a later RAM_START
  * finds none. */
 void hl_ram_drop(struct hostlink *h);

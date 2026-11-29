@@ -1082,6 +1082,14 @@ static void test_forwards_and_log(void)
 	m.sv.menu.host_link = true;
 	m.sv.hl.session = HL_S_APPROVED;
 	CHECK(ok(&m, S06_LINK_CDC, 4, led, nl));
+	/* S-10c.140: a trusted session counts as approved by the hold, for the
+	 * forwards and the older paths; one with no hold does not */
+	m.sv.hl.session = HL_S_TRUSTED;
+	CHECK(ok(&m, S06_LINK_CDC, 4, led, nl));
+	CHECK(opxy_hostlink_approved(&m) && opxy_hostlink_gate(&m, S10C_LINK_CDC) == S10C_GATE_OK);
+	m.sv.hl.session = HL_S_NO_HOLD;
+	CHECK(!ok(&m, S06_LINK_CDC, 4, led, nl) && !opxy_hostlink_approved(&m));
+	m.sv.hl.session = HL_S_APPROVED;
 	/* the log: on only in an approved session */
 	m.sv.log.cdc_on = true;
 	opxy_hostlink_poll(&m);

@@ -40,4 +40,5 @@
 | **Package** | A firmware file (`.tfw`) installed from the boot menu's USB disk |
 | **Signature state** | What the check of a package's signature found: valid, does not match, or none. It never refuses a package or a part; a valid one is shown as signed by TE, and one that does not match is installed only after a 5 s hold of 1, or from an approved host link session |
 | **Developer mode** | A setting that adds the developer menu and a USB serial port |
+| **Trusted key** | A key a computer sends and the unit saves in the developer menu. A computer that knows it takes a host link session with nobody at the unit: a **trusted session** |
 | **Flash programmer** | An external tool that writes the SPI flash chip directly. The only fix for a unit with nothing that starts |

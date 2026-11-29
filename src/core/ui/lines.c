@@ -863,6 +863,19 @@ const char s15_once_item[] = "3 Start /os.ldr once (does not write)";
 const char s15_no_hold_item_off[] = "4 Host link without hold\tOff";
 const char s15_no_hold_item_on[] = "4 Host link without hold\tOn";
 const char s15_host_link_no_hold[] = "7 Host link\tOn, no hold";
+/* S-15.206, S-15.207 */
+const char s15_key_item_none[] = "7 Trusted key\tNone";
+const char s15_key_item_set[] = "7 Trusted key\tSet";
+const char s15_host_link_trusted[] = "7 Host link\tOn, trusted";
+const char s15_key_none[] = "No key. Send one from the computer now.";
+const char s15_key_set[] = "Key set.";
+const char s15_key_locked[] = "Wrong key 5 times: refused until restart.";
+const char s15_key_offer[] = "Trust this computer's key?";
+const char s15_key_replaces[] = "It replaces the key set now.";
+const char s15_key_saved[] = "Key saved: this computer is trusted.";
+const char s15_key_forgotten[] = "Key forgotten.";
+const char s15_key_failed[] = "Not saved: flash write failed";
+const char s15_key_unusable[] = "Not saved: slot can't keep settings";
 const char s15_once_not_started[] = "/os.ldr was not started";
 const char s15_once_restarting[] = "Restarting into /os.ldr once";
 

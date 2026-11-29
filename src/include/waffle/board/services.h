@@ -166,6 +166,8 @@ struct opxy_services {
 	/* S-02.097: the running slot's settings as this start read them, and
 	 * as the last save left them (board/storage/settings.c) */
 	struct s02_store store;
+	/* S-10c.140: changes on every save or forget of the trusted key */
+	uint8_t key_gen;
 	/* the host link (board/usb/hostlink.c): its session, its put, its job */
 	struct hostlink hl;
 	struct hl_ops hl_ops;
@@ -339,8 +341,12 @@ void opxy_hostlink_poll(struct opxy_master *m);
  * written; -1, with nothing done, for a range not wholly inside it. */
 int opxy_user_sectors(struct opxy_master *m, bool write, uint32_t lba, uint8_t *buf,
 		      uint32_t count);
-/* The session is approved and the setting on. */
+/* The session is approved by the hold, or trusted (S-10c.140), and the
+ * setting on. */
 bool opxy_hostlink_approved(const struct opxy_master *m);
+/* S-10c.138: whether len bytes at addr reach the stored trusted key or the
+ * one offered; the developer requests refuse them. */
+bool opxy_key_bytes(const struct opxy_master *m, uint32_t addr, uint32_t len);
 /* S-10c's consent (struct s10c_ops gate). */
 enum s10c_gate opxy_hostlink_gate(void *ctx, enum s10c_link link);
 /* A job's progress, from the install's and the OS write's reports. */
