@@ -635,6 +635,7 @@ static void settings_changed(struct s15_menu *m)
 	s.mtp_macos = m->mtp_macos;
 	s.start_menu = m->start_menu;
 	s.host_link = m->host_link;
+	s.key_set = m->key_set;		/* the board keeps the key itself (S-02.114) */
 	if (m->env->settings_save != NULL && !m->host_event) {
 		now = s;
 		r = m->env->settings_save(m->env->ctx, &s, &now);
