@@ -173,12 +173,21 @@ static enum s15_store_save e_logo_save(void *c)
 	return S15_STORE_SAVED;
 }
 
+/* S-15.206: a key saved, or forgotten */
+static enum s15_store_save e_key_save(void *c, const uint8_t *key, size_t n, bool *set)
+{
+	(void)c;
+	(void)key;
+	*set = n != 0u;
+	return S15_STORE_SAVED;
+}
+
 static const struct s15_env_ops env = {
 	e_usb, e_none, e_leds, e_refused, e_dir, e_pack, e_manifest,
 	e_remove, e_none, e_format, e_osw, e_none, e_none, e_none, e_option,
 	e_settings, NULL, e_lost, e_continue, NULL, NULL, e_clear, NULL, NULL,
 	e_logo_state, e_none, e_logo_load, e_logo_save, e_logo_save,
-	e_os_files, e_os_file,
+	e_os_files, e_os_file, e_key_save,
 };
 
 /* S-15.163: the image read lost the slave, as on a unit. */
@@ -638,6 +647,14 @@ int main(int argc, char **argv)
 	setup(); start();
 	press(0x08);
 	bad |= shot(d, "developer");
+
+	/* S-15.206: the Trusted Key screen with a computer's offer, then the
+	 * key saved */
+	press(0x14);
+	(void)s15_menu_key_offer(&menu, (const uint8_t *)"my bench key", 12u);
+	bad |= shot(d, "trusted-key");
+	hold(0x06);
+	bad |= shot(d, "trusted-key-set");
 
 	/* S-15.203 - S-15.205: the OS files, one of them, Install held 2 of
 	 * the 5 s */

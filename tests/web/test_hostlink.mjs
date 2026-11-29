@@ -78,7 +78,7 @@ test('hello, approval, files and jobs against the unit\'s own code', { skip: !ha
 	try {
 		const c = new hl.HostLink(t);
 		const h = await c.hello();
-		assert.equal(h.version, 2);
+		assert.equal(h.version, 3);
 		assert.equal(h.hostLink, true);
 		assert.equal(h.session, 'none');
 		assert.equal(h.info.bootloader, '0.9.49+0');
@@ -165,7 +165,7 @@ test('a refusal, and a unit with the host link off', { skip: !haveC && 'no pytho
 	t = bridge(['--off']);
 	try {
 		const c = new hl.HostLink(t);
-		assert.deepEqual(await c.hello(), { version: 2, oldestClient: 1, hostLink: false });
+		assert.deepEqual(await c.hello(), { version: 3, oldestClient: 1, hostLink: false });
 		await assert.rejects(c.list('/yaffs2'), (e) => e.status === hl.E.OFF);
 	} finally {
 		t.close();

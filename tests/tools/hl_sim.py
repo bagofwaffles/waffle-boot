@@ -35,6 +35,7 @@ def build(d):
         return None
     out = os.path.join(d, 'hl_sim.so')
     srcs = [os.path.join(TOP, 'tests', 'tools', 'hl_sim.c'), os.path.join(TOP, 'src', 'core', 'host', 'hostlink.c'),
+            os.path.join(TOP, 'src', 'core', 'util', 'hmac.c'),
             os.path.join(BEARSSL, 'src', 'hash', 'sha2small.c'),
             os.path.join(BEARSSL, 'src', 'codec', 'dec32be.c'),
             os.path.join(BEARSSL, 'src', 'codec', 'enc32be.c'), os.path.join(TOP, 'src', 'core', 'host', 'hostlink_fat.c'),
@@ -62,6 +63,12 @@ def build(d):
     lib.sim_poll.argtypes = [ctypes.c_uint32, ctypes.c_char_p]
     lib.sim_psoc.argtypes = [ctypes.c_int, ctypes.c_int]
     lib.sim_psoc_state.argtypes = [ctypes.c_int]
+    lib.sim_dev_mode.argtypes = [ctypes.c_int]
+    lib.sim_key_set.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+    lib.sim_key_screen.argtypes = [ctypes.c_int]
+    lib.sim_key_offered.restype = ctypes.c_size_t
+    lib.sim_key_offered.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+    lib.sim_key_accept.argtypes = [ctypes.c_int]
     return lib
 
 

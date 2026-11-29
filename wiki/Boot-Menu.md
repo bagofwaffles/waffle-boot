@@ -164,6 +164,8 @@ unit. To erase everything instead, use **5 Format drive**.
 
 ### Trusted key
 
+<img src="../docs/ui/trusted-key.png" width="480" alt="Trusted Key">
+
 A key that a computer sends once and the unit saves lets that computer use the host link later with nobody at
 the unit: no hold, and no countdown for the backplane requests ([Developer Host Link](Developer-Host-Link#a-trusted-key)).
 The factory reset and Protected writes stay out of its reach.
@@ -176,4 +178,4 @@ The factory reset and Protected writes stay out of its reach.
 
 Only the unit's own keys act on this screen. Saving or forgetting a key ends a computer's trusted session.
 The key is kept with the settings, a new image starts with none, and the factory reset removes it. A save
-or forget that cannot be written shows the settings' messages ([above](#where-they-are-kept)).
+or forget that cannot be written shows `Not saved: flash write failed` or `Not saved: slot can't keep settings`.

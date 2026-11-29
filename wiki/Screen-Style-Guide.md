@@ -323,6 +323,8 @@ newer), and each PNG carries it: after `make bump-version`, redraw them, or
 | Device Info | Key Test, one key down, one tested |
 | <img src="../docs/ui/packs.png" width="480" alt="Content Packs"> | <img src="../docs/ui/developer.png" width="480" alt="Developer"> |
 | Content Packs, pack 1's removal held for 2 of the 5 s | Developer |
+| <img src="../docs/ui/trusted-key.png" width="480" alt="Trusted Key"> | <img src="../docs/ui/trusted-key-set.png" width="480" alt="Trusted Key, a key saved"> |
+| Trusted Key, a computer's offer | the key saved with 1 held |
 | <img src="../docs/ui/format.png" width="480" alt="Format Drive"> | <img src="../docs/ui/upgrade-wait.png" width="480" alt="Install Firmware"> |
 | Format Drive | Install Firmware, waiting for a package |
 | <img src="../docs/ui/upgrade-run.png" width="480" alt="Installing"> | <img src="../docs/ui/upgrade-done.png" width="480" alt="Done"> |

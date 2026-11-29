@@ -15,6 +15,7 @@
 
 #include "waffle/host/hostlink_fat.h"
 #include "waffle/host/hostlink.h"
+#include "waffle/util/hmac.h"
 #include "bearssl_hash.h"
 #include "wb_fatfs.h"
 
@@ -38,6 +39,12 @@ static struct {
 	int no_hold;
 	uint8_t *ram;
 	uint32_t ram_size;
+	/* S-10c.138 - S-10c.140: Developer mode, the stored key, the screen */
+	int dev, key_screen, offered;
+	uint8_t key[HL_KEY_MAX], offer[HL_KEY_MAX];
+	size_t key_n, offer_n;
+	uint8_t key_gen;
+	uint32_t challenges;
 } S;
 
 static struct hostlink H;
@@ -551,6 +558,52 @@ static void p_event(void *c, const uint8_t *p, size_t n)
 		memcpy(PS.ev[PS.ev_w++ % PS_EVENTS], p, n);
 }
 
+/* ---- the trusted key (S-10c.138 - S-10c.140) ---- */
+
+static uint8_t k_state(void *c)
+{
+	(void)c;
+	if (S.offered)
+		return HL_K_OFFERED;
+	return S.dev && S.key_n != 0u ? HL_K_READY : HL_K_NONE;
+}
+
+static int k_offer(void *c, const uint8_t *key, size_t n)
+{
+	(void)c;
+	if (!S.dev || !S.key_screen || S.offered)
+		return HL_E_REFUSED;
+	memcpy(S.offer, key, n);
+	S.offer_n = n;
+	S.offered = 1;
+	return HL_OK;
+}
+
+static uint8_t k_gen(void *c)
+{
+	(void)c;
+	return S.key_gen;
+}
+
+static void k_challenge(void *c, uint8_t out[HL_KEY_CHALLENGE_LEN])
+{
+	(void)c;
+	S.challenges++;
+	for (unsigned i = 0; i < HL_KEY_CHALLENGE_LEN; i++)
+		out[i] = (uint8_t)(S.challenges * 37u + i * 11u);
+}
+
+static bool k_check(void *c, const uint8_t *msg, size_t n, const uint8_t mac[HL_KEY_MAC_LEN])
+{
+	uint8_t want[WB_HMAC_LEN];
+
+	(void)c;
+	if (S.key_n == 0u)
+		return false;
+	wb_hmac_sha256(S.key, S.key_n, msg, n, want);
+	return wb_equal_ct(want, mac, sizeof want);
+}
+
 static const struct hl_ops ops = {
 	.link_on = o_on, .approve_open = o_approve, .info = o_info, .root_ok = o_root_ok,
 	.stat = o_stat, .list = o_list, .read = o_read, .hash = o_hash,
@@ -563,6 +616,8 @@ static const struct hl_ops ops = {
 	.psoc_leave = p_leave, .psoc_read = p_read, .psoc_write = p_write,
 	.psoc_lost = p_lost, .psoc_reset = p_reset, .psoc_reset_alone = p_reset_alone,
 	.psoc_event = p_event,
+	.key_state = k_state, .key_offer = k_offer, .key_gen = k_gen,
+	.key_challenge = k_challenge, .key_check = k_check,
 };
 
 /* ---- what the tests call ---- */
@@ -587,6 +642,52 @@ size_t sim_poll(uint32_t ms, uint8_t *out);
 void sim_psoc(int warn_rc, int greeted);
 void sim_psoc_cancel(void);
 int sim_psoc_state(int what);
+void sim_dev_mode(int on);
+void sim_key_set(const uint8_t *key, size_t n);
+void sim_key_screen(int open);
+size_t sim_key_offered(uint8_t *out, size_t cap);
+void sim_key_accept(int yes);
+
+/* S-10c.138 - S-10c.140: Developer mode (on after sim_reset()), a key as a
+ * person saved it (n 0 forgets it), the Trusted Key screen open, the key
+ * now offered, and the person's hold (yes) or 8 on it. */
+void sim_dev_mode(int on)
+{
+	S.dev = on;
+}
+
+void sim_key_set(const uint8_t *key, size_t n)
+{
+	if (n > sizeof S.key)
+		n = 0u;
+	memcpy(S.key, key, n);
+	S.key_n = n;
+	S.key_gen++;
+}
+
+void sim_key_screen(int open)
+{
+	S.key_screen = open;
+	if (!open)
+		S.offered = 0;
+}
+
+size_t sim_key_offered(uint8_t *out, size_t cap)
+{
+	if (!S.offered || cap < S.offer_n)
+		return 0u;
+	memcpy(out, S.offer, S.offer_n);
+	return S.offer_n;
+}
+
+void sim_key_accept(int yes)
+{
+	if (!S.offered)
+		return;
+	if (yes)
+		sim_key_set(S.offer, S.offer_n);
+	S.offered = 0;
+}
 
 void sim_reset(int on, int user)
 {
@@ -597,6 +698,7 @@ void sim_reset(int on, int user)
 	S.on = on;
 	S.user = user;
 	S.writing = -1;
+	S.dev = 1;
 	memset(&PS, 0, sizeof(PS));
 	PS.greeted = 1;
 	hl_init(&H, &ops);

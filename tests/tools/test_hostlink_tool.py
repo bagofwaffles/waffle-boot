@@ -8,6 +8,7 @@ against KeyUnit, a model of them in this file, with no compiler.
     test_hostlink_tool.py
 """
 import contextlib
+import ctypes
 import hashlib
 import hmac
 import io
@@ -45,7 +46,7 @@ class Tool(unittest.TestCase):
         c = self.client(user=True)
         h = c.hello()
         self.assertEqual((h['version'], h['oldest_client'], h['host_link'], h['session']),
-                         (2, 1, True, 'none'))
+                         (3, 1, True, 'none'))
         self.assertEqual(h['info']['bootloader'], '0.9.49+0')
         self.assertEqual(h['info']['device'], 'OP-XY')
         self.assertEqual(h['info']['running_slot'], 2)
@@ -60,7 +61,7 @@ class Tool(unittest.TestCase):
 
     def test_off(self):
         c = self.client(on=False)
-        self.assertEqual(c.hello(), {'version': 2, 'oldest_client': 1, 'host_link': False})
+        self.assertEqual(c.hello(), {'version': 3, 'oldest_client': 1, 'host_link': False})
         with self.assertRaises(hl.HostLinkError) as e:
             c.ls('/yaffs2')
         self.assertEqual(e.exception.status, 1)
@@ -142,7 +143,8 @@ class Tool(unittest.TestCase):
 
     def test_access_vectors(self):
         """tests/oracle/S-10c-host-commands/vectors/hostlink_access.json on src/core/host/hostlink.c: each call's
-        gate in each session, APPROVE's outcome with Developer's item on and off, and the pass's."""
+        gate in each session, the trusted one included, APPROVE's outcome with Developer's item on and off, and
+        the pass's."""
         with open(os.path.join(TOP, 'tests', 'oracle', 'S-10c-host-commands', 'vectors',
                                'hostlink_access.json')) as f:
             v = json.load(f)
@@ -152,7 +154,10 @@ class Tool(unittest.TestCase):
         def into(session, no_hold=False):
             self.unit = hl_sim.Unit(LIB, answer=None, jobs=False)
             LIB.sim_no_hold(1 if session == 'approved, no hold' else 0)
-            if session != 'none':
+            if session == 'trusted':                   # S-10c.139: the key's challenge answered
+                LIB.sim_key_set(b'bench key one', 13)
+                hl.Client(hl_sim.Port(self.unit)).authenticate('bench key one')
+            elif session != 'none':
                 self.unit.request(bytes([2, 0]))
                 if session != 'approved, no hold':
                     LIB.sim_answer(codes[session])
@@ -174,6 +179,36 @@ class Tool(unittest.TestCase):
             into(case['session'], case['no_hold'])
             self.unit.poll(1)
             self.assertEqual(names[LIB.sim_session()], case['after'], case)
+
+    def test_trusted_key_on_the_core(self):
+        """S-10c.138 - S-10c.140 on src/core/host/hostlink.c: an offer only on the Trusted Key screen, saved by
+        the person's hold and told by gen; the answer trusts the session, a wrong key counts down, and the
+        install needs no hold then."""
+        c = self.client(answer=None)
+        with self.assertRaises(hl.KeyRefused):
+            c.authenticate('bench key one')          # no key yet
+        with self.assertRaises(hl.HostLinkError):
+            c.key_offer('bench key one')             # the screen is not open
+        LIB.sim_key_screen(1)
+        buf = ctypes.create_string_buffer(64)
+        self.assertTrue(c.offer_key('bench key one', 5.0, every=0,
+                                    asked=lambda: (self.assertEqual(LIB.sim_key_offered(buf, 64), 13),
+                                                   LIB.sim_key_accept(1))))
+        self.assertEqual(buf.raw[:13], b'bench key one')
+        # a cancel over the key: not saved, no strike
+        self.assertFalse(c.offer_key('bench key two', 5.0, every=0, asked=lambda: LIB.sim_key_accept(0)))
+        with self.assertRaises(hl.KeyRefused) as e:
+            c.authenticate('bench key two')
+        self.assertEqual(e.exception.tries_left, 4)
+        self.assertEqual(c.authenticate('bench key one'), 'trusted')
+        self.assertEqual(c.session(), 'trusted')
+        self.unit.put_file('/yaffs2/p.tfw', b'package')
+        c.run(0x01, 0xFF, '/yaffs2/p.tfw')
+        self.assertEqual(self.unit.last_run()[0], 0x01)
+        # Developer mode off ends it
+        LIB.sim_dev_mode(0)
+        self.unit.poll(1)
+        self.assertEqual(c.session(), 'none')
 
     def test_files(self):
         c = self.client()
