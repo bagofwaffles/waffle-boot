@@ -1107,8 +1107,13 @@ static int psoc_warn(void *ctx, uint8_t what, uint8_t seconds)
 	if (!s15_menu_warn_open(&m->sv.menu, w, seconds))
 		return HL_E_BUSY;
 	opxy_menu_show(m);
-	psoc_log(m, what == HL_PW_RESET ? "backplane reset asked, counting down" :
-					  "backplane link asked, counting down");
+	/* S-10c.140: a trusted session's starts with no countdown */
+	if (seconds == 0u)
+		psoc_log(m, what == HL_PW_RESET ? "backplane reset asked, trusted: at once" :
+						  "backplane link asked, trusted: at once");
+	else
+		psoc_log(m, what == HL_PW_RESET ? "backplane reset asked, counting down" :
+						  "backplane link asked, counting down");
 	return HL_OK;
 }
 
