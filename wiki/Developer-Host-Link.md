@@ -15,10 +15,12 @@ tool, after a warning instead of the hold ([below](#the-psoc-bridge-and-reset)).
   applies to what a computer asks for exactly as at the unit.
 - **An OS image can go straight into RAM** and start from there, with nothing written: [below](#an-os-image-from-ram).
 - **For fast testing, Developer mode can skip the hold**: [below](#host-link-without-hold).
+- **A computer that knows a key paired on the unit needs nobody at the unit**: a trusted session
+  ([below](#a-trusted-key)).
 - **The PSoC requests need no hold.** The keys come from the PSoC, so a PSoC that does not run could never
-  approve anything. The bridge and the PSoC reset need Host link on and nothing more: the unit always shows
-  a warning and counts down 15 s first, approved or not, and switching it off (or 8 on it, while the keys
-  work) stops them.
+  approve anything. The bridge and the PSoC reset need Host link on and nothing more: the unit shows a
+  warning and counts down 15 s first, approved or not, and switching it off (or 8 on it, while the keys
+  work) stops them. A trusted session has no countdown.
 
 ## The approval
 
@@ -40,8 +42,8 @@ reads the answer with SESSION. Until then every call that needs approval answers
 say "hold 1 on the unit".
 
 **The exception: the PSoC requests.** PSOC_OPEN and PSOC_RESET need no hold and no session. The unit warns
-and counts down 15 s instead ([below](#the-psoc-bridge-and-reset)), whether or not the session is approved.
-Every other call keeps the rule above.
+and counts down 15 s instead ([below](#the-psoc-bridge-and-reset)), whether or not the session is approved;
+only a trusted session goes without it. Every other call keeps the rule above.
 
 ### Host link without hold
 
@@ -58,6 +60,109 @@ Developer item, so a unit in this state is easy to spot.
   start begins with it off. Turning Developer mode off turns it off, and ends a session it allowed; so
   does turning the item off.
 - It does not change the PSoC requests: they keep their warning and countdown.
+
+## A trusted key
+
+A key, a plain string of 8 to 32 printable ASCII characters, paired once on the unit, lets a computer
+that knows it take a **trusted session** with nobody at the unit: no approval hold, no install hold, no
+PSoC countdown (S-10c.138 to S-10c.140). It needs Developer mode on, and Host link on as every call does.
+The key is kept with the running slot's settings in the SPI flash (S-02.114); a new image starts with no
+key, and the factory reset removes it. Developer mode off keeps it stored but unusable until it is on
+again.
+
+### Pairing
+
+1. On the unit: Boot menu → **3 Developer menu → 7 Trusted key**. With no key set the screen says
+   `No key. Send one from the computer now.`
+2. On the computer: `tools/hostlink.py key-offer` (it asks for the key), or `offerKey(key)` in
+   `docs/web/hostlink.js`. The unit shows:
+
+   ```
+   Trusted Key
+     Trust this computer's key?
+     <the key, in full>
+     It replaces the key set now.
+
+     1 Trust (hold to select)
+     8 Cancel
+   ```
+
+   (the third line only when a key is set). Check that the key shown is the one sent.
+3. Hold **1** for 5 s to save it (`Key saved: this computer is trusted.`), or press **8** to cancel. The
+   screen has no timeout; leaving it any other way cancels too. Only the unit's own keys act here: a key a computer sends (`dev-key`) never
+   accepts, cancels or forgets.
+
+The client reads KEY_CHALLENGE's `gen` before the offer, asks again every quarter second while the
+offer shows, and then knows it was saved when `gen` changed, canceled when it did not. It sends no
+answer for that.
+
+With a key set, the screen says `Key set.`; **5 Forget key**, held 5 s, removes it (`Key forgotten.`,
+then `8 Back to Trusted Key`). Saving or forgetting a key ends any trusted session. Developer's 7 shows
+`Set` or `None`.
+
+### The calls
+
+| Call | Id | Request after call and tag | Reply data |
+| --- | --- | --- | --- |
+| KEY_OFFER | `07` | `key`: 8 to 32 bytes, each `20` to `7E` | |
+| KEY_CHALLENGE | `08` | | `state:1 gen:1`, then `challenge:16` in state 1 only |
+| KEY_ANSWER | `09` | `mac:32` | ok: `session:1` (6); wrong: `tries_left:1` |
+
+All three are safe: they need no approval.
+
+- **KEY_OFFER** answers 4 for a key of the wrong length or a byte outside `20` to `7E`; 15 with Developer
+  mode off, or when the unit is not on the Trusted Key screen with no offer showing (an offer is never
+  kept for later); 10 while a PSoC request holds the unit or a job is queued or running. Ok: the unit
+  shows the offer. While a PSoC request holds the unit, the other two answer 10 as well.
+- **KEY_CHALLENGE**'s states: 0 no key (or Developer mode off), 1 ready, with 16 new challenge bytes that
+  replace any earlier ones, 2 an offer on the screen, 3 locked until restart. `gen` changes (wrapping)
+  on every save or forget of the key on the unit, and never otherwise.
+- **KEY_ANSWER**'s mac is HMAC-SHA256, its key the key's bytes, over the 9 ASCII bytes `WBHL-KEY1`
+  followed by the 16 challenge bytes. Any answer uses the challenge up. 7: no challenge outstanding
+  (none asked, already used, or the key or Developer mode changed since); 4: not 32 bytes; 10: the
+  approval screen is up; 15 with `tries_left`: wrong. After **5 wrong answers** in a start the key is
+  locked until the next restart (`tries_left` 0, state 3), and a right answer does not reset the count.
+  Ok: the session is trusted, from any state but pending.
+
+The key never leaves the unit: no call returns it, and it is in no log line, INFO field or screen but the
+offer's. Send it only to a unit you trust, over USB.
+
+### What a trusted session reaches
+
+Session state 6, `trusted`. APPROVE in it answers 6 and shows no screen.
+
+| | Held (approved by the hold) | No hold (Developer's 4) | Trusted |
+| --- | --- | --- | --- |
+| Calls and actions that need approval | yes | yes | yes |
+| Install | yes | the hold first | yes |
+| The older paths, the forwards, the log, the developer requests | yes | yes | yes |
+| PSoC bridge and reset | 15 s countdown | 15 s countdown | at once, no countdown |
+| Factory reset, Protected writes | never | never | never |
+
+An install from a trusted session writes the bootloader slots only when Protected writes was turned on
+at the unit in that start, as for any install. With no countdown, PSOC_OPEN opens the bridge at once (its
+screen shows) and PSOC_RESET resets at once; the busy rules are the same.
+
+**It ends** at a restart, on END, when Host link or Developer mode is turned off, and when the key is
+saved again or forgotten on the unit.
+
+### From a terminal or a page
+
+```
+WB_HOST_KEY=... tools/hostlink.py auth                   # prints: trusted
+WB_HOST_KEY=... tools/hostlink.py install /yaffs2/pkg.bin
+tools/hostlink.py --key ... psoc-open                    # the bridge at once
+```
+
+`--key KEY`, or `WB_HOST_KEY` in the environment (which keeps the key off the command line and out of
+the shell's history), makes the tool answer a challenge right after connecting, before the command; a
+key the unit does not take stops it there, with the tries left. `auth` alone asks for the key when
+neither is given. The tool never prints the key.
+
+```js
+const hl = new HostLink(await connectSerial());
+await hl.authenticate(key);     // 'trusted', or a KeyRefused with state or triesLeft
+```
 
 ## Framing
 
@@ -80,8 +185,9 @@ with no NUL, to the end of the request.
 
 HELLO always answers, with the protocol's version and the oldest client version the unit serves. A
 client whose version is outside that range stops there. Version 2 adds the RAM calls, the RAM start and
-session state 5; a unit of version 2 still serves clients from version 1, and the two clients here work
-with a unit of version 1 (it lists no RAM calls). A newer client finds out what this unit has from
+session state 5; version 3 the key calls, session state 6 and INFO's bit 256. A unit of version 3 still
+serves clients from version 1, and the two clients here work with a unit of version 1 or 2 (it lists no
+RAM calls, or no key calls). A newer client finds out what this unit has from
 HELLO's lists of calls, actions and roots; a call it does not have answers status 5.
 
 ## Calls
@@ -95,6 +201,9 @@ HELLO's lists of calls, actions and roots; a call it does not have answers statu
 | INFO | `04` | | the 24 bytes below | safe |
 | SET | `05` | `setting:1 value:1` | | needs approval; setting 2 never |
 | JOB | `06` | `job:1` | a job record | safe |
+| KEY_OFFER | `07` | `key` | ([the key calls](#the-calls)) | safe |
+| KEY_CHALLENGE | `08` | | `state:1 gen:1`, `challenge:16` in state 1 | safe |
+| KEY_ANSWER | `09` | `mac:32` | `session:1`, or `tries_left:1` | safe |
 | STAT | `10` | `path` | `type:1 size:4 mtime:4` | safe on `/yaffs2`, else needs approval |
 | LIST | `11` | `index:2 path` | `next:2`, then entries `type:1 size:4 len:1 name` | safe on `/yaffs2`, else needs approval |
 | GET | `12` | `offset:4 length:1 path` | `offset:4`, up to 224 bytes; fewer: the end | needs approval |
@@ -134,10 +243,11 @@ and stat open).
 **INFO**: the bootloader's version (4 × u16), the front's version (u16), the device (0 OP-XY, 1 OP-1 Field),
 the running slot (0 Slot 1, 1 Slot 2, `FF` not established), this start's reason (u16), flags (u16: 1
 Protected writes, 2 developer mode, 4 color, 8 MTP target macOS, 16 Start in boot menu, 32 Host link, 64
-the second processor answering, 128 the drive mounted), and the OS version in the metadata (4 × u16).
+the second processor answering, 128 the drive mounted, 256 a trusted key usable: Developer mode on and a key
+stored), and the OS version in the metadata (4 × u16).
 
 **Session** states: 0 none, 1 pending, 2 approved, 3 refused, 4 timed out, 5 approved with no hold
-([Host link without hold](#host-link-without-hold)).
+([Host link without hold](#host-link-without-hold)), 6 trusted ([A trusted key](#a-trusted-key)).
 
 ## Status codes
 
@@ -158,7 +268,7 @@ the second processor answering, 128 the drive mounted), and the OS version in th
 | 12 | not the offset the unit holds; the data is `have:4` |
 | 13 | the volume does not answer (the second processor is lost: restart) |
 | 14 | the root takes no write |
-| 15 | the unit's own checks refused it |
+| 15 | the unit's own checks refused it; for KEY_ANSWER a wrong key |
 | 16 | the volume is not one this build reads (exFAT, or no FAT volume): "not readable by this build" |
 | 17 | the PSoC bridge is not open |
 
@@ -273,7 +383,7 @@ application or recover one whose application is bad, with the computer's own too
 protocol. `tools/hostlink.py` carries the bytes; it holds no uploader.
 
 **The warning.** PSOC_OPEN and PSOC_RESET need Host link on, but no hold and no approved session: the
-keys come from the PSoC. The unit puts a warning over the screen it was on (Main Menu, Settings, Display,
+keys come from the PSoC. Outside a [trusted session](#a-trusted-key) the unit puts a warning over the screen it was on (Main Menu, Settings, Display,
 System, Device Info or the developer menu, with nothing under way; otherwise the request answers status 10)
 and counts down 15 s:
 

@@ -76,7 +76,7 @@ choice and the restart. DSP2 finds its own copy by the file's length and CRC.
 | 3 Display | The color and the boot logo ([below](#display)) |
 | 5 MTP target | macOS or Windows: which MTP interface the developer menu offers |
 | 6 Start in boot menu | Every start opens this menu |
-| 7 Host link | On by default. On: a computer or a page may use the [host link](Developer-Host-Link) once the unit approves it (1 held on the screen it asks with); its two PSoC requests, the backplane link and the backplane reset, need no hold: the unit warns and counts down 15 s instead, and switching it off (or 8 on it) stops them. Off: it is answered only that the link is off, and nothing over USB changes the unit |
+| 7 Host link | On by default. On: a computer or a page may use the [host link](Developer-Host-Link) once the unit approves it (1 held on the screen it asks with); its two PSoC requests, the backplane link and the backplane reset, need no hold: the unit warns and counts down 15 s instead (but in a trusted session), and switching it off (or 8 on it) stops them. Off: it is answered only that the link is off, and nothing over USB changes the unit. Its hint says `On, no hold` (red) while Developer's 4 is on, and `On, trusted` (red) while a computer has a [trusted session](Developer-Host-Link#a-trusted-key) |
 
 ### Where they are kept
 
@@ -128,7 +128,7 @@ It removes:
 
 - the folders `user`, `logs` and `content/dlc` (installed content packs) on the internal drive;
 - the start of the OS's own FAT volume on the eMMC;
-- the running slot's settings, which return to their defaults;
+- the running slot's settings, which return to their defaults, and its trusted key;
 - the running slot's boot logo, so the next start shows the built-in one.
 
 It keeps the bootloader and the OS. It does not restart the
@@ -160,3 +160,20 @@ unit. To erase everything instead, use **5 Format drive**.
 | 4 Host link without hold | Off at every start. On (shown in red, and on Settings' Host link row), a computer's host link session is allowed with no hold on 1, for quick testing; an install still asks for the hold. Only this key turns it; Developer mode off turns it off. See [Developer Host Link](Developer-Host-Link#host-link-without-hold) |
 | 5 Write /os.ldr to boot partition | Writes the file `os.ldr` from the drive to the eMMC's inactive boot partition. After a success, 6 restarts into the OS |
 | 6 Restart | Restarts the unit |
+| 7 Trusted key | `Set` or `None`. Opens the Trusted Key screen ([below](#trusted-key)) |
+
+### Trusted key
+
+A key that a computer sends once and the unit saves lets that computer use the host link later with nobody at
+the unit: no hold, and no countdown for the backplane requests ([Developer Host Link](Developer-Host-Link#a-trusted-key)).
+The factory reset and Protected writes stay out of its reach.
+
+| Screen shows | Keys |
+| --- | --- |
+| `No key. Send one from the computer now.` | 8 Back to Developer |
+| `Key set.` (and `Wrong key 5 times: refused until restart.` after five wrong answers) | 5 Forget key (hold to select): removes the key, then `Key forgotten.` and `8 Back to Trusted Key`; 8 Back to Developer |
+| `Trust this computer's key?`, the key in full, and `It replaces the key set now.` when one is set | 1 Trust (hold to select) saves it (`Key saved: this computer is trusted.`); 8 Cancel. No timeout; leaving the screen cancels |
+
+Only the unit's own keys act on this screen. Saving or forgetting a key ends a computer's trusted session.
+The key is kept with the settings, a new image starts with none, and the factory reset removes it. A save
+or forget that cannot be written shows the settings' messages ([above](#where-they-are-kept)).

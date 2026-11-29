@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as hl from '../../docs/web/hostlink.js';
 
@@ -173,10 +173,104 @@ test('a refusal, and a unit with the host link off', { skip: !haveC && 'no pytho
 });
 
 test('an older or newer unit fails cleanly', async () => {
-	// a HELLO reply of version 3 that serves clients from 3 on
-	const reply = Uint8Array.from([0, 1, 0, 0x57, 0x42, 0x48, 0x4c, 3, 3, 1]);
+	// a HELLO reply of version 4 that serves clients from 4 on
+	const reply = Uint8Array.from([0, 1, 0, 0x57, 0x42, 0x48, 0x4c, 4, 4, 1]);
 	const wire = hl.frame(reply, 1, 0x7c, 0x12);
 	const fake = { sent: 0, write: async () => {}, read: async () => wire };
 	const c = new hl.HostLink(fake);
-	await assert.rejects(c.hello(), /version 3 \(clients from 3\)/);
+	await assert.rejects(c.hello(), /version 4 \(clients from 4\)/);
+});
+
+// The key calls (S-10c.138 - S-10c.140) of a unit, as tests/tools/test_hostlink_tool.py's KeyUnit has them.
+function keyUnit({ key = null, outcome = 'accept', after = 2, gen = 0 } = {}) {
+	const u = { key, gen, offered: null, challenge: null, wrong: 0, session: 0, polls: 0, made: 0, calls: [], q: [] };
+	const serve = (op, a) => {
+		if (op === hl.C.KEY_OFFER) {
+			u.offered = Uint8Array.from(a);
+			return [0, []];
+		}
+		if (op === hl.C.KEY_CHALLENGE) {
+			if (u.offered && ++u.polls >= after) {
+				if (outcome === 'accept') {
+					u.key = u.offered;
+					u.gen = (u.gen + 1) & 0xff;
+				}
+				u.offered = null;
+			}
+			if (u.offered)
+				return [0, [2, u.gen]];
+			if (u.wrong >= 5)
+				return [0, [3, u.gen]];
+			if (!u.key)
+				return [0, [0, u.gen]];
+			u.challenge = createHash('sha256').update(`challenge ${++u.made}`).digest().subarray(0, 16);
+			return [0, [1, u.gen, ...u.challenge]];
+		}
+		if (op === hl.C.KEY_ANSWER) {
+			const ch = u.challenge;
+			u.challenge = null;
+			if (!ch)
+				return [7, []];
+			const want = createHmac('sha256', Buffer.from(u.key)).update(Buffer.concat([Buffer.from('WBHL-KEY1'), ch])).digest();
+			if (Buffer.from(a).equals(want)) {
+				u.session = 6;
+				return [0, [6]];
+			}
+			u.wrong++;
+			return [15, [Math.max(0, 5 - u.wrong)]];
+		}
+		if (op === hl.C.SESSION)
+			return [0, [u.session]];
+		return u.session === 6 ? [0, []] : [2, []];
+	};
+	u.link = {
+		write: async (wire) => {
+			const f = hl.unframe(wire.subarray(0, wire.length - 1));
+			u.calls.push(f.payload[0]);
+			const [st, d] = serve(f.payload[0], f.payload.subarray(2));
+			u.q.push(hl.frame(Uint8Array.from([f.payload[0], f.payload[1], st, ...d]), 1, 0x7c, 0x12));
+		},
+		read: async () => u.q.shift() ?? null,
+	};
+	return u;
+}
+
+const KEY = 'waffle-key-0001';
+
+test('the trusted key: the mac, as the Python tool makes it', async () => {
+	const mac = await hl.keyMac(KEY, Uint8Array.from({ length: 16 }, (_, i) => i));
+	assert.equal(hexOf(mac), 'bbe01dbc86c136dd3169830876009a46546aed4caa39bb01fc1437de1bb03731');
+	for (const bad of ['short', 'x'.repeat(33), 'tab\there-key', 'caf\u00e9-key-01', '\u0141'.repeat(8)])
+		assert.throws(() => hl.keyBytes(bad), /8 to 32 printable/);
+	assert.equal(hl.SESSIONS[6], 'trusted');
+	assert.ok(hl.APPROVED.includes('trusted'));
+	const info = new Uint8Array(24);
+	info[15] = 1;
+	assert.equal(hl.infoRecord(info).trustedKey, true);
+});
+
+test('the trusted key: an offer, then the challenge and answer', async () => {
+	let u = keyUnit({ after: 3 });
+	let asked = 0;
+	assert.equal(await new hl.HostLink(u.link).offerKey(KEY, { onOffered: () => asked++ }), true);
+	assert.equal(asked, 1);
+	assert.deepEqual(u.calls, [hl.C.KEY_CHALLENGE, hl.C.KEY_OFFER, hl.C.KEY_CHALLENGE, hl.C.KEY_CHALLENGE, hl.C.KEY_CHALLENGE]);
+	u = keyUnit({ key: Buffer.from('the-older-key'), gen: 255, after: 1 });
+	assert.equal(await new hl.HostLink(u.link).offerKey(KEY), true);
+	assert.equal(u.gen, 0);
+	// canceled over a key set before: no answer sent, no strike
+	u = keyUnit({ key: Buffer.from('the-older-key'), outcome: 'cancel', after: 1 });
+	assert.equal(await new hl.HostLink(u.link).offerKey(KEY), false);
+	assert.equal(u.wrong, 0);
+	assert.ok(!u.calls.includes(hl.C.KEY_ANSWER));
+
+	u = keyUnit({ key: Buffer.from(KEY) });
+	const c = new hl.HostLink(u.link);
+	for (const left of [4, 3, 2, 1, 0])
+		await assert.rejects(c.authenticate('not-the-key'), (e) => e.triesLeft === left);
+	await assert.rejects(c.authenticate(KEY), (e) => e.state === 'locked');
+	u = keyUnit({ key: Buffer.from(KEY) });
+	const d = new hl.HostLink(u.link);
+	assert.equal(await d.authenticate(KEY), 'trusted');
+	assert.equal(await d.session(), 'trusted');
 });
