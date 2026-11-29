@@ -2,11 +2,15 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Tests of tools/hostlink.py, and of testos_mon.py's dev-put and dev-get over it, against the host link's
 own code (src/core/host/hostlink.c) built with volumes in memory (hl_sim.py). Python 3, standard library only;
-($CC, default cc) builds the library, and without one the tests are skipped.
+($CC, default cc) builds the library, and without one those tests are skipped. The trusted key's calls run
+against KeyUnit, a model of them in this file, with no compiler.
 
     test_hostlink_tool.py
 """
+import contextlib
 import hashlib
+import hmac
+import io
 import json
 import os
 import socket
@@ -384,6 +388,251 @@ class Tool(unittest.TestCase):
         c.approve(1.0)
         c.set_host_link(False)
         self.assertFalse(c.hello()['host_link'])
+
+
+class KeyUnit:
+    """The unit's side of S-10c.138 - S-10c.140 as a Client's transport: the key calls, SESSION, APPROVE,
+    PSOC_OPEN, and any other call served in an approved session (status 2 outside one). accept_after
+    KEY_CHALLENGE polls answer an offer on the unit: 'accept', 'cancel', or None to leave it showing."""
+
+    def __init__(self, key=None, screen=True, outcome='accept', accept_after=3):
+        self.key, self.screen, self.outcome, self.accept_after = key, screen, outcome, accept_after
+        self.offered, self.challenge, self.wrong, self.session, self.polls = None, None, 0, 0, 0
+        self.made = 0
+        self.requests, self.pending, self.rx, self.seq = [], bytearray(), bytearray(), 0
+
+    def write(self, data):
+        self.rx += data
+        while b'\0' in self.rx:
+            wire, _, rest = bytes(self.rx).partition(b'\0')
+            self.rx = bytearray(rest)
+            got = testos_mon.unframe(wire)
+            if got and got[0] == hl.ID:
+                p = got[1]
+                self.requests.append(p[0])
+                st, d = self.serve(p[0], p[2:])
+                self.seq = (self.seq + 1) & 0xFF
+                self.pending += testos_mon.frame(bytes([p[0], p[1], st]) + bytes(d), self.seq, ident=hl.ID,
+                                                 route=0x12)
+
+    def read(self, timeout):
+        out, self.pending = bytes(self.pending), bytearray()
+        return out
+
+    def serve(self, op, a):
+        if op == hl.SESSION:
+            return 0, [self.session]
+        if op == hl.APPROVE:
+            return 0, [self.session if self.session == 6 else 1]
+        if op == hl.KEY_OFFER:
+            if not 8 <= len(a) <= 32 or any(c < 0x20 or c > 0x7E for c in a):
+                return 4, b''
+            if not self.screen or self.offered is not None:
+                return 15, b''
+            self.offered = bytes(a)
+            return 0, b''
+        if op == hl.KEY_CHALLENGE:
+            if self.offered is not None:
+                self.polls += 1
+                if self.outcome and self.polls >= self.accept_after:
+                    if self.outcome == 'accept':
+                        self.key = self.offered
+                        self.session = 0 if self.session == 6 else self.session
+                    self.offered = None
+                if self.offered is not None:
+                    return 0, [2]
+            if self.wrong >= 5:
+                return 0, [3]
+            if self.key is None:
+                return 0, [0]
+            self.made += 1
+            self.challenge = hashlib.sha256(b'challenge %d' % self.made).digest()[:16]
+            return 0, [1] + list(self.challenge)
+        if op == hl.KEY_ANSWER:
+            if len(a) != 32:
+                return 4, b''
+            if self.challenge is None:
+                return 7, b''
+            ch, self.challenge = self.challenge, None
+            if hmac.compare_digest(bytes(a), hmac.new(self.key, b'WBHL-KEY1' + ch, hashlib.sha256).digest()):
+                self.session = 6
+                return 0, [6]
+            self.wrong += 1
+            return 15, [max(0, 5 - self.wrong)]
+        if op == hl.PSOC_OPEN:
+            return 0, struct.pack('<BBBBIH', 2 if self.session == 6 else 1, 1, 0 if self.session == 6 else 15,
+                                  1, 0, 0)
+        return (0, b'') if self.session in (2, 5, 6) else (2, b'')
+
+
+KEY = 'waffle-key-0001'
+# HMAC-SHA256 under KEY over "WBHL-KEY1" and the bytes 00 to 0F
+KEY_MAC = 'bbe01dbc86c136dd3169830876009a46546aed4caa39bb01fc1437de1bb03731'
+
+
+class TrustedKey(unittest.TestCase):
+    """S-10c.138 - S-10c.140 from the tool's side."""
+
+    def run_quiet(self, fn, *a):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = fn(*a)
+        return rc, buf.getvalue()
+
+    def test_mac_layout(self):
+        ch = bytes(range(16))
+        want = hmac.new(KEY.encode(), b'WBHL-KEY1' + ch, hashlib.sha256).digest()
+        self.assertEqual(want.hex(), KEY_MAC)
+        self.assertEqual(hl.key_mac(KEY, ch), want)
+        self.assertEqual(hl.key_mac(KEY.encode(), ch), want)
+        self.assertEqual(len(want), 32)
+        for bad in ('short', 'x' * 33, 'tab\there-key', 'caf\u00e9-key-01'):
+            with self.assertRaises(SystemExit):
+                hl.key_bytes(bad)
+        self.assertEqual(hl.key_bytes(' ' * 8 + '~' * 24), b' ' * 8 + b'~' * 24)
+
+    def test_session_name(self):
+        self.assertEqual(hl.SESSIONS[6], 'trusted')
+        self.assertIn('trusted', hl.APPROVED)
+        u = KeyUnit(key=KEY.encode())
+        c = hl.Client(u)
+        self.assertEqual(c.authenticate(KEY), 'trusted')
+        rc, out = self.run_quiet(hl.command, c, ['session'])
+        self.assertEqual((rc, out), (0, 'trusted\n'))
+        # APPROVE in a trusted session: 6 at once, no screen
+        self.assertEqual(c.approve(0.3), 'trusted')
+        info = bytes(14) + struct.pack('<H', 0x0100) + bytes(8)
+        self.assertTrue(hl.info_record(info)['trusted_key'])
+        self.assertFalse(hl.info_record(bytes(24))['trusted_key'])
+
+    def test_offer_saved(self):
+        u = KeyUnit(accept_after=3)
+        c = hl.Client(u)
+        self.assertEqual(c.offer_key(KEY, 5.0, every=0), 'trusted')
+        self.assertEqual(u.key, KEY.encode())
+        self.assertEqual(u.requests, [hl.KEY_OFFER] + [hl.KEY_CHALLENGE] * 3 + [hl.KEY_ANSWER])
+        # the command line, without printing the key
+        u = KeyUnit()
+        rc, out = self.run_quiet(hl.command, hl.Client(u), ['key-offer', KEY, '5'])
+        self.assertEqual(rc, 0)
+        self.assertIn('key saved; session trusted', out)
+        self.assertNotIn(KEY, out)
+
+    def test_offer_canceled(self):
+        c = hl.Client(KeyUnit(outcome='cancel'))
+        with self.assertRaises(hl.KeyRefused) as e:
+            c.offer_key(KEY, 5.0, every=0)
+        self.assertEqual(e.exception.state, 'none')
+        # canceled over a key set before: the check with the offered key is a wrong answer
+        u = KeyUnit(key=b'the-older-key', outcome='cancel')
+        with self.assertRaises(hl.KeyRefused) as e:
+            hl.Client(u).offer_key(KEY, 5.0, every=0)
+        self.assertEqual((e.exception.tries_left, u.key), (4, b'the-older-key'))
+        # no answer on the unit within the wait
+        with self.assertRaises(hl.KeyRefused) as e:
+            hl.Client(KeyUnit(outcome=None)).offer_key(KEY, 0.05, every=0)
+        self.assertEqual(e.exception.state, 'offered')
+        rc, out = self.run_quiet(hl.command, hl.Client(KeyUnit(outcome='cancel')), ['key-offer', KEY, '5'])
+        self.assertEqual(rc, 1)
+        self.assertIn('not saved', out)
+
+    def test_offer_refused(self):
+        u = KeyUnit(screen=False)
+        with self.assertRaises(SystemExit) as e:
+            hl.command(hl.Client(u), ['key-offer', KEY])
+        self.assertIn('7 Trusted key', str(e.exception))
+        self.assertNotIn(KEY, str(e.exception))
+        self.assertEqual(u.requests, [hl.KEY_OFFER])
+        with self.assertRaises(SystemExit):     # checked before anything is sent
+            hl.Client(u).key_offer('short')
+        self.assertEqual(u.requests, [hl.KEY_OFFER])
+
+    def test_auth(self):
+        u = KeyUnit(key=KEY.encode())
+        c = hl.Client(u)
+        with self.assertRaises(hl.HostLinkError) as e:
+            c.mkdir('/yaffs2/d')
+        self.assertEqual(e.exception.status, 2)
+        c.key = KEY
+        rc, out = self.run_quiet(hl.command, c, ['auth'])
+        self.assertEqual((rc, out), (0, 'trusted\n'))
+        self.assertEqual(u.requests[-2:], [hl.KEY_CHALLENGE, hl.KEY_ANSWER])
+        c.mkdir('/yaffs2/d')
+        # no key stored: refused before any answer
+        c = hl.Client(KeyUnit())
+        with self.assertRaises(hl.KeyRefused) as e:
+            c.authenticate(KEY)
+        self.assertEqual(e.exception.state, 'none')
+
+    def test_auth_refused(self):
+        u = KeyUnit(key=KEY.encode())
+        c = hl.Client(u)
+        for left in (4, 3, 2, 1, 0):
+            with self.assertRaises(hl.KeyRefused) as e:
+                c.authenticate('not-the-key')
+            self.assertEqual(e.exception.tries_left, left)
+        self.assertIn('locked until restart', str(e.exception))
+        # locked: no challenge, the right key too
+        with self.assertRaises(hl.KeyRefused) as e:
+            c.authenticate(KEY)
+        self.assertEqual(e.exception.state, 'locked')
+        self.assertEqual(u.session, 0)
+        # a challenge is used up by any answer
+        u = KeyUnit(key=KEY.encode())
+        c = hl.Client(u)
+        state, ch = c.key_challenge()
+        self.assertEqual((state, len(ch)), ('ready', 16))
+        with self.assertRaises(hl.KeyRefused):
+            c.answer('not-the-key', ch)
+        with self.assertRaises(hl.HostLinkError) as e:
+            c.answer(KEY, ch)
+        self.assertEqual(e.exception.status, 7)
+
+    def test_key_option(self):
+        def main(argv, unit, env=None):
+            old = os.environ.pop('WB_HOST_KEY', None)
+            if env:
+                os.environ['WB_HOST_KEY'] = env
+            try:
+                return self.run_quiet(hl.main, ['hostlink.py'] + argv, lambda port: hl.Client(unit))
+            finally:
+                os.environ.pop('WB_HOST_KEY', None)
+                if old is not None:
+                    os.environ['WB_HOST_KEY'] = old
+
+        u = KeyUnit(key=KEY.encode())
+        self.assertEqual(main(['--key', KEY, 'mkdir', '/yaffs2/d'], u)[0], 0)
+        self.assertEqual(u.requests, [hl.KEY_CHALLENGE, hl.KEY_ANSWER, hl.MKDIR])
+        u = KeyUnit(key=KEY.encode())
+        self.assertEqual(main(['--port', '/dev/null', 'mkdir', '/yaffs2/d'], u, env=KEY)[0], 0)
+        self.assertEqual(u.requests, [hl.KEY_CHALLENGE, hl.KEY_ANSWER, hl.MKDIR])
+        # --key wins over the environment
+        u = KeyUnit(key=KEY.encode())
+        self.assertEqual(main(['--key', KEY, 'session'], u, env='another-key')[1], 'trusted\n')
+        # a wrong key stops the tool before the command
+        u = KeyUnit(key=KEY.encode())
+        rc, out = main(['mkdir', '/yaffs2/d'], u, env='another-key')
+        self.assertEqual(rc, 1)
+        self.assertIn('4 tries left', out)
+        self.assertNotIn('another-key', out)
+        self.assertEqual(u.requests, [hl.KEY_CHALLENGE, hl.KEY_ANSWER])
+        # auth and key-offer take the key themselves: one answer, no answer before the offer
+        u = KeyUnit(key=KEY.encode())
+        self.assertEqual(main(['auth'], u, env=KEY), (0, 'trusted\n'))
+        self.assertEqual(u.requests, [hl.KEY_CHALLENGE, hl.KEY_ANSWER])
+        u = KeyUnit(accept_after=1)
+        self.assertEqual(main(['key-offer'], u, env=KEY)[0], 0)
+        self.assertEqual(u.requests[0], hl.KEY_OFFER)
+        self.assertEqual(u.key, KEY.encode())
+
+    def test_psoc_without_countdown(self):
+        u = KeyUnit(key=KEY.encode())
+        c = hl.Client(u)
+        c.authenticate(KEY)
+        rc, out = self.run_quiet(hl.command, c, ['psoc-open', '5'])
+        self.assertEqual(rc, 0)
+        self.assertNotIn('counts down', out)
+        self.assertIn('open', out)
 
 
 @unittest.skipUnless(LIB, 'no C compiler')

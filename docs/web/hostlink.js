@@ -12,14 +12,20 @@
 //     await hl.ramLoad(ldrBytes, { onProgress });  // an OS image into RAM, no file written
 //     await hl.runAction(A.RAM_START);             // and started from there
 //
+// With a key paired in the developer menu's 7 Trusted key, no hold: a trusted session.
+//
+//     await hl.offerKey(key, { onOffered });       // pairing: "hold 1 on the unit"; 'trusted' once saved
+//     await hl.authenticate(key);                  // later: 'trusted', with nobody at the unit
+//
 // Every call rejects with a HostLinkError carrying the unit's status (S below); E.APPROVAL means the
-// session needs the hold on the unit.
+// session needs the hold on the unit. A key the unit does not take rejects with a KeyRefused.
 
-export const VERSION = 2;
-export const OLDEST_UNIT = 1;	// a unit of version 1 has no RAM calls; the rest is the same
+export const VERSION = 3;
+export const OLDEST_UNIT = 1;	// a unit of version 1 has no RAM calls, one of version 2 no key calls
 export const FRAME_ID = 0x7c;
 export const C = {
 	HELLO: 0x00, SESSION: 0x01, APPROVE: 0x02, END: 0x03, INFO: 0x04, SET: 0x05, JOB: 0x06,
+	KEY_OFFER: 0x07, KEY_CHALLENGE: 0x08, KEY_ANSWER: 0x09,
 	STAT: 0x10, LIST: 0x11, GET: 0x12, HASH: 0x13, PUT_OPEN: 0x14, PUT_DATA: 0x15, PUT_END: 0x16,
 	REMOVE: 0x17, MKDIR: 0x18, RENAME: 0x19, RUN: 0x20, RAM_OPEN: 0x21, RAM_DATA: 0x22,
 	RAM_END: 0x23, EVENT: 0x7f,
@@ -34,7 +40,12 @@ export const STATUS_TEXT = ['ok', 'host link off', 'hold 1 on the unit to allow'
 	'malformed', 'not in this build', 'path refused', 'not found', 'exists', 'I/O error', 'busy',
 	'checksum mismatch', 'offset', 'volume not answering', 'read only', 'refused by the unit',
 	'volume not readable by this build'];
-export const SESSIONS = ['none', 'pending', 'approved', 'refused', 'timed out', 'approved, no hold'];
+export const SESSIONS = ['none', 'pending', 'approved', 'refused', 'timed out', 'approved, no hold',
+	'trusted'];
+export const APPROVED = ['approved', 'approved, no hold', 'trusted'];
+// S-10c.138, S-10c.139: the trusted key
+export const KEY_STATES = ['none', 'ready', 'offered', 'locked'];
+export const KEY_MESSAGE = 'WBHL-KEY1';
 // S-05.024's refusals, as RAM_END names them
 export const REFUSALS = ['accepted', 'longer than the staging area', 'not an LDR stream', 'refused flags',
 	'a destination outside L1, L2 and DDR', 'over the staging area', 'over the reserve',
@@ -50,6 +61,15 @@ export class HostLinkError extends Error {
 		this.call = call;
 		this.status = status;
 		this.data = data;
+	}
+}
+
+// The unit did not take the key: state is KEY_CHALLENGE's, triesLeft after a wrong answer.
+export class KeyRefused extends Error {
+	constructor(message, { state = null, triesLeft = null } = {}) {
+		super(message);
+		this.state = state;
+		this.triesLeft = triesLeft;
 	}
 }
 
@@ -249,7 +269,23 @@ export function infoRecord(b) {
 	return { bootloader: v(0), front: le16(b, 8), device: ['OP-XY', 'OP-1 Field'][b[10]] ?? 'unknown',
 		runningSlot: b[11] === 0xff ? null : b[11] + 1, reason: le16(b, 12), os: v(16),
 		protectedWrites: !!(f & 1), developerMode: !!(f & 2), color: !!(f & 4), mtpMacos: !!(f & 8),
-		startInBootMenu: !!(f & 16), hostLink: !!(f & 32), secondProcessor: !!(f & 64), driveMounted: !!(f & 128) };
+		startInBootMenu: !!(f & 16), hostLink: !!(f & 32), secondProcessor: !!(f & 64), driveMounted: !!(f & 128),
+		trustedKey: !!(f & 256) };
+}
+
+// The key as the unit stores it: 8 to 32 bytes, each 0x20 to 0x7E.
+export function keyBytes(key) {
+	const codes = typeof key === 'string' ? Array.from(key, (ch) => ch.codePointAt(0)) : Array.from(key);
+	if (codes.length < 8 || codes.length > 32 || codes.some((c) => c < 0x20 || c > 0x7e))
+		throw new Error('a key is 8 to 32 printable ASCII characters');
+	return Uint8Array.from(codes);
+}
+
+// KEY_ANSWER's mac: HMAC-SHA256 under the key over "WBHL-KEY1" and the 16 challenge bytes.
+export async function keyMac(key, challenge) {
+	const k = await crypto.subtle.importKey('raw', keyBytes(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+	const msg = Uint8Array.from([...utf8(KEY_MESSAGE), ...challenge]);
+	return new Uint8Array(await crypto.subtle.sign('HMAC', k, msg));
 }
 
 async function sha256(bytes) {
@@ -365,6 +401,58 @@ export class HostLink {
 
 	async end() {
 		await this.call(C.END);
+	}
+
+	// ---- the trusted key (S-10c.138 - S-10c.140)
+
+	// {state, challenge}: the 16 bytes only in state 'ready'; each ask replaces the last.
+	async keyChallenge() {
+		const [, d] = await this.call(C.KEY_CHALLENGE);
+		const state = KEY_STATES[d[0]] ?? d[0];
+		return { state, challenge: state === 'ready' ? d.slice(1, 17) : null };
+	}
+
+	// The session, 'trusted'; a KeyRefused with triesLeft for a wrong key.
+	async answerKey(key, challenge) {
+		const [st, d] = await this.call(C.KEY_ANSWER, await keyMac(key, challenge), { ok: [E.OK, E.REFUSED] });
+		if (st === E.REFUSED) {
+			const left = d.length ? d[0] : null;
+			throw new KeyRefused(left === 0 ? 'the unit refused the key: locked until restart'
+				: `the unit refused the key: ${left} tries left until restart`, { triesLeft: left });
+		}
+		return SESSIONS[d[0]] ?? d[0];
+	}
+
+	// One challenge and its answer: 'trusted', or a KeyRefused.
+	async authenticate(key) {
+		const { state, challenge } = await this.keyChallenge();
+		if (state !== 'ready')
+			throw new KeyRefused({ none: 'the unit has no trusted key, or Developer mode is off',
+				offered: 'a key offer is waiting on the unit',
+				locked: 'the key is locked until restart: 5 wrong answers' }[state] ?? `key state ${state}`,
+			{ state });
+		return this.answerKey(key, challenge);
+	}
+
+	// Pairing: the key on the unit's Trusted Key screen (Developer menu, 7, open on the unit), then
+	// asks every quarter second while it shows, then tries it. 'trusted' when the person held 1; a
+	// KeyRefused when they canceled, or the key stored is another (that try counts as a wrong one).
+	// E.REFUSED: Developer mode off or the screen not open. onOffered(): show "hold 1 on the unit".
+	async offerKey(key, { waitMs = 300000, onOffered = null } = {}) {
+		await this.call(C.KEY_OFFER, keyBytes(key));
+		if (onOffered)
+			onOffered();
+		const end = Date.now() + waitMs;
+		let { state, challenge } = await this.keyChallenge();
+		while (state === 'offered' && Date.now() < end) {
+			await new Promise((r) => setTimeout(r, 250));
+			({ state, challenge } = await this.keyChallenge());
+		}
+		if (state === 'offered')
+			throw new KeyRefused('no answer on the unit', { state });
+		if (state !== 'ready')
+			throw new KeyRefused(state === 'none' ? 'not saved' : `key state ${state}`, { state });
+		return this.answerKey(key, challenge);
 	}
 
 	async getInfo() {

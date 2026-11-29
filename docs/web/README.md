@@ -17,7 +17,15 @@ The wiki's [Recovery Reference](https://github.com/bagofwaffles/waffle-boot/wiki
 - `hostlink.js`: a client of the boot menu's host link ([Developer Host Link](https://github.com/bagofwaffles/waffle-boot/wiki/Developer-Host-Link)),
   over Web Serial or Web MIDI, in one file with no dependencies, for any page to copy. The recovery page
   does not use it. `tests/web/test_hostlink.mjs` holds its framing to `tools/testos_mon.py`'s and runs each
-  call against the host link's own C through `tests/web/hl_bridge.py`.
+  call against the host link's own C through `tests/web/hl_bridge.py`. Its call ids are in `C`
+  (`KEY_OFFER` `0x07`, `KEY_CHALLENGE` `0x08`, `KEY_ANSWER` `0x09` for the trusted key), the session
+  names in `SESSIONS` (6 `trusted`) and INFO's flags in `infoRecord` (`trustedKey`, bit 8).
+  `offerKey(key)` pairs a key: it puts the key on the unit's Trusted Key screen, asks every quarter
+  second until the person holds 1 or cancels, then answers one challenge with it. `authenticate(key)`
+  answers a challenge and gives `'trusted'`; a key the unit does not take rejects with `KeyRefused`
+  (its `state`, or `triesLeft` after a wrong answer). The mac is HMAC-SHA256 with WebCrypto
+  (`keyMac`), so the page must be served over HTTPS or from `localhost`. The key stays in the page:
+  keep it out of the URL and the log.
 - `sim.js`: a simulated unit in place of Web Serial or WebUSB, from localhost only (below).
 - `assets/`: the Bag of Waffles logo and background.
 - `release/`: the latest release's `waffle-install.ldr` and `waffle-boot.ldr`, and `latest.json` (the

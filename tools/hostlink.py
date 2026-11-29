@@ -3,13 +3,25 @@
 """The host's end of waffle-boot's host link (wiki/Developer-Host-Link.md): a client for the boot
 menu's serial port, and a command line over it.
 
-    hostlink.py [--port /dev/cu.usbmodemNNN] COMMAND...
+    hostlink.py [--port /dev/cu.usbmodemNNN] [--key KEY] COMMAND...
+
+    --key KEY             answer the unit's challenge with the trusted key right after connecting,
+                          before the command; WB_HOST_KEY in the environment does the same and keeps
+                          the key off the command line. A key the unit does not take stops the tool
 
     hello                 the protocol's version, the unit's versions, calls, actions and roots
     info                  versions, device, running slot, start reason and settings
-    session               the session: none, pending, approved, refused, timed out
+    session               the session: none, pending, approved, refused, timed out, approved with
+                          no hold, trusted
     approve [S]           ask the unit; wait up to S seconds (default 70) for the hold on it
     end                   end the session
+    key-offer [KEY [S]]   offer KEY (8 to 32 printable ASCII characters; without it the key of --key
+                          or WB_HOST_KEY, else asked for) as the trusted key, with the developer
+                          menu's 7 Trusted key open on the unit; wait up to S seconds (default
+                          300) for 1 held or 8 there, then say whether it was saved, by answering a
+                          challenge with it
+    auth                  answer the unit's challenge with the key of --key or WB_HOST_KEY (asked
+                          for when neither is given), and print the session: trusted
     ls PATH               a directory: /yaffs2/... (the drive), /os (the OS copies, read only),
                           /user/... (the OS's FAT volume, on the OP-XY)
     stat PATH             one entry
@@ -30,7 +42,8 @@ menu's serial port, and a command line over it.
 
   The PSoC (the backplane) for a computer's own PSoC bootloader tool. These need Host link on but no
   approval: the unit shows a warning and counts down 15 s first; switching it off, or its key 8 while
-  keys work, stops it. While the bridge is open the unit's keys do not work.
+  keys work, stops it. In a trusted session there is no countdown. While the bridge is open the unit's
+  keys do not work.
 
     psoc-open [--no-entry] [S]  give the computer the PSoC link, raw, once the countdown is over: the
                           unit first sends the PSoC's bootloader-entry message, or with --no-entry
@@ -49,10 +62,15 @@ menu's serial port, and a command line over it.
 
 Python 3, standard library only. Changes and every read but list and stat on the drive need the
 session's approval: `approve` first. With Developer mode's "4 Host link without hold" on, the unit
-approves at once ("approved, no hold"); an install still asks for the hold.
+approves at once ("approved, no hold"); an install still asks for the hold. A computer that knows the
+key paired in the developer menu's 7 Trusted key takes a trusted session with `auth` or `--key`:
+everything a hold allows, installs included, and the PSoC calls with no countdown. The tool never
+prints the key.
 """
+import getpass
 import glob
 import hashlib
+import hmac
 import os
 import select
 import struct
@@ -64,9 +82,9 @@ sys.path.insert(0, HERE)
 from testos_mon import frame, unframe  # noqa: E402
 
 ID = 0x7C
-VERSION = 2
-OLDEST_UNIT = 1     # a unit of version 1 has no RAM calls; the rest is the same
-HELLO, SESSION, APPROVE, END, INFO, SET, JOB = range(7)
+VERSION = 3
+OLDEST_UNIT = 1     # a unit of version 1 has no RAM calls, one of version 2 no key calls
+HELLO, SESSION, APPROVE, END, INFO, SET, JOB, KEY_OFFER, KEY_CHALLENGE, KEY_ANSWER = range(10)
 STAT, LIST, GET, HASH, PUT_OPEN, PUT_DATA, PUT_END, REMOVE, MKDIR, RENAME = range(0x10, 0x1A)
 RUN, EVENT = 0x20, 0x7F
 RAM_OPEN, RAM_DATA, RAM_END = 0x21, 0x22, 0x23
@@ -85,8 +103,12 @@ STATUS = ['ok', 'host link off', 'not approved: hold 1 on the unit', 'never from
           'not in this build', 'path refused', 'not found', 'exists', 'I/O error', 'busy',
           'checksum mismatch', 'offset', 'volume not answering', 'read only', 'refused by the unit',
           'volume not readable by this build', 'the PSoC bridge is not open']
-SESSIONS = ['none', 'pending', 'approved', 'refused', 'timed out', 'approved, no hold']
-APPROVED = ('approved', 'approved, no hold')
+SESSIONS = ['none', 'pending', 'approved', 'refused', 'timed out', 'approved, no hold', 'trusted']
+APPROVED = ('approved', 'approved, no hold', 'trusted')
+# S-10c.138, S-10c.139: the trusted key
+KEY_STATES = ['none', 'ready', 'offered', 'locked']
+KEY_MESSAGE = b'WBHL-KEY1'
+KEY_MIN, KEY_MAX = 8, 32
 # S-05.024's refusals, as RAM_END names them
 REFUSALS = ['accepted', 'longer than the staging area', 'not an LDR stream', 'refused flags',
             'a destination outside L1, L2 and DDR', 'over the staging area', 'over the reserve',
@@ -138,7 +160,32 @@ def info_record(b):
             'reason': v[7], 'os': '%d.%d.%d+%d' % v[9:13],
             'protected_writes': bool(f & 1), 'developer_mode': bool(f & 2), 'color': bool(f & 4),
             'mtp_macos': bool(f & 8), 'start_in_boot_menu': bool(f & 16), 'host_link': bool(f & 32),
-            'second_processor': bool(f & 64), 'drive_mounted': bool(f & 128)}
+            'second_processor': bool(f & 64), 'drive_mounted': bool(f & 128),
+            'trusted_key': bool(f & 256)}
+
+
+def key_bytes(key):
+    """The key as the unit stores it: 8 to 32 bytes, each 0x20 to 0x7E."""
+    try:
+        b = key.encode('ascii') if isinstance(key, str) else bytes(key)
+    except UnicodeEncodeError:
+        b = b''
+    if not KEY_MIN <= len(b) <= KEY_MAX or any(c < 0x20 or c > 0x7E for c in b):
+        raise SystemExit('a key is 8 to 32 printable ASCII characters')
+    return b
+
+
+def key_mac(key, challenge):
+    """KEY_ANSWER's mac: HMAC-SHA256 under the key over "WBHL-KEY1" and the 16 challenge bytes."""
+    return hmac.new(key_bytes(key), KEY_MESSAGE + bytes(challenge), hashlib.sha256).digest()
+
+
+class KeyRefused(Exception):
+    """The unit did not take the key: state is KEY_CHALLENGE's, tries_left after a wrong answer."""
+
+    def __init__(self, text, state=None, tries_left=None):
+        super().__init__(text)
+        self.state, self.tries_left = state, tries_left
 
 
 def psoc_record(b):
@@ -160,6 +207,7 @@ class Client:
         self.last_event = None
         self.on_psoc = None
         self.last_psoc = None
+        self.key = None         # main's --key or WB_HOST_KEY, for auth
 
     def _frames(self, end):
         while True:
@@ -246,6 +294,55 @@ class Client:
 
     def end(self):
         self.call(END)
+
+    # --- the trusted key (S-10c.138 - S-10c.140)
+
+    def key_offer(self, key):
+        """Puts the key on the unit's Trusted Key screen for the person to accept or cancel."""
+        self.call(KEY_OFFER, key_bytes(key))
+
+    def key_challenge(self):
+        """(state, challenge): the 16 bytes only in state 'ready'; each ask replaces the last."""
+        d = self.call(KEY_CHALLENGE)[1]
+        state = KEY_STATES[d[0]] if d[0] < len(KEY_STATES) else d[0]
+        return state, bytes(d[1:17]) if state == 'ready' else None
+
+    def answer(self, key, challenge):
+        """The session ('trusted'); KeyRefused with tries_left for a wrong key."""
+        st, d = self.call(KEY_ANSWER, key_mac(key, challenge), ok=(0, 15))
+        if st == 15:
+            left = d[0] if d else None
+            raise KeyRefused('the unit refused the key: locked until restart' if left == 0 else
+                             'the unit refused the key: %s tries left until restart' % left,
+                             tries_left=left)
+        return SESSIONS[d[0]] if d[0] < len(SESSIONS) else d[0]
+
+    def authenticate(self, key):
+        """One challenge and its answer: the session, 'trusted'; KeyRefused otherwise."""
+        state, challenge = self.key_challenge()
+        if state != 'ready':
+            raise KeyRefused({'none': 'the unit has no trusted key, or Developer mode is off',
+                              'offered': 'a key offer is waiting on the unit',
+                              'locked': 'the key is locked until restart: 5 wrong answers'}
+                             .get(state, 'key state %s' % state), state=state)
+        return self.answer(key, challenge)
+
+    def offer_key(self, key, wait=300.0, every=0.25, asked=None):
+        """Offers the key, waits while the unit shows it, then tries it: 'trusted' when the unit
+        saved it; KeyRefused when it was canceled, or the stored key is another."""
+        self.key_offer(key)
+        if asked:
+            asked()
+        end = time.monotonic() + wait
+        state, challenge = self.key_challenge()
+        while state == 'offered' and time.monotonic() < end:
+            time.sleep(every)
+            state, challenge = self.key_challenge()
+        if state == 'offered':
+            raise KeyRefused('no answer on the unit in %d s' % wait, state=state)
+        if state != 'ready':
+            raise KeyRefused('not saved' if state == 'none' else 'key state %s' % state, state=state)
+        return self.answer(key, challenge)
 
     # --- an OS image into RAM
 
@@ -474,6 +571,10 @@ def find_port():
     return ports[0]
 
 
+def ask_key():
+    return getpass.getpass('key: ')
+
+
 def show_job(c, rec, gone_ok=False):
     c.on_event = lambda r: print('  %s %s%s' % (r['state'], '' if r['percent'] is None else
                                                 '%d%% ' % r['percent'], r['text']))
@@ -499,6 +600,26 @@ def command(c, a):
         return 0 if state in APPROVED else 1
     elif cmd == 'end':
         c.end()
+    elif cmd == 'key-offer':
+        key = a[0] if a else c.key or ask_key()
+        try:
+            state = c.offer_key(key, float(a[1]) if len(a) > 1 else 300.0,
+                                asked=lambda: print('hold 1 on the unit to trust the key, 8 to cancel'))
+        except HostLinkError as e:
+            if e.status == 15:
+                raise SystemExit('the unit takes an offer only with Developer mode on and '
+                                 "the developer menu's 7 Trusted key open, no offer showing")
+            raise
+        except KeyRefused as e:
+            print('the key was not saved: %s' % e)
+            return 1
+        print('key saved; session %s' % state)
+    elif cmd == 'auth':
+        try:
+            print(c.authenticate(c.key or ask_key()))
+        except KeyRefused as e:
+            print('hostlink: %s' % e)
+            return 1
     elif cmd == 'ls':
         for e in c.ls(a[0]):
             print('%-4s %10s  %s' % (e['type'], '' if e['type'] == 'dir' else e['size'], e['name']))
@@ -562,7 +683,9 @@ def show_psoc(rec):
         ', no greeting' if rec['state'] == 'ended' and rec['what'] != 'reset' else ''))
 
 
-def psoc_countdown(c, wait, states):
+def psoc_countdown(c, rec, wait, states):
+    if rec['state'] in states:
+        return rec      # a trusted session: no countdown
     print('the unit warns and counts down %d s: switching it off, or 8 on it, stops it' % PSOC_COUNT_S)
     c.on_psoc = lambda r: print('  %d s' % r['seconds']) if r['state'] == 'counting down' else None
     return c.psoc_wait(states, wait)
@@ -575,8 +698,7 @@ def psoc_command(c, cmd, a):
     if cmd == 'psoc-open':
         entry = '--no-entry' not in a
         a = [x for x in a if x != '--no-entry']
-        c.psoc_open(entry)
-        rec = psoc_countdown(c, float(a[0]) if a else PSOC_COUNT_S + 15.0,
+        rec = psoc_countdown(c, c.psoc_open(entry), float(a[0]) if a else PSOC_COUNT_S + 15.0,
                              ('open', 'canceled', 'ended', 'none'))
         show_psoc(rec)
         if rec['state'] == 'open':
@@ -598,9 +720,8 @@ def psoc_command(c, cmd, a):
         return 0
     if cmd == 'psoc-reset':
         print('the PSoC reset switches the whole unit off and on; the session ends')
-        c.psoc_reset()
         try:
-            rec = psoc_countdown(c, PSOC_COUNT_S + 15.0, ('resetting', 'canceled', 'none'))
+            rec = psoc_countdown(c, c.psoc_reset(), PSOC_COUNT_S + 15.0, ('resetting', 'canceled', 'none'))
             if rec['state'] == 'resetting' and rec['reset_alone']:
                 print('the PSoC had not greeted: the reset request went alone, and the unit runs on; '
                       'waiting up to %d s for the PSoC to act on it' % PSOC_RESET_WAIT_S)
@@ -616,17 +737,29 @@ def psoc_command(c, cmd, a):
     return 2
 
 
-def main(argv):
+def main(argv, connect=None):
+    """connect(port) gives the Client; the serial port by default."""
     args = argv[1:]
-    port = None
-    if args[:1] == ['--port']:
-        port, args = args[1], args[2:]
+    port, key = None, os.environ.get('WB_HOST_KEY') or None
+    while args[:1] in (['--port'], ['--key']) and len(args) > 1:
+        if args[0] == '--port':
+            port = args[1]
+        else:
+            key = args[1]
+        args = args[2:]
     if not args:
         print(__doc__)
         return 2
     try:
-        return command(Client(SerialPort(port or find_port())), args)
+        c = (connect or (lambda p: Client(SerialPort(p or find_port()))))(port)
+        c.key = key
+        if key and args[0] not in ('key-offer', 'auth'):
+            c.authenticate(key)
+        return command(c, args)
     except HostLinkError as e:
+        print('hostlink: %s' % e)
+        return 1
+    except KeyRefused as e:
         print('hostlink: %s' % e)
         return 1
 
