@@ -14,8 +14,13 @@ been run on each device, open work and what is out of scope.
 
 - **Upgrade or downgrade.** Install the firmware version you choose, older or newer, or a
   [package with your own OS image](https://github.com/bagofwaffles/waffle-boot/wiki/Building-Custom-OS-Updates).
-- **For developers.** MTP file transfer, a log over USB, and a way to script changes from a computer. See
-  the [Developer Host Link](https://github.com/bagofwaffles/waffle-boot/wiki/Developer-Host-Link).
+- **Multiple OS images.** An easy way to load other images from the boot menu's
+  [OS files](https://github.com/bagofwaffles/waffle-boot/wiki/Boot-Menu#os-files): boot one once, or make it
+  permanent. Not full featured; it is meant for quick swaps during development.
+- **For developers.** A [host link](https://github.com/bagofwaffles/waffle-boot/wiki/Developer-Host-Link)
+  lets you script file transfer, screen navigation, logging and more.
+- **Boot OS from RAM.** Load a test image over the host link that never has to be written to disk. See
+  [An OS image from RAM](https://github.com/bagofwaffles/waffle-boot/wiki/Developer-Host-Link#an-os-image-from-ram).
 - **Your own boot logo.** Drop a PNG onto the unit from the boot menu and it shows at every start. See
   [Boot Logo](https://github.com/bagofwaffles/waffle-boot/wiki/Boot-Logo).
 - **Recovery options.** Several [failsafes](https://github.com/bagofwaffles/waffle-boot/wiki/How-to-Recover) bring a unit back
