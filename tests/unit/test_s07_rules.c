@@ -2,8 +2,9 @@
 /*
  * S-07 rules: S-07.031, S-07.032 (keys.json), S-07.040-S-07.042 (leds.json,
  * charge_led.tsv), S-07.050, S-07.051, S-07.053, S-07.055 (power.json),
- * S-07.060, S-07.061 (pmic.json); on the OP-1F S-07.031-.033 (the device's
- * key table), S-07.046-.049 (leds-1f.json, charge_led-1f.json), S-07.062
+ * S-07.060, S-07.061 (pmic.json), S-07.088 (the Battery page's reads); on
+ * the OP-1F S-07.031-.033 (the device's key table), S-07.046-.049
+ * (leds-1f.json, charge_led-1f.json), S-07.062
  * and S-07.079's 8-byte 0x42; S-18.020's trace rules no_pmic_ids and
  * no_key_led_ids (trace_rules-1f.json) over a whole session on each device.
  */
@@ -244,6 +245,119 @@ static void test_pmic(void)
 			at += 3u + f[2];
 		}
 	}
+}
+
+/* ---- S-07.088: the Battery page's reads ---- */
+
+/* How the scripted PSoC answers: the battery query, the supply query, the
+ * gauge's reads (each register's value is 0x1000 + r; gauge_wrong: the
+ * reply names another register; gauge_stop: no reply from that read on). */
+static bool batt_silent, supply_silent, gauge_wrong;
+static size_t gauge_stop, gauge_reads;
+
+static void batt_answer(const struct t_rig *r, const struct t_item *it)
+{
+	const uint8_t to = s06_swap_route(it->route);
+
+	(void)r;
+	if (it->id == 0x36 && !batt_silent) {
+		/* present, 57 %, -5 C, -400 mA, 3800 mV */
+		const uint8_t p[7] = { 0x01, 57, 0xFB, 0xFE, 0x70, 0x0E, 0xD8 };
+
+		t_rig_from_psoc(it->t + 1000, to, 0x37, p, 7);
+	} else if (it->id == 0x33 && !supply_silent) {
+		const uint8_t p[2] = { 0x01, 0x0A };
+
+		t_rig_from_psoc(it->t + 1000, to, 0x35, p, 2);
+	} else if (it->id == 0x73 && it->len == 2u && it->d[0] == 0x12) {
+		const uint8_t reg = gauge_wrong ? (uint8_t)(it->d[1] + 1u) : it->d[1];
+		const uint8_t p[4] = { 0x12, reg, 0x10, it->d[1] };
+
+		if (gauge_reads++ < gauge_stop)
+			t_rig_from_psoc(it->t + 1000, to, 0x74, p, 4);
+	}
+}
+
+static void batt_rig(const struct wb_device *dev)
+{
+	t_rig_init_dev(S06_MS(10000), dev);
+	rig.on_item = batt_answer;
+	batt_silent = supply_silent = gauge_wrong = false;
+	gauge_stop = 100u;
+	gauge_reads = 0u;
+}
+
+static void test_battery_page(void)
+{
+	static const uint8_t regs[3] = { S07_GAUGE_REMAINING, S07_GAUGE_FULL, S07_GAUGE_DESIGN };
+	uint16_t v[3] = { 0, 0, 0 };
+	uint8_t st = 0, n = 0;
+	bool got = false;
+
+	/* the report: recorded, read signed, nothing else sent */
+	t_case = "battery page: report";
+	batt_rig(&wb_device_opxy);
+	CHECK_EQ(s07_battery_read(&rig.psoc, &got), S07_OK);
+	CHECK(got && rig.psoc.batt.present && rig.psoc.batt.charge == 57u &&
+	      rig.psoc.batt.mv == 3800u);	/* S-07.053 the report recorded */
+	CHECK_EQ(s07_battery_temp(&rig.psoc.batt), -5);
+	CHECK_EQ(s07_battery_ma(&rig.psoc.batt), -400);
+	CHECK_EQ(rig.item[0].id, 0x36);
+	CHECK(s06_src(rig.item[0].route) >= 8 && rig.item[0].len == 0u);	/* S-07.088 a request 0x36 {} */
+	for (size_t j = 1; j < rig.nitems; j++)
+		CHECK(rig.item[j].id == 0x40);	/* S-07.042 only the charge LED after it */
+	batt_silent = true;
+	CHECK_EQ(s07_battery_read(&rig.psoc, &got), S07_OK);
+	CHECK(!got && rig.psoc.batt.charge == 57u);	/* S-07.088 no reply: nothing changes */
+
+	/* the supply: read, and no 0x34, the applied limit as it was */
+	t_case = "battery page: supply";
+	batt_rig(&wb_device_opxy);
+	rig.psoc.applied_ma = 100u;
+	rig.psoc.target_ma = 500u;
+	CHECK(s07_supply_read(&rig.psoc, &st, &n) && st == 1u && n == 0x0Au);	/* S-07.088 {st n} */
+	CHECK_EQ(rig.nitems, 1u);
+	CHECK_EQ(rig.item[0].id, 0x33);
+	CHECK_EQ(rig.psoc.applied_ma, 100u);
+	supply_silent = true;
+	CHECK(!s07_supply_read(&rig.psoc, &st, &n));	/* S-07.088 no reply to 0x33 */
+	CHECK_EQ(rig.nitems, 2u);
+
+	/* the gauge: 0x70 {01}, the three reads in order, 0x70 {00} */
+	t_case = "battery page: gauge";
+	batt_rig(&wb_device_opxy);
+	CHECK_EQ(s07_gauge_read(&rig.psoc, regs, 3u, v), 3);
+	CHECK(v[0] == 0x1005u && v[1] == 0x1035u && v[2] == 0x1018u);	/* S-07.088 the values, high byte first */
+	CHECK_EQ(rig.nitems, 5u);
+	CHECK(rig.item[0].id == 0x70 && rig.item[0].len == 1u && rig.item[0].d[0] == 0x01 &&
+	      s06_src(rig.item[0].route) < 8);	/* S-07.088 0x70 {01} plain */
+	for (size_t j = 0; j < 3u; j++)
+		CHECK(rig.item[1 + j].id == 0x73 && rig.item[1 + j].len == 2u &&
+		      rig.item[1 + j].d[0] == 0x12 && rig.item[1 + j].d[1] == regs[j] &&
+		      s06_src(rig.item[1 + j].route) >= 8);	/* S-07.088 the request 0x73 {12 r} */
+	CHECK(rig.item[4].id == 0x70 && rig.item[4].len == 1u && rig.item[4].d[0] == 0x00);	/* S-07.088 0x70 {00} at the end */
+	CHECK_EQ(s07_gauge_mah(0x2976u), 5307u);
+
+	/* a missing reply ends the reads, and the gate is closed after it */
+	batt_rig(&wb_device_opxy);
+	gauge_stop = 1u;
+	CHECK_EQ(s07_gauge_read(&rig.psoc, regs, 3u, v), 1);
+	CHECK_EQ(rig.nitems, 4u);
+	CHECK(rig.item[3].id == 0x70 && rig.item[3].d[0] == 0x00);	/* S-07.088 closed after no reply */
+	/* a reply that names another register is no reply */
+	batt_rig(&wb_device_opxy);
+	gauge_wrong = true;
+	CHECK_EQ(s07_gauge_read(&rig.psoc, regs, 3u, v), 0);
+	CHECK_EQ(rig.nitems, 3u);
+	CHECK(rig.item[2].id == 0x70 && rig.item[2].d[0] == 0x00);	/* S-07.088 another register ends it */
+
+	/* S-07.062: no raw access without pmic-pass-through */
+	t_case = "battery page: OP-1F";
+	batt_rig(&wb_device_op1f);
+	CHECK_EQ(s07_gauge_read(&rig.psoc, regs, 3u, v), -1);
+	CHECK_EQ(rig.nitems, 0u);
+	CHECK_EQ(s07_battery_read(&rig.psoc, &got), S07_OK);
+	CHECK(got && rig.psoc.batt.charge == 57u);	/* 1F: the report read */
 }
 
 /* ---- the OP-1F ---- */
@@ -681,6 +795,7 @@ static void test_trace_rules(void)
 
 int main(void)
 {
+	test_battery_page();
 	test_bitmaps();
 	test_status();
 	test_after_status();

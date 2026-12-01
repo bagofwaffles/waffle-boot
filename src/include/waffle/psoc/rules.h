@@ -82,6 +82,11 @@ void s07_battery_decode(const uint8_t *p, size_t len, struct s07_battery *b);
 /* S-07.053: present, charge above 5 %, voltage above 3500 mV. */
 bool s07_battery_usable(const struct s07_battery *b);
 
+/* S-07.053: the recorded temperature (deg C) and current (mA, positive
+ * while the battery charges) read as two's complement. */
+int s07_battery_temp(const struct s07_battery *b);
+int32_t s07_battery_ma(const struct s07_battery *b);
+
 /* S-07.042: the RGB value for a power state and charge; *forced set. */
 void s07_charge_led(unsigned state, uint8_t charge, uint8_t rgb[3],
 		    bool *forced);

@@ -274,7 +274,7 @@ extern const char s15_slave_lost[];	/* it stopped answering after the start */
 extern const char s15_drive_lost[];	/* S15_ST_WARN: the drive with it */
 extern const char s15_reset_lost[];	/* S15_ST_ERROR: a reset that could not run */
 /* S-18.004: Device Info's line for a device the first stage did not name
- * (S15_ST_WARN), and its second page's value: n and c. */
+ * (S15_ST_WARN), and its second page's Device value: unknown, n and c. */
 extern const char s15_device_unknown[];
 void s15_first_stage_text(struct s15_buf *out, uint32_t n, uint32_t c);
 /* S-15.196: the developer menu's one MTP item, shift choosing the vendor
@@ -289,6 +289,39 @@ extern const char s15_settings_failed[];
 extern const char s15_settings_unusable[];
 extern const char s15_reset_settings_failed[];	/* S15_ST_WARN: the clear of S-02.105 */
 extern const char s15_reset_logo_failed[];	/* S15_ST_WARN: the boot logo's removal */
+/* S-15.208: how far a value of the Battery page has been read. */
+enum s15_got {
+	S15_GOT_NONE,		/* not asked yet */
+	S15_GOT_NO_REPLY,	/* asked, no reply */
+	S15_GOT_OK
+};
+
+/* S-15.208, S-07.088: the Battery page's values as the board read them. */
+struct s15_battery {
+	uint8_t report;		/* enum s15_got: the battery report (S-07.053) */
+	bool present;
+	uint8_t charge;		/* % */
+	int16_t temp;		/* deg C */
+	int32_t ma;		/* positive while the battery charges */
+	uint16_t mv;
+	uint8_t supply;		/* enum s15_got: the USB supply's status */
+	bool supplying;		/* the unit supplies power on USB */
+	uint16_t limit_ma;	/* the input limit, when not supplying */
+	uint8_t gauge;		/* enum s15_got: the gauge's capacities */
+	uint32_t remaining_mah, full_mah, design_mah;
+};
+
+/* S-15.208: the page's rows, the back row last: S15_BATTERY_ROWS with the
+ * gauge's rows (gauge), S15_BATTERY_ROWS_NO_GAUGE without. A current of
+ * less than S15_BATTERY_IDLE_MA either way is neither charging nor
+ * discharging. */
+#define S15_BATTERY_ROWS 9u
+#define S15_BATTERY_ROWS_NO_GAUGE 6u
+#define S15_BATTERY_IDLE_MA 10
+size_t s15_battery_lines(const struct s15_battery *b, bool gauge,
+			 struct s15_buf out[S15_BATTERY_ROWS],
+			 enum s15_style style[S15_BATTERY_ROWS]);
+
 /* S-15.192: Device Info 2's Files value for a way of enum s15_files. */
 void s15_files_text(struct s15_buf *out, unsigned way, uint32_t objects);
 extern const char s15_os_reinstall[];         /* exact text, S-15.161 */

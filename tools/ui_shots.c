@@ -630,6 +630,25 @@ int main(int argc, char **argv)
 	bad |= shot(d, "info");
 	press(0x06);		/* S-15.082: the second page */
 	bad |= shot(d, "info2");
+	press(0x15);
+	press(0x07);		/* S-15.208: the Battery page, discharging */
+	{
+		struct s15_battery b;
+
+		memset(&b, 0, sizeof b);
+		b.report = b.supply = b.gauge = S15_GOT_OK;
+		b.present = true;
+		b.charge = 87u;
+		b.mv = 3987u;
+		b.ma = -312;
+		b.temp = 27;
+		b.limit_ma = 500u;
+		b.remaining_mah = 4410u;
+		b.full_mah = 5000u;
+		b.design_mah = 5307u;
+		s15_menu_battery(&menu, &b);
+	}
+	bad |= shot(d, "battery");
 
 	setup(); npacks = 3; start();
 	press(0x12);

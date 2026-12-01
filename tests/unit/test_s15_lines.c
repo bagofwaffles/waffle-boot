@@ -4,7 +4,7 @@
  * tests/oracle/S-15-menus/vectors/info_tokens.json. Lines are written as the
  * vectors write them, "style:text", and fit the body's 56
  * columns in their style (wiki/Screen-Style-Guide.md).
- * Requirements: S-15.011, S-15.041, S-15.140, S-15.161, S-16.022, S-16.038, and the required information of S-15's terms.
+ * Requirements: S-15.011, S-15.041, S-15.140, S-15.161, S-15.208, S-16.022, S-16.038, and the required information of S-15's terms.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -775,9 +775,86 @@ static void test_start_lines(void)
 		}
 }
 
+/* S-15.208: every row of the Battery page fits its kv columns (keys 13
+ * and 10 wide, the left value 17 beside a right half, the right value to
+ * the row's end), at the widest values, with and without the gauge. */
+static bool kv_fits(const char *row)
+{
+	static const size_t widest[4] = { 13u, 17u, 10u, S15_COLS - 43u };
+	size_t part[4] = { 0, 0, 0, 0 }, k = 0;
+
+	for (const char *c = row; *c != '\0'; c++) {
+		if (*c == '\t') {
+			if (++k >= 4u)
+				return false;
+		} else {
+			part[k]++;
+		}
+	}
+	if (k == 1u)
+		return part[0] <= widest[0] && 14u + part[1] <= S15_COLS;
+	return k == 3u && part[0] <= widest[0] && part[1] <= widest[1] &&
+	       part[2] <= widest[2] && part[3] <= widest[3];
+}
+
+static void battery_fit(const struct s15_battery *b, const char *what)
+{
+	struct s15_buf out[S15_BATTERY_ROWS];
+	enum s15_style st[S15_BATTERY_ROWS];
+
+	for (int gauge = 0; gauge < 2; gauge++) {
+		const size_t n = s15_battery_lines(b, gauge != 0, out, st);
+
+		CHECK(n == (gauge ? S15_BATTERY_ROWS : S15_BATTERY_ROWS_NO_GAUGE) &&
+		      n <= S15_ROWS, "S-15.208 %s: %zu rows", what, n);
+		for (size_t i = 0; i < n; i++) {
+			if (st[i] == S15_ST_KV)
+				CHECK(kv_fits(out[i].s), "S-15.208 %s: '%s' fits", what, out[i].s);
+			else
+				CHECK(fits(st[i], out[i].s), "S-15.208 %s: '%s' fits", what, out[i].s);
+		}
+		CHECK(st[n - 1u] == S15_ST_BACK &&
+		      strcmp(out[n - 1u].s, "8 Back to Device Info") == 0,
+		      "S-15.208 %s: the back row last", what);
+	}
+}
+
+static void test_battery_lines(void)
+{
+	struct s15_battery b;
+
+	memset(&b, 0, sizeof b);
+	battery_fit(&b, "nothing read");
+	b.report = b.supply = b.gauge = S15_GOT_NO_REPLY;
+	battery_fit(&b, "no replies");
+	b.report = b.supply = b.gauge = S15_GOT_OK;
+	b.present = true;
+	b.charge = 255u;
+	b.mv = 65535u;
+	b.ma = -32768;
+	b.temp = -128;
+	b.limit_ma = 2550u;
+	b.remaining_mah = 32767u;
+	b.full_mah = 32767u;
+	b.design_mah = 1u;
+	battery_fit(&b, "discharging, widest");
+	b.ma = 32767;
+	b.remaining_mah = 0u;
+	battery_fit(&b, "charging, widest");
+	b.ma = 1000;
+	b.remaining_mah = 900u;
+	b.full_mah = 1000u;
+	b.supplying = true;
+	b.design_mah = 0u;
+	battery_fit(&b, "supplying, no design");
+	b.present = false;
+	battery_fit(&b, "no battery");
+}
+
 int main(void)
 {
 	test_token_examples();
+	test_battery_lines();
 	test_start_lines();
 	test_keys();
 	test_progress();

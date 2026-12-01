@@ -11,6 +11,7 @@
 #include "waffle/drivers/bf70x/core.h"
 #include "waffle/drivers/bf70x/sec.h"
 #include "waffle/board/rtc_hooks.h"
+#include "waffle/util/bytes.h"
 #include "waffle/util/crc.h"
 
 static uint8_t nordic_rx[OPXY_UART_BUF], nordic_tx[OPXY_UART_BUF];
@@ -155,6 +156,79 @@ int opxy_held_settle(struct opxy_master *m)
 	return S07_OK;
 }
 
+/* --- the Battery page (S-07.088, S-15.208) --- */
+
+#define BATTERY_EVERY_MS 1000u
+#define GAUGE_EVERY_MS 5000u
+
+static struct s15_battery batt;
+static uint32_t batt_ms, gauge_ms;
+static bool gauge_off;			/* no reply since the page opened */
+
+static void battery_gauge(struct opxy_master *m)
+{
+	static const uint8_t regs[3] = { S07_GAUGE_REMAINING, S07_GAUGE_FULL,
+					 S07_GAUGE_DESIGN };
+	uint16_t v[3];
+	const int got = s07_gauge_read(&m->psoc, regs, 3u, v);
+
+	if (got < 0)
+		return;				/* no gauge reads on this device */
+	if (got < 3) {
+		batt.gauge = S15_GOT_NO_REPLY;
+		gauge_off = true;
+		return;
+	}
+	batt.gauge = S15_GOT_OK;
+	batt.remaining_mah = s07_gauge_mah(v[0]);
+	batt.full_mah = s07_gauge_mah(v[1]);
+	batt.design_mah = s07_gauge_mah(v[2]);
+}
+
+int opxy_held_battery(struct opxy_master *m)
+{
+	struct s15_menu *mn = &m->sv.menu;
+	const uint32_t now = (uint32_t)wb_time_ms(&m->hw.time);
+	const struct s07_battery *b = &m->psoc.batt;
+	uint8_t st = 0, n = 0;
+	bool opened, got;
+	int rc;
+
+	if (!s15_menu_battery_shown(mn) || s15_menu_held(mn) || m->sv.working ||
+	    m->link[S06_LINK_PSOC].raw)
+		return S07_OK;
+	opened = s15_menu_battery_opened(mn);
+	if (opened) {
+		wb_fill((uint8_t *)&batt, 0, sizeof batt);
+		gauge_off = false;
+	} else if (now - batt_ms < BATTERY_EVERY_MS) {
+		return S07_OK;
+	}
+	batt_ms = now;
+	rc = s07_battery_read(&m->psoc, &got);
+	if (rc != S07_OK)
+		return rc;
+	batt.report = got ? S15_GOT_OK : S15_GOT_NO_REPLY;
+	batt.present = b->present;
+	batt.charge = b->charge;
+	batt.temp = (int16_t)s07_battery_temp(b);
+	batt.ma = s07_battery_ma(b);
+	batt.mv = b->mv;
+	if (s07_supply_read(&m->psoc, &st, &n)) {
+		batt.supply = S15_GOT_OK;
+		batt.supplying = st == 1u;
+		batt.limit_ma = (uint16_t)(n * 10u);
+	} else {
+		batt.supply = S15_GOT_NO_REPLY;
+	}
+	if (!gauge_off && (opened || now - gauge_ms >= GAUGE_EVERY_MS)) {
+		gauge_ms = now;
+		battery_gauge(m);
+	}
+	s15_menu_battery(mn, &batt);
+	return S07_OK;
+}
+
 /* --- boot_held_ops --- */
 
 static void greeting(void *ctx)
@@ -199,6 +273,7 @@ void opxy_held_service(void *ctx, const struct boot_held *h)
 		s06_node_poll(&m->node);
 		if (s07_service_pass(&m->psoc) == S07_POWEROFF ||
 		    opxy_held_settle(m) == S07_POWEROFF ||
+		    opxy_held_battery(m) == S07_POWEROFF ||
 		    s08_poll(&m->nordic) != 0)
 			break;
 		if (m->slave_present && wb_has(opxy_dev(m), WB_F_SECOND_CPU)) {
