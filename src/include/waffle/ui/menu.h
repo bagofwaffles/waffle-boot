@@ -49,7 +49,8 @@ enum s15_screen {
 	S15_SCR_WARN,       /* S-15.200: a host's PSoC request counting down */
 	S15_SCR_BRIDGE,     /* S-15.200: a host has the PSoC link; no key acts */
 	S15_SCR_KEY,        /* S-15.206: the trusted key: the unit's keys alone */
-	S15_SCR_KEY_DONE    /* S-15.206: a removal's result: digit 8 alone acts */
+	S15_SCR_KEY_DONE,   /* S-15.206: a removal's result: digit 8 alone acts */
+	S15_SCR_BATTERY     /* S-15.208: Device Info's Battery page */
 };
 
 /* S-15.206: a trusted key's bytes (S-02.114, S-10c.138). */
@@ -411,6 +412,11 @@ struct s15_menu {
 	/* system menu */
 	bool packs_item;
 
+	/* S-15.208: the Battery page's values; opened: not yet told to the
+	 * board (s15_menu_battery_opened()) */
+	struct s15_battery batt;
+	bool batt_opened;
+
 	/* the boot logo */
 	struct s15_logo logo;
 	struct s15_logo_pic pic;
@@ -548,6 +554,15 @@ bool s15_menu_key_offered(const struct s15_menu *m);
 /* S-15.206, S-15.207: a trusted session is live, and the key is refused
  * until restart (S-10c.139); drawn again where it shows. */
 void s15_menu_host_trust(struct s15_menu *m, bool trusted, bool locked);
+/*
+ * S-15.208: the Battery page. The board reads the values (S-07.088) only
+ * while s15_menu_battery_shown(), at once when s15_menu_battery_opened()
+ * (true once for each opening), and gives them to s15_menu_battery(): the
+ * page's rows that changed are drawn again, not logged.
+ */
+bool s15_menu_battery_shown(const struct s15_menu *m);
+bool s15_menu_battery_opened(struct s15_menu *m);
+void s15_menu_battery(struct s15_menu *m, const struct s15_battery *b);
 /* A host's OS write with the developer menu's code (S-15.094), from the
  * file at path, which the board's os_write reads; false when the menu is
  * busy. The screen names the file, and 8 goes back to the screen shown

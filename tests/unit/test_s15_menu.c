@@ -14,7 +14,7 @@
  * S-15.052, S-15.060, S-15.061, S-15.062, S-15.065, S-15.071, S-15.072,
  * S-15.073, S-15.081, S-15.082, S-15.092, S-15.093, S-15.094, S-15.095, S-15.100,
  * S-15.102, S-15.103, S-15.104, S-15.105, S-15.115, S-15.140, S-15.161,
- * S-15.170, S-15.172, S-15.175, S-15.180, S-15.190, S-15.194, S-15.195,
+ * S-15.170, S-15.172, S-15.175, S-15.180, S-15.190, S-15.194, S-15.195, S-15.208,
  * S-05.033, S-16.012,
  * S-16.123, S-16.161.
  */
@@ -781,6 +781,92 @@ static void test_info2(void)
 	expect_screen("info2");
 }
 
+/* S-15.208: the Battery page, from Device Info's 2: opened with nothing
+ * read, the board told once; the values the board gives replace the rows
+ * that change, unlogged; only 8 leaves it, for Device Info. */
+static struct s15_battery batt_values(int32_t ma, uint8_t charge, uint16_t mv, int16_t temp)
+{
+	struct s15_battery b;
+
+	memset(&b, 0, sizeof b);
+	b.report = S15_GOT_OK;
+	b.present = true;
+	b.charge = charge;
+	b.mv = mv;
+	b.ma = ma;
+	b.temp = temp;
+	b.supply = S15_GOT_OK;
+	b.limit_ma = 500u;
+	b.gauge = S15_GOT_OK;
+	b.remaining_mah = 4410u;
+	b.full_mah = 5000u;
+	b.design_mah = 5307u;
+	return b;
+}
+
+static void test_battery(void)
+{
+	struct s15_battery b;
+	unsigned lines_logged;
+	bool once, again;
+
+	reset_fake(); default_boot(); BOOT.version = "1.0.0"; start();
+	CHECK(!s15_menu_battery_shown(&M) && !s15_menu_battery_opened(&M),
+	      "S-15.208 not shown before it opens");
+	press(0x00);
+	press(0x07);
+	CHECK(M.screen == S15_SCR_BATTERY && s15_menu_battery_shown(&M), "S-15.208 2 opens it");
+	expect_screen("battery_unread");
+	expect_title("battery");
+	once = s15_menu_battery_opened(&M);
+	again = s15_menu_battery_opened(&M);
+	CHECK(once && !again, "S-15.208 the opening told once");
+	lines_logged = n_app;
+	b = batt_values(-312, 87u, 3987u, 27);
+	s15_menu_battery(&M, &b);
+	expect_screen("battery_discharging");
+	CHECK(n_app == lines_logged, "S-15.004 the values' rows not logged");
+	b = batt_values(980, 42u, 3912u, -3);
+	b.limit_ma = 1500u;
+	b.remaining_mah = 2100u;
+	s15_menu_battery(&M, &b);
+	expect_screen("battery_charging");
+	b = batt_values(3, 100u, 4180u, 30);
+	b.supplying = true;
+	b.gauge = S15_GOT_NO_REPLY;
+	s15_menu_battery(&M, &b);
+	expect_screen("battery_full_supplying");
+	b = batt_values(0, 0u, 0u, 0);
+	b.present = false;
+	b.supply = S15_GOT_NO_REPLY;
+	b.remaining_mah = 0u;
+	b.full_mah = 5307u;
+	s15_menu_battery(&M, &b);
+	expect_screen("battery_absent");
+	/* only 8 leaves it; Device Info's 2 opens it afresh */
+	press(0x06);
+	press(0x07);
+	press(0x0d);
+	press(0x12);
+	CHECK(M.screen == S15_SCR_BATTERY && n_app == lines_logged, "S-15.208 other keys stay");
+	press(0x15);
+	CHECK(M.screen == S15_SCR_INFO && !s15_menu_battery_shown(&M), "S-15.208 8 back to Device Info");
+	expect_screen("info");
+	b = batt_values(-312, 87u, 3987u, 27);
+	s15_menu_battery(&M, &b);
+	expect_screen("info");
+	press(0x07);
+	expect_screen("battery_unread");
+	CHECK(s15_menu_battery_opened(&M), "S-15.208 a new opening told");
+	/* the approval over it, and back to it */
+	CHECK(s15_menu_approve_open(&M) && M.screen == S15_SCR_APPROVE,
+	      "S-15.198 the approval opens over the Battery page");
+	press(0x15);
+	CHECK(s15_menu_approve_result(&M) == S15_APPROVE_REFUSED &&
+	      M.screen == S15_SCR_BATTERY && s15_menu_battery_opened(&M),
+	      "S-15.198 the Battery page again, opened afresh");
+}
+
 /* ---- the boot prompt: S-15.180 ---------------------------------------- */
 
 /* The boot prompt, which is shown before held mode and whose keys
@@ -839,6 +925,7 @@ static const struct rstate rstates[] = {
 	{ "pending=2,screen=packs", S15_SCR_PACKS, false, false, false, OPT_OFF, true, 2u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "screen=info", S15_SCR_INFO, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "screen=info2", S15_SCR_INFO2, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
+	{ "screen=battery", S15_SCR_BATTERY, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "armed=0,packs=0,screen=system", S15_SCR_SYSTEM, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "armed=1,packs=0,screen=system", S15_SCR_SYSTEM, false, false, true, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "armed=0,packs=1,screen=system", S15_SCR_SYSTEM, false, true, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
@@ -955,6 +1042,10 @@ static void setup_state(const struct rstate *st)
 	case S15_SCR_INFO2:
 		press(0x00);
 		press(0x06);
+		break;
+	case S15_SCR_BATTERY:
+		press(0x00);
+		press(0x07);
 		break;
 	case S15_SCR_SYSTEM:
 		press(0x12);
@@ -1245,6 +1336,7 @@ enum rule {
 	R_HOLD,               /* S-15.015: the hold's time runs the action once */
 	R_OS_ONCE,            /* S-15.194: the developer menu's digit 3, an OS file's 2 */
 	R_OS_FILES,           /* S-15.203 - S-15.205 */
+	R_BATTERY_ONLY_8,     /* S-15.208 */
 	R_N
 };
 
@@ -1255,6 +1347,7 @@ static const char *const rule_names[R_N] = {
 	"upgrade_gate", "format_keys", "mtp_busy", "osw_result",
 	"packs_back", "screen", "prompt", "cancel_only", "pack_keys",
 	"result_back", "continue", "start_menu", "hold", "os_once", "os_files",
+	"battery_only_8",
 };
 
 static unsigned rule_bad[R_N], rule_seen[R_N];
@@ -1515,7 +1608,8 @@ static void test_rules(void)
 
 				rule(R_SCREEN, next != S15_SCR_NONE && next != S15_SCR_APPROVE &&
 				     (next <= S15_SCR_OS_DONE || next == S15_SCR_KEY ||
-				      next == S15_SCR_KEY_DONE), n, key, down, &got);
+				      next == S15_SCR_KEY_DONE || next == S15_SCR_BATTERY),
+				     n, key, down, &got);
 				/* any other key down, or the held key's release,
 				 * cancels; its repeated down and precomp do nothing */
 				if (armed_st && ((down && key != hk && key != 0x17u) ||
@@ -1593,6 +1687,7 @@ static void test_rules(void)
 						ok = next == S15_SCR_MAIN;
 						break;
 					case S15_SCR_INFO2:
+					case S15_SCR_BATTERY:   /* S-15.208 */
 						ok = next == S15_SCR_INFO;
 						break;
 					case S15_SCR_OS_FILES:	/* S-15.203 */
@@ -1648,8 +1743,14 @@ static void test_rules(void)
 				if (before == S15_SCR_INFO && down)
 					rule(R_INFO_ONLY_8, next == (key == 0x15u ?
 					     S15_SCR_MAIN : d == 1u ? S15_SCR_INFO2 :
+					     d == 2u ? S15_SCR_BATTERY :
 					     S15_SCR_INFO) && (next == before ? got.n == 0u :
 					     only(&got, "open")), n, key, down, &got);
+				if (before == S15_SCR_BATTERY && down)
+					rule(R_BATTERY_ONLY_8, next == (key == 0x15u ?
+					     S15_SCR_INFO : S15_SCR_BATTERY) &&
+					     (next == before ? got.n == 0u : only(&got, "open")),
+					     n, key, down, &got);
 				if (before == S15_SCR_INFO2 && down)
 					rule(R_INFO2_ONLY_8, next == (key == 0x15u ?
 					     S15_SCR_INFO : S15_SCR_INFO2) &&
@@ -2062,7 +2163,7 @@ static void test_start_screens(void)
 		if (n != 9u)
 			continue;
 		snprintf(want, sizeof want, "kv:OS start\t%s", c->info);
-		CHECK(strcmp(got[7], want) == 0, "S-15.163 %s info: %s", c->name, got[7]);
+		CHECK(strcmp(got[5], want) == 0, "S-15.163 %s info: %s", c->name, got[5]);
 		CHECK(strlen(c->info) <= S15_START_INFO_MAX, "S-15.163 %s fits", c->name);
 		snprintf(want, sizeof want, "kv:DSP2\t%s\tBackplane\t1.0.7", c->dsp2);
 		CHECK(strcmp(got[4], want) == 0, "S-15.163 %s DSP2: %s", c->name, got[4]);
@@ -2371,7 +2472,7 @@ static void test_screens(void)
 	press(0x00);
 	expect_screen("info");
 	expect_title("info");
-	press(0x07);                /* S-15.081: 8 goes back, 1 opens page 2 */
+	press(0x08);                /* S-15.081: 8 goes back, 1 and 2 open pages */
 	press(0x0d);
 	press(0x12);
 	CHECK(M.screen == S15_SCR_INFO, "S-15.081 other keys stay");
@@ -2394,6 +2495,7 @@ static void test_screens(void)
 	press(0x00);
 	expect_screen("info_slave_absent");
 	test_info2();
+	test_battery();
 	test_files_scan();
 	reset_fake(); default_boot(); start();     /* No dev mode */
 	press(0x08);
@@ -4633,6 +4735,23 @@ static void test_op1f(void)
 	reset_fake(); default_boot(); start();
 	press(0x09);
 	expect_screen("info_1f");
+	{
+		/* S-15.208, S-07.088: no gauge rows without pmic-pass-through */
+		struct s15_battery b = batt_values(-150, 64u, 3850u, 25);
+		unsigned two = 0, eight = 0;
+
+		while (two < 0x48u && s15_digit(&wb_device_op1f, two) != 2u)
+			two++;
+		while (eight < 0x48u && s15_digit(&wb_device_op1f, eight) != 8u)
+			eight++;
+		press(two);
+		CHECK(M.screen == S15_SCR_BATTERY, "1F: digit 2 opens the Battery page");
+		b.gauge = S15_GOT_NONE;
+		s15_menu_battery(&M, &b);
+		expect_screen("battery_1f");
+		press(eight);
+		CHECK(M.screen == S15_SCR_INFO, "1F: 8 back to Device Info");
+	}
 	press(0x14);
 	press(0x06);
 	expect_screen("upgrade_disk_1f");

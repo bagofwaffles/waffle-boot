@@ -41,7 +41,8 @@ left, y from the top.
 | `USB` | dark gray; amber while the device offers the host a disk (the upgrade screen's RAM disk, or MTP) |
 
 Device Info spells out the second processor's state, which has no status word. Its `1 More`
-opens a second page, `Device Info 2`, left with `8 Back to Device Info`.
+opens a second page, `Device Info 2`, and its `2 Battery` the `Battery` page, both left with
+`8 Back to Device Info`.
 
 ### Bar colors
 
@@ -221,6 +222,8 @@ A description of the screens as they are now, free to change within the rules ab
 | Main Menu | 1 Install firmware, 2 Settings, 3 Developer menu (while developer mode is on), 4 and the help key Device Info, 5 System, 6 OS files (no item where the board lists none, as in the test OS); then 7 Continue to OS at the bottom, set apart by a blank row or by the failed-start notice. With the developer menu and a notice the blank row over the items goes, so that nine rows hold them |
 | OS Files | 1 to 7 the OS files of `/os`, each with its size, in name order (a header says when there are more), 8 Back to Main Menu; an empty or unreadable folder says so |
 | OS File | 1 Install (hold to select), 2 Boot once, 5 Remove (hold to select), 8 Back to OS Files; Install is the OS write, and 8 on its result goes back to OS Files; a removal's result is a view left with 8 alone |
+| Device Info | 1 More (Device Info 2), 2 Battery, 8 Back to Main Menu; above them the failed start's `OS start` row, or else the unknown device's line, or a blank row; Device Info 2 names an unknown device on its `Device` row |
+| Battery | 8 Back to Device Info alone; its rows are values, read again each second while it shows and drawn in place (not logged); without the fuel gauge's reads (the OP-1F) no capacity rows |
 | Settings | 1 Developer mode, 2 Protected writes, 3 Display, 5 MTP target (with mtp-two-items), 6 Start in boot menu, 7 Host link (`On, no hold` in red while Developer's 4 is on; `On, trusted` in red while a trusted session is live, before `On, no hold`) |
 | Display | 3 Color, 6 Boot logo (its state as the hint: `Built-in`, `Custom`, `No room`, `Unavailable`; the last two open nothing; no item without the logo's store, as in the test OS), 8 Back to Settings; Color is saved with Settings' items |
 | Protected Writes | 2 Turn on (hold to select), 8 Back to Settings; off again after every restart; while it is on, Settings' 2 turns it off at once |
@@ -361,6 +364,8 @@ newer), and each PNG carries it: after `make bump-version`, redraw them, or
 | the slot menu after slot 2's trial start came up: 3 keeps it, no 2 | Boot Logo (Display, 6) with a logo stored: the disk offered, 5 held removes it |
 | <img src="../docs/ui/logo-view.png" width="480" alt="A picture before its save"> | <img src="../docs/ui/display.png" width="480" alt="Display"> |
 | a picture dropped on the disk, as the start will show it: 1 held saves it, 8 cancels | Display, from Settings' 3: the color and the boot logo |
+| <img src="../docs/ui/battery.png" width="480" alt="Battery"> | |
+| Battery, from Device Info's 2: discharging, with the fuel gauge's capacities | |
 
 ## Adding a screen
 

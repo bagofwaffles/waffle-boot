@@ -486,7 +486,7 @@ static void buf_hex(struct s15_buf *b, uint32_t v)
 void s15_first_stage_text(struct s15_buf *out, uint32_t n, uint32_t c)
 {
 	s15_buf_init(out);
-	s15_buf_str(out, "n ");
+	s15_buf_str(out, "Unknown: n ");
 	buf_hex(out, n);
 	s15_buf_str(out, " c ");
 	buf_hex(out, c);
@@ -520,6 +520,213 @@ void s15_files_text(struct s15_buf *out, unsigned way, uint32_t objects)
 	} else {
 		s15_buf_str(out, "Not mounted");
 	}
+}
+
+/* ---- S-15.208: the Battery page ------------------------------------- */
+
+static void buf_sdec(struct s15_buf *b, int32_t v)
+{
+	if (v < 0) {
+		s15_buf_str(b, "-");
+		s15_buf_dec(b, (uint32_t)-(v + 1) + 1u);
+	} else {
+		s15_buf_dec(b, (uint32_t)v);
+	}
+}
+
+static void buf_dec2(struct s15_buf *b, uint32_t v)
+{
+	if (v < 10u)
+		s15_buf_str(b, "0");
+	s15_buf_dec(b, v);
+}
+
+static uint32_t magnitude(int32_t v)
+{
+	return v < 0 ? (uint32_t)-(v + 1) + 1u : (uint32_t)v;
+}
+
+/* A value the read named as not there: why, or "" when it is there. */
+static const char *got_text(uint8_t got)
+{
+	return got == S15_GOT_NONE ? "Not read" : got == S15_GOT_NO_REPLY ? "No reply" : "";
+}
+
+/* "Key\tValue" or, with k2, "Key\tValue\tKey2\tValue2". */
+static void kv_start(struct s15_buf *b, const char *k)
+{
+	s15_buf_init(b);
+	s15_buf_str(b, k);
+	s15_buf_str(b, "\t");
+}
+
+static void kv_next(struct s15_buf *b, const char *k)
+{
+	s15_buf_str(b, "\t");
+	s15_buf_str(b, k);
+	s15_buf_str(b, "\t");
+}
+
+static void about_minutes(struct s15_buf *b, uint32_t min)
+{
+	if (min >= 100u * 60u) {
+		s15_buf_str(b, "Over 99 h");
+		return;
+	}
+	s15_buf_str(b, "About ");
+	s15_buf_dec(b, min / 60u);
+	s15_buf_str(b, " h ");
+	buf_dec2(b, min % 60u);
+	s15_buf_str(b, " min");
+}
+
+size_t s15_battery_lines(const struct s15_battery *b, bool gauge,
+			 struct s15_buf out[S15_BATTERY_ROWS],
+			 enum s15_style style[S15_BATTERY_ROWS])
+{
+	/* the report's values, or why not: not read, no reply, no battery */
+	const char *rep = b->report != S15_GOT_OK ? got_text(b->report) :
+			  !b->present ? "-" : "";
+	const char *cap = got_text(b->gauge);
+	const bool charging = b->ma >= S15_BATTERY_IDLE_MA;
+	const bool discharging = b->ma <= -S15_BATTERY_IDLE_MA;
+	size_t n = 0;
+
+	for (size_t i = 0; i < S15_BATTERY_ROWS; i++)
+		style[i] = S15_ST_KV;
+
+	kv_start(&out[n], "Charge");
+	if (*rep != '\0') {
+		s15_buf_str(&out[n], rep);
+	} else {
+		s15_buf_dec(&out[n], b->charge);
+		s15_buf_str(&out[n], " %");
+	}
+	kv_next(&out[n], "State");
+	if (b->report != S15_GOT_OK)
+		s15_buf_str(&out[n], got_text(b->report));
+	else if (!b->present)
+		s15_buf_str(&out[n], "No battery");
+	else if (charging)
+		s15_buf_str(&out[n], "Charging");
+	else if (discharging)
+		s15_buf_str(&out[n], "Discharging");
+	else
+		s15_buf_str(&out[n], b->charge >= 100u ? "Full" : "Not charging");
+	n++;
+
+	kv_start(&out[n], "Voltage");
+	if (*rep != '\0') {
+		s15_buf_str(&out[n], rep);
+	} else {
+		s15_buf_dec(&out[n], b->mv);
+		s15_buf_str(&out[n], " mV");
+	}
+	kv_next(&out[n], "Current");
+	if (*rep != '\0') {
+		s15_buf_str(&out[n], rep);
+	} else {
+		buf_sdec(&out[n], b->ma);
+		s15_buf_str(&out[n], " mA");
+	}
+	n++;
+
+	/* the power drawn or taken: mV x mA, in W to two places */
+	kv_start(&out[n], "Power");
+	if (*rep != '\0') {
+		s15_buf_str(&out[n], rep);
+	} else {
+		const uint32_t mw = (uint32_t)b->mv * magnitude(b->ma) / 1000u;
+
+		if (b->ma < 0 && mw >= 10u)
+			s15_buf_str(&out[n], "-");
+		s15_buf_dec(&out[n], mw / 1000u);
+		s15_buf_str(&out[n], ".");
+		buf_dec2(&out[n], mw % 1000u / 10u);
+		s15_buf_str(&out[n], " W");
+	}
+	kv_next(&out[n], "Temp");
+	if (*rep != '\0') {
+		s15_buf_str(&out[n], rep);
+	} else {
+		buf_sdec(&out[n], b->temp);
+		s15_buf_str(&out[n], " C");
+	}
+	n++;
+
+	if (b->supply == S15_GOT_OK && b->supplying) {
+		kv_start(&out[n], "USB output");
+		s15_buf_str(&out[n], "Supplying power");
+	} else {
+		kv_start(&out[n], "USB input");
+		if (b->supply != S15_GOT_OK) {
+			s15_buf_str(&out[n], got_text(b->supply));
+		} else {
+			s15_buf_str(&out[n], "Up to ");
+			s15_buf_dec(&out[n], b->limit_ma);
+			s15_buf_str(&out[n], " mA");
+		}
+	}
+	n++;
+
+	if (gauge) {
+		kv_start(&out[n], "Remaining");
+		if (*cap != '\0') {
+			s15_buf_str(&out[n], cap);
+		} else {
+			s15_buf_dec(&out[n], b->remaining_mah);
+			s15_buf_str(&out[n], " mAh");
+		}
+		kv_next(&out[n], "Health");
+		if (*cap != '\0') {
+			s15_buf_str(&out[n], cap);
+		} else if (b->design_mah == 0u) {
+			s15_buf_str(&out[n], "-");
+		} else {
+			s15_buf_dec(&out[n], b->full_mah * 100u / b->design_mah);
+			s15_buf_str(&out[n], " %");
+		}
+		n++;
+
+		kv_start(&out[n], "Full charge");
+		if (*cap != '\0') {
+			s15_buf_str(&out[n], cap);
+		} else {
+			s15_buf_dec(&out[n], b->full_mah);
+			s15_buf_str(&out[n], " mAh");
+		}
+		kv_next(&out[n], "Design");
+		if (*cap != '\0') {
+			s15_buf_str(&out[n], cap);
+		} else {
+			s15_buf_dec(&out[n], b->design_mah);
+			s15_buf_str(&out[n], " mAh");
+		}
+		n++;
+
+		/* from the gauge's capacity and the report's current */
+		kv_start(&out[n], charging && *rep == '\0' ? "Time to full" : "Time left");
+		if (*cap != '\0') {
+			s15_buf_str(&out[n], cap);
+		} else if (*rep != '\0' || !(charging || discharging)) {
+			s15_buf_str(&out[n], "-");
+		} else if (charging) {
+			const uint32_t left = b->full_mah > b->remaining_mah ?
+					      b->full_mah - b->remaining_mah : 0u;
+
+			about_minutes(&out[n], left * 60u / magnitude(b->ma));
+		} else {
+			about_minutes(&out[n], b->remaining_mah * 60u / magnitude(b->ma));
+		}
+		n++;
+	}
+
+	s15_buf_init(&out[n]);
+	style[n++] = S15_ST_TEXT;
+	s15_buf_init(&out[n]);
+	s15_buf_str(&out[n], "8 Back to Device Info");
+	style[n++] = S15_ST_BACK;
+	return n;
 }
 const char s15_os_reinstall[] =
 	"OS needs reinstalling: install a TE firmware update";

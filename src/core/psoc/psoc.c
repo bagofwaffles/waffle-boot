@@ -884,6 +884,59 @@ int s07_service_pass(struct s07_psoc *p)
 	return S07_OK;
 }
 
+/* ---- the Battery page's reads (S-07.088) ---- */
+
+#define RAW_GAUGE 0x12u		/* the fuel gauge's sub of 0x73 */
+
+int s07_battery_read(struct s07_psoc *p, bool *got)
+{
+	struct s06_frame r;
+
+	*got = false;
+	if (!request(p, ID_BATTERY_QUERY, 0, 0, &r))
+		return S07_OK;
+	if (r.id != ID_BATTERY)
+		return waited_reply(p, &r);
+	*got = true;
+	s07_battery_decode(r.payload, r.len, &p->batt);	/* S-07.053 */
+	s07_update_charge_led(p);			/* S-07.042 */
+	return S07_OK;
+}
+
+bool s07_supply_read(struct s07_psoc *p, uint8_t *st, uint8_t *n)
+{
+	struct s06_frame r;
+
+	if (!request(p, ID_VBUS, 0, 0, &r))
+		return false;
+	*st = (uint8_t)(r.len > 0 ? r.payload[0] : 0);
+	*n = (uint8_t)(r.len > 1 ? r.payload[1] : 0);
+	return true;
+}
+
+int s07_gauge_read(struct s07_psoc *p, const uint8_t *regs, size_t n,
+		   uint16_t *out)
+{
+	static const uint8_t on[1] = { 0x01 }, off[1] = { 0x00 };
+	size_t i;
+
+	if (!wb_has(p->dev, WB_F_PMIC_PASS_THROUGH))
+		return -1;
+	send(p, ID_PMIC_PASS, on, 1);
+	for (i = 0; i < n; i++) {
+		const uint8_t q[2] = { RAW_GAUGE, regs[i] };
+		struct s06_frame r;
+
+		/* {12 r hi lo}: the register's value, high byte first */
+		if (!request(p, ID_PMIC_READ, q, 2, &r) || r.len < 4u ||
+		    r.payload[0] != RAW_GAUGE || r.payload[1] != regs[i])
+			break;
+		out[i] = (uint16_t)((unsigned)r.payload[2] << 8 | r.payload[3]);
+	}
+	send(p, ID_PMIC_PASS, off, 1);
+	return (int)i;
+}
+
 void s07_reset_request(struct s07_psoc *p)
 {
 	static const uint8_t v[4] = { 0xDE, 0xAD, 0xBE, 0xEF };

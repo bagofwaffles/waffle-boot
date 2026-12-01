@@ -1253,18 +1253,18 @@ static void open_info(struct s15_menu *m)
 		info_row(m, "DSP2", dsp2, "Backplane", b->psoc_version);
 	else
 		info_row(m, "Backplane", b->psoc_version, NULL, NULL);
-	/* S-18.004: an unidentified device, its n and c on the second page */
-	if (b->dev_how == WB_DEV_UNKNOWN)
-		sline(m, S15_ST_WARN, s15_device_unknown);
-	else
-		blank(m);
-	sline(m, S15_ST_ITEM, "1 More");
-	if (b->start.why != S15_START_OK) {                /* S-15.163 */
+	/* S-15.163 the failed step; S-18.004 an unidentified device, its n
+	 * and c on the second page, which also names it when both apply */
+	if (b->start.why != S15_START_OK) {
 		s15_start_info(&start, &b->start);
 		info_row(m, "OS start", start.s, NULL, NULL);
+	} else if (b->dev_how == WB_DEV_UNKNOWN) {
+		sline(m, S15_ST_WARN, s15_device_unknown);
 	} else {
 		blank(m);
 	}
+	sline(m, S15_ST_ITEM, "1 More");
+	sline(m, S15_ST_ITEM, "2 Battery");                /* S-15.208 */
 	sline(m, S15_ST_BACK, "8 Back to Main Menu");
 }
 
@@ -1306,7 +1306,7 @@ static void open_info2(struct s15_menu *m)
 	}
 	if (b->dev_how == WB_DEV_UNKNOWN) {			/* S-18.004 */
 		s15_first_stage_text(&v, b->first_stage_n, b->first_stage_c);
-		info_row(m, "First stage", v.s, NULL, NULL);
+		info_row(m, "Device", v.s, NULL, NULL);
 	}
 	if (m->env->logo_state != NULL) {		/* S-02.110: the boot logo's room */
 		m->env->logo_state(m->env->ctx, &m->logo);
@@ -1326,6 +1326,62 @@ static void open_info2(struct s15_menu *m)
 	}
 	blank(m);
 	sline(m, S15_ST_BACK, "8 Back to Device Info");
+}
+
+/* ---- the Battery page: S-15.208 ------------------------------------ */
+
+static bool battery_gauge(const struct s15_menu *m)
+{
+	return wb_has(m->dev, WB_F_PMIC_PASS_THROUGH);	/* S-07.088 */
+}
+
+/* Opened with nothing read yet: the board reads at once. */
+static void open_battery(struct s15_menu *m)
+{
+	struct s15_buf b[S15_BATTERY_ROWS];
+	enum s15_style st[S15_BATTERY_ROWS];
+	size_t n;
+
+	enter(m, S15_SCR_BATTERY, "Battery");
+	wb_fill((uint8_t *)&m->batt, 0, sizeof m->batt);
+	m->batt_opened = true;
+	n = s15_battery_lines(&m->batt, battery_gauge(m), b, st);
+	for (size_t i = 0; i < n; i++)
+		sline(m, st[i], b[i].s);
+}
+
+bool s15_menu_battery_shown(const struct s15_menu *m)
+{
+	return m->screen == S15_SCR_BATTERY;
+}
+
+bool s15_menu_battery_opened(struct s15_menu *m)
+{
+	const bool o = m->batt_opened && m->screen == S15_SCR_BATTERY;
+
+	m->batt_opened = false;
+	return o;
+}
+
+/* The rows the values changed, in place and not logged (S-15.004). */
+void s15_menu_battery(struct s15_menu *m, const struct s15_battery *v)
+{
+	struct s15_buf b[S15_BATTERY_ROWS];
+	enum s15_style st[S15_BATTERY_ROWS];
+	size_t n;
+
+	m->batt = *v;
+	if (m->screen != S15_SCR_BATTERY)
+		return;
+	n = s15_battery_lines(&m->batt, battery_gauge(m), b, st);
+	for (size_t i = 0; i < n; i++) {
+		size_t len;
+		const char *row = s15_console_row(&m->con, (unsigned)i, &len);
+
+		if (len != b[i].n || s15_console_row_style(&m->con, (unsigned)i) != st[i] ||
+		    !wb_equal((const uint8_t *)row, (const uint8_t *)b[i].s, len))
+			s15_console_put(&m->con, (unsigned)i, st[i], b[i].s);
+	}
 }
 
 /* ---- the system menu and the key test: S-15.060 - S-15.065 ---------- */
@@ -1493,6 +1549,8 @@ static void redraw(struct s15_menu *m, enum s15_screen s)
 		open_info(m);
 	else if (s == S15_SCR_INFO2)
 		open_info2(m);
+	else if (s == S15_SCR_BATTERY)
+		open_battery(m);
 	else if (s == S15_SCR_FACTORY && m->dev_mode)
 		draw_factory(m);
 	else if (s == S15_SCR_OS_FILES && has_os_files(m))
@@ -1509,7 +1567,7 @@ static enum s15_screen back_of(const struct s15_menu *m)
 	if (s == S15_SCR_FACTORY)
 		return m->mtp == S15_MTP_OFF && m->osw == S15_OSW_VIEW_NONE ? s : S15_SCR_MAIN;
 	return s == S15_SCR_SETTINGS || s == S15_SCR_DISPLAY || s == S15_SCR_SYSTEM ||
-	       s == S15_SCR_INFO || s == S15_SCR_INFO2 ? s : S15_SCR_MAIN;
+	       s == S15_SCR_INFO || s == S15_SCR_INFO2 || s == S15_SCR_BATTERY ? s : S15_SCR_MAIN;
 }
 
 static const char *back_title(enum s15_screen s)
@@ -1517,6 +1575,7 @@ static const char *back_title(enum s15_screen s)
 	return s == S15_SCR_SETTINGS ? "Settings" : s == S15_SCR_DISPLAY ? "Display" :
 	       s == S15_SCR_SYSTEM ? "System" :
 	       s == S15_SCR_INFO ? "Device Info" : s == S15_SCR_INFO2 ? "Device Info 2" :
+	       s == S15_SCR_BATTERY ? "Battery" :
 	       s == S15_SCR_FACTORY ? "Developer" : s == S15_SCR_OS_FILES ? "OS Files" :
 	       "Main Menu";
 }
@@ -2048,7 +2107,8 @@ static bool approve_from(const struct s15_menu *m)
 	if (s == S15_SCR_FACTORY)
 		return m->mtp == S15_MTP_OFF && m->osw == S15_OSW_VIEW_NONE;
 	return s == S15_SCR_MAIN || s == S15_SCR_SETTINGS || s == S15_SCR_DISPLAY ||
-	       s == S15_SCR_SYSTEM || s == S15_SCR_INFO || s == S15_SCR_INFO2;
+	       s == S15_SCR_SYSTEM || s == S15_SCR_INFO || s == S15_SCR_INFO2 ||
+	       s == S15_SCR_BATTERY;
 }
 
 bool s15_menu_approve_open(struct s15_menu *m)
@@ -2865,9 +2925,15 @@ static void key_down(struct s15_menu *m, unsigned key)
 			open_main(m);
 		else if (s15_digit(m->dev, key) == 1u)      /* S-15.082 */
 			open_info2(m);
+		else if (s15_digit(m->dev, key) == 2u)      /* S-15.208 */
+			open_battery(m);
 		break;
 	case S15_SCR_INFO2:
 		if (s15_digit(m->dev, key) == 8u)           /* S-15.082 */
+			open_info(m);
+		break;
+	case S15_SCR_BATTERY:
+		if (s15_digit(m->dev, key) == 8u)           /* S-15.208 */
 			open_info(m);
 		break;
 	case S15_SCR_SYSTEM:

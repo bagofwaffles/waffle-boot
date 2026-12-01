@@ -203,6 +203,33 @@ int s07_service_pass(struct s07_psoc *p);
 /* S-07.072: {00 00 02} then, with key-leds, 0x40 {01}; once. */
 void s07_shutdown_reports(struct s07_psoc *p);
 
+/*
+ * S-07.088: the Battery page's reads (S-15.208), made only while it shows.
+ * s07_battery_read(): the request 0x36, its reply handled as a waited
+ * 0x36's (S-07.012), logged nothing; *got: a 0x37 came. Returns S07_OK, or
+ * S07_POWEROFF when the reply started a power-off (S-07.051).
+ * s07_supply_read(): the request 0x33; its {st n} read (short: S-07.079),
+ * nothing else sent or changed; false without a reply.
+ * s07_gauge_read(): with pmic-pass-through, 0x70 {01}, the request
+ * 0x73 {12 r} for each register of regs in turn until a reply is missing
+ * or names another, then 0x70 {00}. Returns how many were read into out,
+ * or -1 on a device without the feature, where nothing is sent.
+ */
+int s07_battery_read(struct s07_psoc *p, bool *got);
+bool s07_supply_read(struct s07_psoc *p, uint8_t *st, uint8_t *n);
+int s07_gauge_read(struct s07_psoc *p, const uint8_t *regs, size_t n,
+		   uint16_t *out);
+
+/* S-07.088: the gauge registers the page reads, and their capacity in mAh
+ * (0.5 mAh a count with the 10 mOhm sense resistor). */
+#define S07_GAUGE_REMAINING 0x05u	/* RepCap */
+#define S07_GAUGE_FULL 0x35u		/* FullCapRep */
+#define S07_GAUGE_DESIGN 0x18u		/* DesignCap */
+static inline uint32_t s07_gauge_mah(uint16_t v)
+{
+	return (uint32_t)v / 2u;
+}
+
 /* S-07.070: 0x97 {DE AD BE EF} before a soft reboot. */
 void s07_reset_request(struct s07_psoc *p);
 

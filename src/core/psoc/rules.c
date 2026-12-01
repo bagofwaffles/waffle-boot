@@ -117,6 +117,16 @@ bool s07_battery_usable(const struct s07_battery *b)
 	return b->present && b->charge > 5 && b->mv > 3500;
 }
 
+int s07_battery_temp(const struct s07_battery *b)
+{
+	return b->temp < 0x80u ? (int)b->temp : (int)b->temp - 0x100;
+}
+
+int32_t s07_battery_ma(const struct s07_battery *b)
+{
+	return b->ma < 0x8000u ? (int32_t)b->ma : (int32_t)b->ma - 0x10000;
+}
+
 /* S-07.042 */
 void s07_charge_led(unsigned state, uint8_t charge, uint8_t rgb[3],
 		    bool *forced)

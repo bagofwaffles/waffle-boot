@@ -741,6 +741,11 @@ void opxy_held_service(void *ctx, const struct boot_held *h);
  * menu's keys act again (s15_menu_held()). */
 void opxy_held_psoc(struct opxy_master *m);
 int opxy_held_settle(struct opxy_master *m);
+/* S-07.088, S-15.208: while the Battery page shows, its values read from
+ * the PSoC (the report and the USB supply each second, the gauge's
+ * capacities every 5 s, all at once as it opens) and given to the menu;
+ * S07_POWEROFF when a reply started a power-off. */
+int opxy_held_battery(struct opxy_master *m);
 /* S-15.013 before the first screen: every PSoC message that arrived is
  * handled, then the keys S-07 knows down go to the menu as down
  * (s15_menu_keys_down()); S07_POWEROFF when a power-off came. */
