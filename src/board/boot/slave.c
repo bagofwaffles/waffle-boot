@@ -79,6 +79,23 @@ static uint32_t testos_row(void *ctx, uint8_t cmd, uint32_t row, uint32_t start)
 		wb_mmr_sync();
 		return 0u;
 	}
+	if (cmd == OPXY_TESTOS_RUN_REQ) {
+		/* Called from the server's loop (serve_until_release()) at
+		 * IVG15, never from an interrupt: the slave attaches no SEC
+		 * source. The routine's words came by 0x0D, through
+		 * the data cache: written back, and no stale line left in the
+		 * instruction cache, over the whole region. */
+		uint32_t (*const fn)(uint32_t) = (uint32_t (*)(uint32_t))(uintptr_t)row;
+
+		if (row < OPXY_TESTOS_LOAD_START || row >= OPXY_TESTOS_RUN_LAST ||
+		    (row & 1u) != 0u)
+			return 0xDEADBEEFu;
+		wb_dcache_flush_range(OPXY_TESTOS_LOAD_START,
+				      OPXY_TESTOS_LOAD_END - OPXY_TESTOS_LOAD_START);
+		wb_icache_invalidate_range(OPXY_TESTOS_LOAD_START,
+					   OPXY_TESTOS_LOAD_END - OPXY_TESTOS_LOAD_START);
+		return fn(start);
+	}
 	if (start != 0u)
 		testos_emmc_due = true;
 	if (row == OPXY_TESTOS_STEP_QUEUE) {

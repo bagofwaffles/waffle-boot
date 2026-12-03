@@ -208,6 +208,17 @@ int opxy_testos_started(int rc);
  * a word, 0x0D writes arg1), inside the limits of opxy_testos_mem_ok(). */
 #define OPXY_TESTOS_PEEK_REQ 0x0Eu
 #define OPXY_TESTOS_POKE_REQ 0x0Du
+/* An uploaded routine on the slave: immediate, arg0 its address (even, in the
+ * load region below), arg1 its argument; uint32_t f(uint32_t) runs in the
+ * server's loop and its return value is the reply. 0xDEADBEEF refuses the
+ * address. Not served on an armed Q-11 listen (testos_hdr_ok()). */
+#define OPXY_TESTOS_RUN_REQ 0x10u
+/* The load region, on either CPU: the top MiB of the heap, which nothing else
+ * reaches (sbrk() grows from the bottom); a routine starts below its last
+ * 256 bytes (waffle/board/values.h). */
+#define OPXY_TESTOS_LOAD_START (OPXY_TESTOS_RUN_HEAP_END - 0x100000u)
+#define OPXY_TESTOS_LOAD_END   OPXY_TESTOS_RUN_HEAP_END
+#define OPXY_TESTOS_RUN_LAST   (OPXY_TESTOS_RUN_HEAP_END - 0x100u)
 /* How long the master waits for the ready line, for the eMMC's bring-up,
  * for the 0x08 mount (the normal image's S-09.060 T_EXEC is 60 s - 120 s). */
 #define OPXY_TESTOS_READY_CAP_US 5000000u

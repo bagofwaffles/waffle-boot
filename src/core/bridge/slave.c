@@ -646,7 +646,7 @@ static void immediate(struct s09_slave *s, const struct s09_req *r,
 	case S09_BOOT_SIZE:
 		v = s->ops->boot_size(s->ops->ctx);
 		break;
-	OPXY_TESTOS(case OPXY_TESTOS_ROW_REQ: case OPXY_TESTOS_PEEK_REQ: case OPXY_TESTOS_POKE_REQ: v = s->ops->testos_row(s->ops->ctx, r->cmd, r->arg0, r->arg1); break;)
+	OPXY_TESTOS(case OPXY_TESTOS_ROW_REQ: case OPXY_TESTOS_PEEK_REQ: case OPXY_TESTOS_POKE_REQ: case OPXY_TESTOS_RUN_REQ: v = s->ops->testos_row(s->ops->ctx, r->cmd, r->arg0, r->arg1); break;)
 #if !defined(OPXY_TEST_OS)
 	case OPXY_DEV_PEEK_REQ: case OPXY_DEV_POKE_REQ: v = s->ops->dev_cmd(s->ops->ctx, r->cmd, r->arg0, r->arg1); break;
 #endif
@@ -1106,7 +1106,7 @@ static uint32_t local_immediate(const struct s09_store_ops *ops, const struct s0
 		return ops->boot_size(ops->ctx);
 	case S09_RELEASE:
 		return 1u;		/* no other CPU to release (S-05.036) */
-	OPXY_TESTOS(case OPXY_TESTOS_ROW_REQ: case OPXY_TESTOS_PEEK_REQ: case OPXY_TESTOS_POKE_REQ: return ops->testos_row != NULL ? ops->testos_row(ops->ctx, r->cmd, r->arg0, r->arg1) : UINT32_MAX;)
+	OPXY_TESTOS(case OPXY_TESTOS_ROW_REQ: case OPXY_TESTOS_PEEK_REQ: case OPXY_TESTOS_POKE_REQ: case OPXY_TESTOS_RUN_REQ: return ops->testos_row != NULL ? ops->testos_row(ops->ctx, r->cmd, r->arg0, r->arg1) : UINT32_MAX;)
 #if !defined(OPXY_TEST_OS)
 	case OPXY_DEV_PEEK_REQ:
 	case OPXY_DEV_POKE_REQ:

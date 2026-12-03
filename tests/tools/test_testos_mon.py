@@ -399,6 +399,119 @@ class Q11(unittest.TestCase):
             m.symbol_addrs(elf32.Elf(data), ['wb_spi_testos_missing'])
 
 
+class RunBus(FakeBus):
+    """FakeBus with a slave that runs 0x10 (OPXY_TESTOS_RUN_REQ): it returns arg1 + 1, or 0xDEADBEEF
+    outside the load region. Each program's ready-line waits and USB timeout are kept."""
+
+    def __init__(self):
+        super().__init__(SYM)
+        self.waits, self.timeouts, self.headers = [], [], []
+
+    def answer(self, h):
+        self.headers.append(bytes(h))
+        cmd, _, _, a0, a1 = struct.unpack('<BBHII', h)
+        if cmd == m.SRUN:
+            return cmd, a1 + 1 if m.LOAD_START <= a0 < m.RUN_LAST else 0xDEADBEEF
+        return super().answer(h)
+
+    def bus(self, prog, timeout=5.0):
+        self.timeouts.append(timeout)
+        i = 0
+        while i < len(prog):        # the 'w' steps' microseconds, by walking the session's program
+            op = chr(prog[i])
+            if op == 'w':
+                self.waits.append(struct.unpack_from('<I', prog, i + 2)[0])
+                i += 6
+            elif op == 't':
+                i += 2 + prog[i + 1]
+            elif op == 'r' or op in 'sc':
+                i += 2
+            else:
+                break
+        return super().bus(prog, timeout)
+
+
+class BusMon(m.Monitor):
+    """Monitor.session() over a RunBus, no port."""
+
+    def __init__(self, bus):
+        self.fake = bus
+
+    def bus(self, program, timeout=5.0):
+        return self.fake.bus(program, timeout)
+
+
+class SlaveRun(unittest.TestCase):
+    def setUp(self):
+        self.fake = RunBus()
+        self.mon = BusMon(self.fake)
+
+    def out(self, argv):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            m.run(self.mon, argv)
+        return buf.getvalue()
+
+    def test_region(self):
+        self.assertEqual((m.LOAD_START, m.LOAD_END, m.RUN_LAST), (0x89F00000, 0x8A000000, 0x89FFFF00))
+        self.assertEqual(m.SRUN, 0x10)
+
+    def test_srun_request(self):
+        self.assertEqual(self.out(['srun', '0x89F00000', '41']), 'returned 0000002a\n')
+        self.assertEqual(self.fake.headers[-1], struct.pack('<BBHII', 0x10, 0, 0, 0x89F00000, 41))
+        # the reply's wait covers MS (default 2000) and the USB call outlasts it
+        self.assertEqual(self.fake.waits, [500000, 2000000 + m.RISE_US, 500000])
+        self.assertGreaterEqual(self.fake.timeouts[-1], 2.5)
+
+    def test_srun_ms(self):
+        self.assertEqual(self.out(['srun', '0x89F00100', '0', '10000']), 'returned 00000001\n')
+        self.assertEqual(self.fake.waits[1], 10000000 + m.RISE_US)
+        self.assertGreaterEqual(self.fake.timeouts[-1], 10.5)
+
+    def test_other_requests_keep_their_wait(self):
+        m.expect(self.mon, m.PEEK, 0, 0x89F00000)
+        self.assertEqual(self.fake.waits, [500000] * 3)
+        self.assertEqual(self.fake.timeouts, [5.0])
+
+    def test_srun_refused(self):
+        for argv in (['srun', '0x89EFFFFE'], ['srun', '0x89FFFF00'], ['srun', '0x89F00001'],
+                     ['srun', '0x89F00000', '0', '5'], ['srun', '0x89F00000', '0', '30001']):
+            with self.assertRaises(SystemExit):
+                self.out(argv)
+        self.assertEqual(self.fake.headers, [])     # nothing sent
+
+    def test_sload(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix='.bin', delete=False) as f:
+            f.write(bytes(range(1, 11)))
+        self.addCleanup(os.unlink, f.name)
+        text = self.out(['sload', '0x89F00010', f.name])
+        self.assertEqual(text, '12 bytes at 89f00010\n')
+        self.assertEqual(self.fake.headers, [
+            struct.pack('<BBHII', m.POKE, 0, 0, 0x89F00010, 0x04030201),
+            struct.pack('<BBHII', m.POKE, 0, 0, 0x89F00014, 0x08070605),
+            struct.pack('<BBHII', m.POKE, 0, 0, 0x89F00018, 0x00000a09)])   # the tail padded
+        self.assertEqual(self.fake.mem[0x89F00018], 0x0a09)
+
+    def test_sload_progress(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix='.bin', delete=False) as f:
+            f.write(bytes(4096 * 2 + 4))
+        self.addCleanup(os.unlink, f.name)
+        lines = self.out(['sload', '0x89F00000', f.name]).splitlines()
+        self.assertEqual(lines, ['4096 of 8196 bytes', '8192 of 8196 bytes', '8196 bytes at 89f00000'])
+
+    def test_sload_refused(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix='.bin', delete=False) as f:
+            f.write(bytes(8))
+        self.addCleanup(os.unlink, f.name)
+        for addr in ('0x89EFFFFC', '0x89FFFFFC', '0x89F00002', '0x8A000000'):
+            with self.assertRaises(SystemExit):
+                self.out(['sload', addr, f.name])
+        self.assertEqual(self.fake.headers, [])
+
+
 class Crumbs(unittest.TestCase):
     """crumbs: check.txt's breadcrumbs line decoded with no unit."""
 

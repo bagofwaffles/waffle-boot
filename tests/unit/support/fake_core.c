@@ -10,7 +10,7 @@ static uint32_t imask;
 static uint64_t cycles;
 static uint64_t cycle_step;
 static uint64_t idle_step;
-static unsigned idles, flushes, flushinvs;
+static unsigned idles, flushes, flushinvs, iflushes;
 static unsigned cycle_starts, early_reads;
 static unsigned bp_ons;
 static size_t bp_on_at;
@@ -30,6 +30,7 @@ void fake_core_reset(void)
 	idles = 0;
 	flushes = 0;
 	flushinvs = 0;
+	iflushes = 0;
 	cycle_starts = 0;
 	early_reads = 0;
 	bp_ons = 0;
@@ -96,6 +97,11 @@ unsigned fake_core_flushes(void)
 unsigned fake_core_flushinvs(void)
 {
 	return flushinvs;
+}
+
+unsigned fake_core_iflushes(void)
+{
+	return iflushes;
 }
 
 uint32_t fake_core_last_line(void)
@@ -190,6 +196,12 @@ void wb_core_flush_line(uint32_t addr)
 void wb_core_flushinv_line(uint32_t addr)
 {
 	flushinvs++;
+	last_line = addr;
+}
+
+void wb_core_iflush_line(uint32_t addr)
+{
+	iflushes++;
 	last_line = addr;
 }
 

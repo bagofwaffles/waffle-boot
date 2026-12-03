@@ -125,6 +125,9 @@ WB_FAR_CALL void wb_cplb_disable(void);
 /* Data cache maintenance by address range, one line at a time. */
 void wb_dcache_flush_range(uint32_t addr, uint32_t len);
 void wb_dcache_invalidate_range(uint32_t addr, uint32_t len);
+/* Instruction cache lines over a range invalidated, then CSYNC: code written
+ * as data (wb_dcache_flush_range() first) is fetched from memory. */
+void wb_icache_invalidate_range(uint32_t addr, uint32_t len);
 
 /*
  * A generic ADSP-BF703 map: L1 (non-cached), boot ROM, L2 and DDR cached

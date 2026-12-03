@@ -933,9 +933,8 @@ bool opxy_testos_mem_ok(uint32_t addr, uint32_t len, bool write)
 
 enum { MON_PING, MON_READ, MON_WRITE, MON_LOAD, MON_CALL, MON_REPORT, MON_BUS, MON_BEACON, MON_RUN, MON_LAST };
 #define MON_MAGIC 0x4D4F4E31u	/* "MON1" */
-/* Where MON_LOAD and MON_CALL may go: the top of the heap, which nothing else
- * reaches (sbrk() grows from the bottom). */
-#define MON_LOAD_START (OPXY_TESTOS_HEAP_END - 0x100000u)
+/* Where MON_LOAD and MON_CALL may go: the load region (waffle/testos.h). */
+#define MON_LOAD_START OPXY_TESTOS_LOAD_START
 #define MON_ST_OK      0u
 #define MON_ST_REFUSED 1u
 #define MON_ST_BAD     2u
@@ -1134,6 +1133,7 @@ bool opxy_testos_monitor(struct opxy_master *m, const struct s06_frame *f)
 		} else {
 			memcpy((void *)(uintptr_t)addr, p + 5, k);
 			wb_dcache_flush_range(addr, k);
+			wb_icache_invalidate_range(addr, k);	/* a routine loaded again */
 		}
 		break;
 	}
