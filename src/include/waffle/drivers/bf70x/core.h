@@ -5,7 +5,7 @@
 /*
  * Core operations that are instructions rather than register loads and
  * stores (Blackfin+ Programming Reference): core synchronization, the
- * interrupt mask, the cycle counter, idle and data cache line control.
+ * interrupt mask, the cycle counter, idle and cache line control.
  *
  * As with waffle/drivers/mmr.h, the target gets inline instructions and
  * every other build gets external functions, which the host tests provide
@@ -27,6 +27,8 @@
 
 /* The data cache line length (PRM, L1 Data Cache: 32-byte lines). */
 #define WB_DCACHE_LINE 32u
+/* The instruction cache line length (PRM, L1 Instruction Cache: 32-byte lines). */
+#define WB_ICACHE_LINE 32u
 
 /*
  * Place a function in L1 instruction SRAM (the linker script's .l1.text),
@@ -214,6 +216,13 @@ WB_CORE_INLINE void wb_core_flushinv_line(uint32_t addr)
 			     : : "a"((const void *)(uintptr_t)addr) : "memory");
 }
 
+/* Invalidate one instruction cache line (IFLUSH). */
+WB_CORE_INLINE void wb_core_iflush_line(uint32_t addr)
+{
+	__asm__ __volatile__("iflush [%0];"
+			     : : "a"((const void *)(uintptr_t)addr) : "memory");
+}
+
 #else
 
 void wb_core_csync(void);
@@ -226,6 +235,7 @@ void wb_core_bp_on(void);
 void wb_core_idle(void);
 void wb_core_flush_line(uint32_t addr);
 void wb_core_flushinv_line(uint32_t addr);
+void wb_core_iflush_line(uint32_t addr);
 
 #endif
 

@@ -171,6 +171,18 @@ void wb_dcache_invalidate_range(uint32_t addr, uint32_t len)
 	dcache_lines(addr, len, flushinv_line);
 }
 
+void wb_icache_invalidate_range(uint32_t addr, uint32_t len)
+{
+	uint64_t line = addr & ~(uint64_t)(WB_ICACHE_LINE - 1u);
+	const uint64_t end = (uint64_t)addr + len;
+
+	if (len == 0)
+		return;
+	for (; line < end; line += WB_ICACHE_LINE)
+		wb_core_iflush_line((uint32_t)line);
+	wb_core_csync();
+}
+
 /*
  * The generic map. L1 (data A and B, code, scratch) is one 4 MB page at
  * 0x11800000, which L1 accesses need although L1 is never cached. The

@@ -296,6 +296,27 @@ static void test_dcache_ranges(void)
 	CHECK(fake_core_last_line() == 0xFFFFFFE0u);
 }
 
+static void test_icache_range(void)
+{
+	static const struct fake_mmr_access csync_only[] = { FAKE_CSYNC };
+
+	reset();
+	wb_icache_invalidate_range(0x89F00010u, 0x40u);
+	CHECK(fake_core_iflushes() == 3);
+	CHECK(fake_core_last_line() == 0x89F00040u);
+	CHECK(fake_mmr_expect("iflush", csync_only, 1));
+
+	reset();
+	wb_icache_invalidate_range(0x89F00000u, 0);
+	CHECK(fake_core_iflushes() == 0);
+	CHECK(fake_mmr_count() == 0);
+
+	reset();
+	wb_icache_invalidate_range(0xFFFFFFF0u, 0x10u);
+	CHECK(fake_core_iflushes() == 1);
+	CHECK(fake_core_last_line() == 0xFFFFFFE0u);
+}
+
 int main(void)
 {
 	RUN(test_page_bytes);
@@ -307,5 +328,6 @@ int main(void)
 	RUN(test_setup_rejects_before_writing);
 	RUN(test_disable);
 	RUN(test_dcache_ranges);
+	RUN(test_icache_range);
 	return check_summary("test_drv_cplb");
 }

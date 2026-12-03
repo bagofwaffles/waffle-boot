@@ -68,8 +68,17 @@ them all.
 | `table`, `emmc`, `beacon [US]` | The slave's bring-up table, its eMMC bring-up, its attention line |
 | `load ADDR FILE`, `call ADDR [ARG]` | Upload a routine to `0x89F00000` and run it, `uint32_t f(uint32_t)` |
 | `run ADDR [ARG] [MS]`, `last [clear]`, `stall [MS]` | Run under the watchdog (default 2000 ms), how the last one ended, a watchdog test |
+| `sload ADDR FILE`, `srun ADDR [ARG] [MS]` | The same on the slave, a word at a time over the bridge; `srun` waits up to MS (default 2000) for the reply |
 | `q11 WHICH [N] [--elf PATH] [--json FILE]` | S-13b's Q-11 measurements, `1a` to `1h` or `all`; needs `mon` on both processors |
 | `encode OP HEX` | A frame's wire bytes |
+
+The load region is `0x89F00000`-`0x8A000000` on both processors; a routine starts at an even address below
+`0x89FFFF00`. On the slave it runs from the bridge server's loop at IVG15, no other level active, with the
+caches as the test OS sets them: the instruction cache on (L1 instruction `0x11A0C000`-`0x11A0FFFF` is cache)
+and the data cache on the upper halves of data blocks A and B. The test OS's slave takes no SEC interrupt and
+uses no memory DMA (MDMA1, DMA18/19, is free), so a routine may mask interrupts for a while; one that changes
+IMASK, an event vector or a DMA channel puts it back. The slave has no watchdog: a routine that does not return
+there needs a power cycle.
 
 > The monitor refuses the OTP and flash-controller writes, but an uploaded routine is not limited: run only
 > code you have read. Do not reset the master by hand while the slave is up (S-04.032); restart through the

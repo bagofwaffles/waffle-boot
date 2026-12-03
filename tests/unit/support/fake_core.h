@@ -47,6 +47,7 @@ void fake_core_set_idle_hook(void (*hook)(void *ctx), void *ctx);
 unsigned fake_core_idles(void);
 unsigned fake_core_flushes(void);	/* FLUSH */
 unsigned fake_core_flushinvs(void);	/* FLUSHINV */
+unsigned fake_core_iflushes(void);	/* IFLUSH */
 uint32_t fake_core_last_line(void);
 unsigned fake_core_cycle_starts(void);	/* wb_core_cycles_start() calls */
 unsigned fake_core_early_cycle_reads(void);	/* reads before the first */

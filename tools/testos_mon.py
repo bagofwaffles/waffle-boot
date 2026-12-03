@@ -31,6 +31,11 @@ found by name alone, so an OP-1F's (USB product 0x0102) is found as the OP-XY's 
     req CMD ARG0 ARG1    any immediate request
     srd ADDR [WORDS]     read words of the slave, over the bridge
     swr ADDR VALUE       write a word of the slave, over the bridge
+    sload ADDR FILE      upload bytes to the slave's load region (the top of its heap), a word at a
+                         time over the bridge, the tail padded with zeros
+    srun ADDR [ARG] [MS] run an uploaded routine on the slave, uint32_t f(uint32_t), waiting up to MS
+                         (default 2000) for its reply. No watchdog: one that does not return needs a
+                         power cycle
     dev-l1rd ADDR [WORDS] read words of L1 instruction memory (0x11A00000..) through ENX (developer mode)
     dev-put FILE [--as NAME]
                          write FILE to /yaffs2/NAME (default os.ldr) by the host link (tools/hostlink.py),
@@ -148,7 +153,9 @@ PING, READ, WRITE, LOAD, CALL, REPORT, BUS, BEACON, RUN, LAST = range(10)
 RUN_MAGIC = 0x52554E31
 LOAD_TOP = 0x8A000000 - 0x10000  # a place for the stall routine
 STATUS = {0: 'ok', 1: 'refused', 2: 'bad request', 3: 'the slave is not answering'}
-ROW, PEEK, POKE = 0x0F, 0x0E, 0x0D
+ROW, PEEK, POKE, SRUN = 0x0F, 0x0E, 0x0D, 0x10
+LOAD_START, LOAD_END = 0x8A000000 - 0x100000, 0x8A000000   # OPXY_TESTOS_LOAD_START, _END
+RUN_LAST = LOAD_END - 0x100                                 # OPXY_TESTOS_RUN_LAST
 DEV_SREAD, DEV_SWRITE, DEV_HANDOVER, DEV_FLAGS, DEV_L1READ = 20, 21, 22, 23, 24  # developer requests (S-10c.110)
 DEV_YTAGS, DEV_YMETA = 27, 28
 DEV_SCREEN, DEV_KEY, DEV_FRAME = 29, 30, 31
@@ -429,13 +436,14 @@ class Monitor:
     def bus(self, program, timeout=5.0):
         return self.checked(bytes([BUS]) + program, timeout)
 
-    def session(self, cmd, slot=0, length=0, arg0=0, arg1=0):
-        """An immediate request and its reply: (ok, reply word 0, reply word 1, [notes])."""
+    def session(self, cmd, slot=0, length=0, arg0=0, arg1=0, reply_us=500000):
+        """An immediate request and its reply: (ok, reply word 0, reply word 1, [notes]). reply_us
+        bounds the wait for the slave's reply after the request."""
         hdr = struct.pack('<BBHII', cmd, slot, length, arg0, arg1)
         prog = (b's\x01' + b't' + bytes([len(hdr)]) + hdr + b'w\x00' + struct.pack('<I', 500000) + b's\x00'
-                + b'w\x01' + struct.pack('<I', 500000) + b's\x01' + b'r\x08' + b'w\x00' + struct.pack('<I', 500000)
+                + b'w\x01' + struct.pack('<I', reply_us) + b's\x01' + b'r\x08' + b'w\x00' + struct.pack('<I', 500000)
                 + b's\x00' + b'c\x00')    # c: SPI0 reset, after a receive (wiki/Test-OS.md)
-        r = self.bus(prog)
+        r = self.bus(prog, 5.0 if reply_us <= 500000 else reply_us / 1e6 + 5.0)
         # select, send, wait(5), select, wait(5), select, recv(9), wait(5), select
         notes = []
         if r[1] != 1:
@@ -582,8 +590,8 @@ def show_session(r):
     print('%s reply %08x %08x; %s' % ('ok' if ok else 'FAILED', w0, w1, '; '.join(notes)))
 
 
-def expect(mon, cmd, slot, arg0, arg1=0):
-    ok, w0, w1, notes = mon.session(cmd, slot, 0, arg0, arg1)
+def expect(mon, cmd, slot, arg0, arg1=0, reply_us=500000):
+    ok, w0, w1, notes = mon.session(cmd, slot, 0, arg0, arg1, reply_us)
     want = cmd | slot << 8
     if not ok or w0 != want:
         raise SystemExit('request %02x: reply %08x %08x, wanted first word %08x; %s'
@@ -1132,6 +1140,31 @@ def host_file(mon, c, a):
     return 0 if ok else 1
 
 
+def slave_load(mon, addr, path, every=4096):
+    """sload: the file into the slave's load region, one POKE per word."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    data += bytes(-len(data) % 4)
+    if not data or addr % 4 or addr < LOAD_START or addr + len(data) > LOAD_END:
+        raise SystemExit('sload: %d bytes at %08x are not inside the load region %08x-%08x'
+                         % (len(data), addr, LOAD_START, LOAD_END))
+    for off in range(0, len(data), 4):
+        if off and off % every == 0:
+            print('%d of %d bytes' % (off, len(data)))
+        if expect(mon, POKE, 0, addr + off, struct.unpack_from('<I', data, off)[0]) != 0:
+            raise SystemExit('sload: the slave refused %08x' % (addr + off))
+    print('%d bytes at %08x' % (len(data), addr))
+
+
+def slave_run(mon, addr, arg=0, ms=2000):
+    """srun: the routine at addr on the slave; its return value, the reply waited for up to ms."""
+    if addr % 2 or addr < LOAD_START or addr >= RUN_LAST:
+        raise SystemExit('srun: %08x is not a routine in the load region %08x-%08x' % (addr, LOAD_START, RUN_LAST))
+    if not 10 <= ms <= 30000:
+        raise SystemExit('srun: MS is 10 to 30000')
+    return expect(mon, SRUN, 0, addr, arg, ms * 1000 + RISE_US)
+
+
 def run(mon, argv):
     c, a = argv[0], argv[1:]
     if c == 'crumbs':
@@ -1218,6 +1251,11 @@ def run(mon, argv):
             print('%08x: %08x' % (addr + 4 * i, expect(mon, PEEK, 0, addr + 4 * i)))
     elif c == 'swr':
         print('%08x' % expect(mon, POKE, 0, num(a[0]), num(a[1])))
+    elif c == 'sload':
+        slave_load(mon, num(a[0]), a[1])
+    elif c == 'srun':
+        print('returned %08x' % slave_run(mon, num(a[0]), num(a[1]) if len(a) > 1 else 0,
+                                          num(a[2]) if len(a) > 2 else 2000))
     elif c in ('table', 'emmc'):
         expect(mon, ROW, 0, 0, 1 if c == 'emmc' else 0)
         if c == 'emmc':
