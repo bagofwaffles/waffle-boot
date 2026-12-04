@@ -23,6 +23,8 @@ been run on each device, open work and what is out of scope.
   [An OS image from RAM](https://github.com/bagofwaffles/waffle-boot/wiki/Developer-Host-Link#an-os-image-from-ram).
 - **Your own boot logo.** Drop a PNG onto the unit from the boot menu and it shows at every start. See
   [Boot Logo](https://github.com/bagofwaffles/waffle-boot/wiki/Boot-Logo).
+- **Power-on confirm.** Enable to require a secondary key press to turn on, prevents accidental turn on in
+  your bag.
 - **Recovery options.** Several [failsafes](https://github.com/bagofwaffles/waffle-boot/wiki/How-to-Recover) bring a unit back
   over USB, and they run apart from the rest of the code.
 - **Open source.** The code is here to read, build and change.
