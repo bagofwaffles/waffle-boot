@@ -107,6 +107,7 @@ static void after(const char *what, uint32_t *withdrawals)
 	CHECK(lu->withdrawals == *withdrawals);
 	CHECK(lu->releases == 0u);
 	CHECK(!opxy_host_held());
+	CHECK(m.psoc.power_pauses == 0u);	/* S-07.089: the job's pause ended too */
 	CHECK(lines != 0u && lines_held == lines && lines_offered == 0u);
 	lines = lines_held = lines_offered = 0;
 	s15_menu_release(&m.sv.menu);
@@ -119,7 +120,7 @@ static void test_file_operations(void)
 	struct s15_env_ops e;
 	struct s15_osw_end end = { S15_OSW_FAILED, S15_OSW_WHY_NONE,
 				   S15_OSW_EMMC_UNTOUCHED, 0, 0, 0, 0, false };
-	struct s15_settings st = { false, false, false, false, true, false };
+	struct s15_settings st = { false, false, false, false, true, false, false, 0u };
 	uint32_t w;
 
 	setup();
@@ -142,7 +143,7 @@ static void test_file_operations(void)
 	CHECK(!e.remove_tree(e.ctx, "upgrade"));
 	/* a settings save is no long call: it holds nothing */
 	CHECK(e.settings_save(e.ctx, &st, &st) == S15_STORE_UNUSABLE);
-	CHECK(s10a_usb_disk()->offered && !opxy_host_held());
+	CHECK(s10a_usb_disk()->offered && !opxy_host_held() && m.psoc.power_pauses == 0u);
 	CHECK(s10a_usb_disk()->withdrawals == w + 2u);
 	s15_menu_release(&m.sv.menu);
 
@@ -159,19 +160,28 @@ static void test_file_operations(void)
 /* The hold nests: only the outermost end lets the loop's pass run again.
  * The host links are held throughout, the hold or not: only the pass reads
  * them. */
+/* S-07.089: each hold is a long job for Auto-off, nested as the hold. */
 static void test_nesting(void)
 {
 	setup();
 	CHECK(m.link[S06_LINK_CDC].held && m.link[S06_LINK_MIDI].held);
 	CHECK(m.link[S06_LINK_CDC].paced && m.link[S06_LINK_MIDI].paced);
 	opxy_host_hold_begin(&m);
+	CHECK(m.psoc.power_pauses == 1u);	/* S-07.089: a long job */
 	opxy_host_hold_begin(&m);
 	opxy_host_hold_end(&m);
-	CHECK(opxy_host_held());
+	CHECK(opxy_host_held() && m.psoc.power_pauses == 1u);
 	opxy_host_hold_end(&m);
-	CHECK(!opxy_host_held());
+	CHECK(!opxy_host_held() && m.psoc.power_pauses == 0u);
 	opxy_host_hold_end(&m);			/* one too many: no effect */
-	CHECK(!opxy_host_held());
+	CHECK(!opxy_host_held() && m.psoc.power_pauses == 0u);
+	/* an MTP set is one job, from its start to the next set */
+	opxy_usb_select(&m, S10A_STATE_FACTORY_MTP);
+	CHECK(m.psoc.power_pauses == 1u);
+	opxy_usb_select(&m, S10A_STATE_FACTORY_MTP_VENDOR);
+	CHECK(m.psoc.power_pauses == 1u);
+	opxy_usb_select(&m, S10A_STATE_FACTORY_MTP_OFF);
+	CHECK(m.psoc.power_pauses == 0u);
 	opxy_usb_poll(&m);
 	CHECK(m.link[S06_LINK_CDC].held && m.link[S06_LINK_MIDI].held);
 	opxy_usb_stop();

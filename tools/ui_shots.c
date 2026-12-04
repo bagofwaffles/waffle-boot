@@ -182,12 +182,26 @@ static enum s15_store_save e_key_save(void *c, const uint8_t *key, size_t n, boo
 	return S15_STORE_SAVED;
 }
 
+/* S-07.089: the power settings, given to no PSoC here */
+static void e_power(void *c, bool confirm, uint8_t minutes)
+{
+	(void)c;
+	(void)confirm;
+	(void)minutes;
+}
+
+static bool e_power_ready(void *c)
+{
+	(void)c;
+	return true;
+}
+
 static const struct s15_env_ops env = {
 	e_usb, e_none, e_leds, e_refused, e_dir, e_pack, e_manifest,
 	e_remove, e_none, e_format, e_osw, e_none, e_none, e_none, e_option,
 	e_settings, NULL, e_lost, e_continue, NULL, NULL, e_clear, NULL, NULL,
 	e_logo_state, e_none, e_logo_load, e_logo_save, e_logo_save,
-	e_os_files, e_os_file, e_key_save,
+	e_os_files, e_os_file, e_key_save, e_power, e_power_ready,
 };
 
 /* S-15.163: the image read lost the slave, as on a unit. */
@@ -606,6 +620,10 @@ int main(int argc, char **argv)
 	bad |= shot(d, "settings");
 	press(0x08);		/* Display: the color and the boot logo */
 	bad |= shot(d, "display");
+	press(0x15);
+	press(0x09);		/* S-15.209: Power, Auto-off at 30 min */
+	press(0x07); press(0x07);
+	bad |= shot(d, "power");
 	press(0x15);
 	press(0x07);		/* S-15.140: the option's screen */
 	bad |= shot(d, "option");

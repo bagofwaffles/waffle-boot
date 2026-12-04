@@ -1628,6 +1628,8 @@ static enum s15_store_save env_settings_save(void *ctx, const struct s15_setting
 	want.mtp_macos = s->mtp_macos;
 	want.start_menu = s->start_menu;
 	want.host_link = s->host_link;
+	want.power_confirm = s->power_confirm;		/* S-02.115 */
+	want.auto_off = s->auto_off;
 	r = opxy_boot_store_save(m, &want, &after);
 	wb_wipe(&want, sizeof want);
 	if (after.key_len != m->sv.store.key_len ||
@@ -1641,7 +1643,25 @@ static enum s15_store_save env_settings_save(void *ctx, const struct s15_setting
 	now->start_menu = m->sv.store.start_menu;
 	now->host_link = m->sv.store.host_link;
 	now->key_set = m->sv.store.key_len != 0u;
+	now->power_confirm = m->sv.store.power_confirm;
+	now->auto_off = m->sv.store.auto_off;
 	return r;
+}
+
+/* S-07.089: the power settings in force, to the PSoC */
+static void env_power_set(void *ctx, bool confirm, uint8_t minutes)
+{
+	struct opxy_master *m = ctx;
+
+	s07_power_settings(&m->psoc, confirm, minutes);
+}
+
+/* S-15.209: the PSoC has answered a read this start */
+static bool env_power_ready(void *ctx)
+{
+	const struct opxy_master *m = ctx;
+
+	return s07_power_supported(&m->psoc);
 }
 
 /* S-02.105: the trusted key goes with the record (S-02.114) */
@@ -1717,6 +1737,8 @@ void opxy_menu_env(struct opxy_master *m, struct s15_env_ops *env)
 	env->settings_save = OPXY_TESTOS_OR(NULL, env_settings_save);
 	env->settings_clear = OPXY_TESTOS_OR(NULL, env_settings_clear);
 	env->key_save = OPXY_TESTOS_OR(NULL, env_key_save);	/* S-15.206 */
+	env->power_set = OPXY_TESTOS_OR(NULL, env_power_set);	/* S-15.209 */
+	env->power_ready = OPXY_TESTOS_OR(NULL, env_power_ready);
 	env->continue_os = OPXY_TESTOS_OR(NULL, env_continue_os);
 	env->start_log_read = env_start_log_read;
 	env->files_scan = env_files_scan;
@@ -1781,6 +1803,8 @@ void opxy_settings_read(struct opxy_master *m, struct s15_settings *s)
 	s->start_menu = m->sv.store.start_menu;
 	s->host_link = m->sv.store.host_link;
 	s->key_set = m->sv.store.key_len != 0u;
+	s->power_confirm = m->sv.store.power_confirm;	/* S-15.210, S-15.211 */
+	s->auto_off = m->sv.store.auto_off;
 }
 
 /* S-10c.057, S-16.095: the FSN from the ROM's ADI-area read; a failed read

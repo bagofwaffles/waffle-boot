@@ -260,11 +260,13 @@ static enum s15_store_save env_logo_save(void *ctx)
 	enum wb_logo_rc rc = WB_LOGO_UNUSABLE;
 
 	s15_menu_hold(&m->sv.menu);
+	s07_power_pause(&m->psoc, true);	/* S-07.089: a long job */
 	if (pending_ok) {
 		opxy_flash_writer(&m->hw, true);
 		rc = wb_logo_save(&m->flash, &m->store_slot, &pending, data);
 		opxy_flash_writer(&m->hw, false);
 	}
+	s07_power_pause(&m->psoc, false);
 	pending_ok = false;
 	return outcome(m, rc, "saved");
 }
@@ -275,9 +277,11 @@ static enum s15_store_save env_logo_remove(void *ctx)
 	enum wb_logo_rc rc;
 
 	s15_menu_hold(&m->sv.menu);
+	s07_power_pause(&m->psoc, true);	/* S-07.089 */
 	opxy_flash_writer(&m->hw, true);
 	rc = wb_logo_remove(&m->flash, &m->store_slot);
 	opxy_flash_writer(&m->hw, false);
+	s07_power_pause(&m->psoc, false);
 	return outcome(m, rc, "removed");
 }
 #endif

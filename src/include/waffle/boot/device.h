@@ -31,8 +31,9 @@ enum wb_feature {
 	WB_F_FACTORY_WORD = 1u << 8,
 	WB_F_CV_CALIBRATION = 1u << 9,
 	WB_F_MTP_TWO_ITEMS = 1u << 10,
+	WB_F_POWER_SETTINGS = 1u << 11,
 };
-#define WB_FEATURE_COUNT 11u
+#define WB_FEATURE_COUNT 12u
 
 /* A pin: port (0 = A, 1 = B, 2 = C) times 16 plus its bit, as WB_PIN of
  * the port driver. */

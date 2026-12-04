@@ -249,6 +249,7 @@ static void set_option(struct s15_menu *m, bool on)
 
 static void draw_settings(struct s15_menu *m);
 static void open_display(struct s15_menu *m);
+static void open_power(struct s15_menu *m);
 
 /* The option's screen: what it allows, its item, the way back; the item
  * held in place, its hold's row to follow. */
@@ -593,15 +594,29 @@ static void logo_tick(struct s15_menu *m, uint32_t now_ms)
 	}
 }
 
-/* S-15.170 */
+/* S-15.209: the Power item, with power-settings and a PSoC that keeps them */
+static bool has_power(const struct s15_menu *m)
+{
+	return wb_has(m->dev, WB_F_POWER_SETTINGS) && m->env->power_set != NULL &&
+	       m->env->power_ready != NULL && m->env->power_ready(m->env->ctx);
+}
+
+/* S-15.170: the items, with a blank row above 8 while they leave room for
+ * one line under them */
 static void draw_settings(struct s15_menu *m)
 {
+	const unsigned items = 4u + (has_power(m) ? 1u : 0u) +
+			       (wb_has(m->dev, WB_F_MTP_TWO_ITEMS) ? 1u : 0u) +
+			       (m->env->settings_save != NULL ? 1u : 0u);
+
 	enter(m, S15_SCR_SETTINGS, "Settings");
 	blank(m);
 	sline(m, S15_ST_ITEM, m->dev_mode ? "1 Developer mode\tOn" :
 					    "1 Developer mode\tOff");
 	option_item(m);
 	sline(m, S15_ST_ITEM, "3 Display");
+	if (has_power(m))                                  /* S-15.209 */
+		sline(m, S15_ST_ITEM, "4 Power");
 	if (wb_has(m->dev, WB_F_MTP_TWO_ITEMS))     /* S-15.174, S-15.196 */
 		sline(m, S15_ST_ITEM, m->mtp_macos ? "5 MTP target\tmacOS" :
 						      "5 MTP target\tWindows");
@@ -616,7 +631,8 @@ static void draw_settings(struct s15_menu *m)
 		sline(m, S15_ST_ITEM_ON, s15_host_link_no_hold);
 	else
 		sline(m, S15_ST_ITEM, m->host_link ? "7 Host link\tOn" : "7 Host link\tOff");
-	blank(m);
+	if (items < 7u)
+		blank(m);
 	sline(m, S15_ST_BACK, "8 Back to Main Menu");
 }
 
@@ -636,6 +652,8 @@ static void settings_changed(struct s15_menu *m)
 	s.start_menu = m->start_menu;
 	s.host_link = m->host_link;
 	s.key_set = m->key_set;		/* the board keeps the key itself (S-02.114) */
+	s.power_confirm = m->power_confirm;
+	s.auto_off = m->auto_off;
 	if (m->env->settings_save != NULL && !m->host_event) {
 		now = s;
 		r = m->env->settings_save(m->env->ctx, &s, &now);
@@ -643,6 +661,8 @@ static void settings_changed(struct s15_menu *m)
 	}
 	if (m->screen == S15_SCR_DISPLAY)
 		open_display(m);
+	else if (m->screen == S15_SCR_POWER)
+		open_power(m);
 	else
 		draw_settings(m);
 	if (m->host_event)
@@ -672,6 +692,11 @@ static void settings_key(struct s15_menu *m, unsigned key)
 		break;
 	case 3:
 		open_display(m);
+		break;
+	case 4:
+		/* S-15.209: not from the white knob, which gives digit 4 too */
+		if (has_power(m) && key != m->dev->keys.confirm)
+			open_power(m);
 		break;
 	case 5:
 		/* S-15.196: no MTP target without mtp-two-items */
@@ -736,6 +761,80 @@ static void display_key(struct s15_menu *m, unsigned key)
 	}
 }
 
+/* ---- the power settings: S-15.209 - S-15.211 ------------------------- */
+
+/* S-15.211: Auto-off's choices, 0 off, in the order 2 steps through */
+static const uint8_t auto_off_choices[] = { 0u, 15u, 30u, 60u };
+
+/* S-15.209: Settings' 4: Confirm power-on on 1, Auto-off on 2, saved as
+ * Settings' items are; 8 back to Settings. */
+static void open_power(struct s15_menu *m)
+{
+	struct s15_buf b;
+
+	enter(m, S15_SCR_POWER, "Power");
+	blank(m);
+	/* S-15.210: on, the unit needs a key after the switch: red */
+	if (m->power_confirm)
+		sline(m, S15_ST_ITEM_ON, "1 Confirm power-on every boot\tOn");
+	else
+		sline(m, S15_ST_ITEM, "1 Confirm power-on every boot\tOff");
+	sline(m, S15_ST_DIM, "   (confirmed with key E5)");
+	/* the PSoC's one-shot, whatever the setting */
+	sline(m, S15_ST_DIM, "   Holding E5 when turning off will enable");
+	sline(m, S15_ST_DIM, "   power-on confirm one time.");
+	s15_buf_init(&b);
+	s15_buf_str(&b, "2 Auto power-off\t");
+	if (m->auto_off == 0u) {
+		s15_buf_str(&b, "Off");
+	} else if (m->auto_off == 60u) {
+		s15_buf_str(&b, "1 hour");
+	} else {
+		s15_buf_dec(&b, m->auto_off);
+		s15_buf_str(&b, " min");
+	}
+	sline(m, S15_ST_ITEM, b.s);
+	sline(m, S15_ST_DIM, "   Power down after no key activity");
+	blank(m);
+	sline(m, S15_ST_BACK, "8 Back to Settings");
+}
+
+/* S-15.211: the next choice after the one in force; a value that is none
+ * of them goes to off */
+static uint8_t next_auto_off(uint8_t v)
+{
+	for (size_t i = 0; i + 1u < sizeof auto_off_choices; i++)
+		if (auto_off_choices[i] == v)
+			return auto_off_choices[i + 1u];
+	return 0u;
+}
+
+/* S-07.089: the values in force to the PSoC, saved or not, then saved */
+static void power_changed(struct s15_menu *m)
+{
+	m->env->power_set(m->env->ctx, m->power_confirm, m->auto_off);
+	settings_changed(m);
+}
+
+static void power_key(struct s15_menu *m, unsigned key)
+{
+	switch (s15_digit(m->dev, key)) {
+	case 1:
+		m->power_confirm = !m->power_confirm;   /* S-15.210 */
+		power_changed(m);
+		break;
+	case 2:
+		m->auto_off = next_auto_off(m->auto_off);	/* S-15.211 */
+		power_changed(m);
+		break;
+	case 8:
+		draw_settings(m);
+		break;
+	default:
+		break;
+	}
+}
+
 /* ---- the factory reset: S-15.050 - S-15.052 ------------------------- */
 
 /* The restart line's text appended to b (S-15 question 3). */
@@ -767,6 +866,10 @@ static void clear_settings(struct s15_menu *m)
 		m->mtp_macos = d.mtp_macos;
 		m->start_menu = d.start_menu;
 		m->host_link = d.host_link;
+		m->power_confirm = d.power_confirm;
+		m->auto_off = d.auto_off;
+		if (has_power(m))	/* S-07.089 */
+			m->env->power_set(m->env->ctx, m->power_confirm, m->auto_off);
 		break;
 	case S15_STORE_FAILED:
 		sline(m, S15_ST_WARN, s15_reset_settings_failed);
@@ -1543,6 +1646,8 @@ static void redraw(struct s15_menu *m, enum s15_screen s)
 		draw_settings(m);
 	else if (s == S15_SCR_DISPLAY)
 		open_display(m);
+	else if (s == S15_SCR_POWER)
+		open_power(m);
 	else if (s == S15_SCR_SYSTEM)
 		draw_system(m, false);
 	else if (s == S15_SCR_INFO)
@@ -1566,14 +1671,15 @@ static enum s15_screen back_of(const struct s15_menu *m)
 
 	if (s == S15_SCR_FACTORY)
 		return m->mtp == S15_MTP_OFF && m->osw == S15_OSW_VIEW_NONE ? s : S15_SCR_MAIN;
-	return s == S15_SCR_SETTINGS || s == S15_SCR_DISPLAY || s == S15_SCR_SYSTEM ||
-	       s == S15_SCR_INFO || s == S15_SCR_INFO2 || s == S15_SCR_BATTERY ? s : S15_SCR_MAIN;
+	return s == S15_SCR_SETTINGS || s == S15_SCR_DISPLAY || s == S15_SCR_POWER ||
+	       s == S15_SCR_SYSTEM || s == S15_SCR_INFO || s == S15_SCR_INFO2 ||
+	       s == S15_SCR_BATTERY ? s : S15_SCR_MAIN;
 }
 
 static const char *back_title(enum s15_screen s)
 {
 	return s == S15_SCR_SETTINGS ? "Settings" : s == S15_SCR_DISPLAY ? "Display" :
-	       s == S15_SCR_SYSTEM ? "System" :
+	       s == S15_SCR_POWER ? "Power" : s == S15_SCR_SYSTEM ? "System" :
 	       s == S15_SCR_INFO ? "Device Info" : s == S15_SCR_INFO2 ? "Device Info 2" :
 	       s == S15_SCR_BATTERY ? "Battery" :
 	       s == S15_SCR_FACTORY ? "Developer" : s == S15_SCR_OS_FILES ? "OS Files" :
@@ -2107,8 +2213,8 @@ static bool approve_from(const struct s15_menu *m)
 	if (s == S15_SCR_FACTORY)
 		return m->mtp == S15_MTP_OFF && m->osw == S15_OSW_VIEW_NONE;
 	return s == S15_SCR_MAIN || s == S15_SCR_SETTINGS || s == S15_SCR_DISPLAY ||
-	       s == S15_SCR_SYSTEM || s == S15_SCR_INFO || s == S15_SCR_INFO2 ||
-	       s == S15_SCR_BATTERY;
+	       s == S15_SCR_POWER || s == S15_SCR_SYSTEM || s == S15_SCR_INFO ||
+	       s == S15_SCR_INFO2 || s == S15_SCR_BATTERY;
 }
 
 bool s15_menu_approve_open(struct s15_menu *m)
@@ -2945,6 +3051,9 @@ static void key_down(struct s15_menu *m, unsigned key)
 	case S15_SCR_DISPLAY:
 		display_key(m, key);
 		break;
+	case S15_SCR_POWER:
+		power_key(m, key);          /* S-15.209 */
+		break;
 	case S15_SCR_OPTION:
 		option_screen_key(m, key);  /* S-15.140 */
 		break;
@@ -3109,6 +3218,8 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->mtp_macos = true;
 	m->start_menu = false;
 	m->host_link = true;
+	m->power_confirm = false;	/* S-15.210, S-15.211 */
+	m->auto_off = 0u;
 	m->approve = S15_APPROVE_NONE;
 	m->approve_back = S15_SCR_MAIN;
 	m->approve_ms = 0;
@@ -3168,6 +3279,8 @@ void s15_menu_start(struct s15_menu *m)
 	m->start_menu = m->boot->settings.start_menu; /* S-15.175 */
 	m->host_link = m->boot->settings.host_link;
 	m->key_set = m->boot->settings.key_set;      /* S-15.206 */
+	m->power_confirm = m->boot->settings.power_confirm;	/* S-15.210 */
+	m->auto_off = m->boot->settings.auto_off;	/* S-15.211 */
 	for (unsigned i = 0; i < sizeof m->down; i++)
 		m->stale[i] = m->down[i];         /* S-15.013 */
 	m->hold = false;	/* here: s15_menu_init() runs before the key read */

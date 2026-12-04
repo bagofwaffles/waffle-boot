@@ -98,7 +98,8 @@ static void test_features(void)
 			CHECK(wb_has(devs[d], (enum wb_feature)(1u << f)) == (s18v_features[f].has[d] != 0));
 	for (unsigned d = 0; d < 2u; d++)
 		CHECK((devs[d]->features >> WB_FEATURE_COUNT) == 0u);
-	CHECK(WB_F_SECOND_CPU == 1u << 0 && WB_F_MTP_TWO_ITEMS == 1u << 10);
+	CHECK(WB_F_SECOND_CPU == 1u << 0 && WB_F_MTP_TWO_ITEMS == 1u << 10 &&
+	      WB_F_POWER_SETTINGS == 1u << 11);
 }
 
 /* S-18.003's table: one row per device, and nothing else in it. */

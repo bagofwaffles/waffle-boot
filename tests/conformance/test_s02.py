@@ -2465,7 +2465,7 @@ class SettingsSector(unittest.TestCase):
         return out
 
     @scenario('S-02/SC-SETTINGS')
-    @requirement('S-02.096', 'S-02.097', 'S-02.114')
+    @requirement('S-02.096', 'S-02.097', 'S-02.114', 'S-02.115')
     def test_SC_SETTINGS_reads(self):
         """Every row of `reads` in each slot's sector with the row's stamp in that slot's record: the flags
         and validity the row gives; the reads are the slot's record and one read of the sector; nothing is
@@ -2548,7 +2548,7 @@ class SettingsSector(unittest.TestCase):
                 self.assertEqual(bytes.fromhex(o[8]), before, what)
 
     @scenario('S-02/SC-SETTINGS')
-    @requirement('S-02.098', 'S-02.099', 'S-02.114')
+    @requirement('S-02.098', 'S-02.099', 'S-02.114', 'S-02.115')
     def test_SC_SETTINGS_saves(self):
         """Every row of `saves`: from the row's sector a save of its flags makes the row's operations in
         order (the record read, the sector's read, the erase and its read-back where the sector is full or not
@@ -2566,7 +2566,8 @@ class SettingsSector(unittest.TestCase):
         out = run('s02', cmds)
         names = {r['name'] for r in v['saves']}
         self.assertTrue({'from_erased', 'append', 'same_value', 'full_wraps', 'not_valid_gap', 'image_bytes',
-                         'append_after_torn', 'key', 'key_same', 'key_other', 'key_forgotten'} <= names)
+                         'append_after_torn', 'key', 'key_same', 'key_other', 'key_forgotten',
+                         'power', 'power_same', 'power_with_key', 'power_off'} <= names)
         for k, r in enumerate(v['saves']):
             slot, what = r['slot'], (r['slot'], r['name'])
             res, ops = split(out[5 * k + 2])

@@ -39,6 +39,13 @@
 #define S07_LOG_REPLY_ID 11		/* a waited 0x30/0x36 got id a */
 #define S07_LOG_BACKPLANE 12		/* a: result (1 ok), b: at<<8|why */
 #define S07_LOG_POWER 13		/* a: state */
+#define S07_LOG_POWER_SETTINGS 14	/* S-07.090: a: the 0xA1's p<<16|c<<8|m (0x10000: short,
+					 * 0x20000: no answer, not supported), b: the 0xA0's */
+
+/* S-07.089: whether the PSoC keeps the power settings */
+#define S07_POWER_UNKNOWN 0u
+#define S07_POWER_SUPPORTED 1u
+#define S07_POWER_NOT_SUPPORTED 2u
 
 struct s07_ops {
 	void *ctx;
@@ -106,6 +113,18 @@ struct s07_psoc {
 	uint32_t breathe_us;
 	bool breathe_seen;
 
+	/* S-07.089: the power settings, read after every greeting */
+	bool power_known;		/* given by s07_power_settings() */
+	bool power_due;			/* greeted since the last read */
+	uint8_t power_support;		/* S07_POWER_UNKNOWN until an 0xA1 or the deadline */
+	bool power_reading;		/* the first read waits for its answer */
+	uint32_t power_read_by;
+	uint8_t power[2];		/* c, m: the store's */
+	uint8_t power_sent[2];		/* the last set's */
+	bool power_pause_sent;		/* the last p sent */
+	unsigned power_pauses;		/* jobs under way (s07_power_pause()) */
+	uint8_t power_q, power_qn;	/* the answers due, in order: bit set for a read */
+
 	/* S-07.045 key test */
 	bool key_test;
 	unsigned kt_down;
@@ -130,6 +149,21 @@ int s07_power_message(struct s07_psoc *p, const struct s06_frame *f);
 
 /* Wait us, receiving (and forwarding) but handling nothing. */
 void s07_sleep(struct s07_psoc *p, uint32_t us);
+
+/*
+ * S-07.089: Confirm power-on and Auto-off's minutes (0 off), the store's.
+ * After every greeting an empty 0xA0 reads the PSoC's; an answer that
+ * differs is set to these. The first values given, or a greeting, start a
+ * read; a later change is sent as 0xA0 {c m} once the PSoC is known to keep
+ * them. Nothing without power-settings (S-18.020), and nothing more once
+ * the first read went unanswered.
+ */
+void s07_power_settings(struct s07_psoc *p, bool confirm, uint8_t minutes);
+/* S-07.089: a long job begins (on) or ends: the outermost begin sends
+ * 0xA0 {c m 1}, its end 0xA0 {c m 0}; pairs nest. */
+void s07_power_pause(struct s07_psoc *p, bool on);
+/* S-07.089: an 0xA1 has been seen this start (and power-settings). */
+bool s07_power_supported(const struct s07_psoc *p);
 
 /* S-07.020: the greeting sequence; *greeted says how it ended. */
 int s07_greet(struct s07_psoc *p, bool *greeted);

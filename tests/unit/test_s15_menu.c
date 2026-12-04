@@ -67,6 +67,9 @@ struct fake {
 	int option;                       /* -1 none, 0 off, 1 on */
 	unsigned saves;                   /* settings_save calls */
 	struct s15_settings saved;        /* the last one's settings */
+	unsigned powers;                  /* S-07.089: power_set calls */
+	bool power_no;                    /* S-15.209: the PSoC keeps no power settings */
+	bool power_c; uint8_t power_m;    /* the last one's values */
 	unsigned dir_checks, vol_checks;
 	unsigned order;                   /* sequence counter */
 	unsigned sysinfo_at, disk_at;
@@ -247,6 +250,21 @@ static enum s15_store_save f_settings(void *c, const struct s15_settings *s,
 	return F.store_rc;
 }
 
+/* S-07.089: the power settings given to the PSoC */
+static void f_power(void *c, bool confirm, uint8_t minutes)
+{
+	(void)c;
+	F.powers++;
+	F.power_c = confirm;
+	F.power_m = minutes;
+}
+
+static bool f_power_ready(void *c)
+{
+	(void)c;
+	return !F.power_no;
+}
+
 static void f_continue(void *c)
 {
 	size_t n = 0;
@@ -364,7 +382,8 @@ static const struct s15_env_ops env = {
 	f_manifest, f_remove, f_erase, f_format, f_os_write, f_reset,
 	f_sysinfo, f_scan, f_option, f_settings, NULL, f_lost, f_continue,
 	f_logread, f_files, f_clear, f_once_check, f_once,
-	NULL, NULL, NULL, NULL, NULL, f_os_files, f_os_file, f_key_save,
+	NULL, NULL, NULL, NULL, NULL, f_os_files, f_os_file, f_key_save, f_power,
+	f_power_ready,
 };
 
 /* A board with no boot store, no continue_os for the host and no file
@@ -373,7 +392,8 @@ static const struct s15_env_ops env_bare = {
 	f_usb, f_volcal, f_leds, f_refused, f_dir_exists, f_pack_dir,
 	f_manifest, f_remove, f_erase, f_format, f_os_write, f_reset,
 	f_sysinfo, f_scan, f_option, NULL, NULL, f_lost, NULL,
-	NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+	NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+	NULL,
 };
 
 static void clear_records(void)
@@ -385,6 +405,7 @@ static void clear_records(void)
 	F.once_view = false;
 	F.option = -1;
 	F.saves = 0;
+	F.powers = 0;
 	F.dir_checks = F.vol_checks = 0;
 	F.order = F.sysinfo_at = F.disk_at = 0;
 	F.cont = 0;
@@ -948,6 +969,8 @@ static const struct rstate rstates[] = {
 	{ "color=1,devmode=1,macos=1,opt=on,screen=settings", S15_SCR_SETTINGS, true, false, false, OPT_ON, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "color=0,screen=display", S15_SCR_DISPLAY, false, false, false, OPT_OFF, false, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "color=1,screen=display", S15_SCR_DISPLAY, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
+	{ "power=0,screen=power", S15_SCR_POWER, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
+	{ "power=1,screen=power", S15_SCR_POWER, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "opener=up,screen=option", S15_SCR_OPTION, true, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "opener=down,screen=option", S15_SCR_OPTION, true, false, false, OPT_OFF, true, 1u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "opt=pending,screen=option", S15_SCR_OPTION, true, false, false, OPT_PENDING, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
@@ -1012,6 +1035,9 @@ static void setup_state(const struct rstate *st)
 				    st->screen == S15_SCR_SETTINGS) && !st->devmode);
 	BOOT.settings.color = st->color;
 	BOOT.settings.mtp_macos = st->macos && st->mtp != MTP_STANDARD;
+	/* S-15.210, S-15.211: both on, or both off */
+	BOOT.settings.power_confirm = strstr(st->name, "power=1") != NULL;
+	BOOT.settings.auto_off = BOOT.settings.power_confirm ? 60u : 0u;
 	F.dlc = st->packs || st->screen == S15_SCR_PACKS;
 	if (F.dlc) {
 		F.npacks = 2;
@@ -1062,6 +1088,10 @@ static void setup_state(const struct rstate *st)
 	case S15_SCR_DISPLAY:
 		press(0x07);
 		press(0x08);
+		break;
+	case S15_SCR_POWER:
+		press(0x07);
+		press(0x09);			/* M4: digit 4, not the white knob */
 		break;
 	case S15_SCR_OPTION:
 		/* S-15.140: opened by 0x07, which stays down for opener=down;
@@ -1255,6 +1285,18 @@ static void observe(struct toks *t, const struct rstate *st,
 		add(t, "once");
 	if (F.saves != 0u && F.saved.start_menu != BOOT.settings.start_menu)
 		add(t, F.saved.start_menu ? "start_menu_on" : "start_menu_off");
+	/* S-15.210, S-15.211: a power setting saved and given to the PSoC */
+	if (F.saves != 0u && F.saved.power_confirm != BOOT.settings.power_confirm)
+		add(t, F.saved.power_confirm ? "confirm_on" : "confirm_off");
+	if (F.saves != 0u && F.saved.auto_off != BOOT.settings.auto_off) {
+		snprintf(want, sizeof want, "auto_off:%u", (unsigned)F.saved.auto_off);
+		add(t, want);
+	}
+	if (F.powers != 0u) {
+		snprintf(want, sizeof want, "psoc:a0 %02x %02x", F.power_c ? 1u : 0u,
+			 (unsigned)F.power_m);
+		add(t, want);
+	}
 	/* S-15.204: an OS file's hold begun, or canceled with its screen
 	 * drawn idle again; S-15.205: its removal */
 	if (os_armed_before == S15_ARM_NONE && (M.armed == S15_ARM_OS_INSTALL ||
@@ -1337,6 +1379,7 @@ enum rule {
 	R_OS_ONCE,            /* S-15.194: the developer menu's digit 3, an OS file's 2 */
 	R_OS_FILES,           /* S-15.203 - S-15.205 */
 	R_BATTERY_ONLY_8,     /* S-15.208 */
+	R_POWER,              /* S-15.209 - S-15.211: Settings' 4, the Power screen's 1 and 2 */
 	R_N
 };
 
@@ -1347,7 +1390,7 @@ static const char *const rule_names[R_N] = {
 	"upgrade_gate", "format_keys", "mtp_busy", "osw_result",
 	"packs_back", "screen", "prompt", "cancel_only", "pack_keys",
 	"result_back", "continue", "start_menu", "hold", "os_once", "os_files",
-	"battery_only_8",
+	"battery_only_8", "power",
 };
 
 static unsigned rule_bad[R_N], rule_seen[R_N];
@@ -1608,7 +1651,8 @@ static void test_rules(void)
 
 				rule(R_SCREEN, next != S15_SCR_NONE && next != S15_SCR_APPROVE &&
 				     (next <= S15_SCR_OS_DONE || next == S15_SCR_KEY ||
-				      next == S15_SCR_KEY_DONE || next == S15_SCR_BATTERY),
+				      next == S15_SCR_KEY_DONE || next == S15_SCR_BATTERY ||
+				      next == S15_SCR_POWER),
 				     n, key, down, &got);
 				/* any other key down, or the held key's release,
 				 * cancels; its repeated down and precomp do nothing */
@@ -1698,6 +1742,7 @@ static void test_rules(void)
 						ok = next == S15_SCR_OS_FILES && only(&got, "open");
 						break;
 					case S15_SCR_DISPLAY:
+					case S15_SCR_POWER:     /* S-15.209 */
 						ok = next == S15_SCR_SETTINGS &&
 						     only(&got, "open");
 						break;
@@ -1795,6 +1840,39 @@ static void test_rules(void)
 				if (tok_has(&got, "color_"))
 					rule(R_COLOR, before == S15_SCR_DISPLAY && down &&
 					     d == 3u, n, key, down, &got);
+				/* S-15.209: Settings' 4, but not the white knob, opens
+				 * Power; its 1 and 2 alone set the power settings, saved
+				 * and given to the PSoC; nothing else sets them */
+				if (before == S15_SCR_SETTINGS && down && d == 4u && !armed_st)
+					rule(R_POWER, key == 0x0du ? next == S15_SCR_SETTINGS &&
+					     got.n == 0u : next == S15_SCR_POWER &&
+					     only(&got, "open") && on_screen("back:8 Back to Settings"),
+					     n, key, down, &got);
+				if (before == S15_SCR_POWER && down && d == 1u) {
+					char want[24];
+
+					snprintf(want, sizeof want, "psoc:a0 %02x %02x",
+						 BOOT.settings.power_confirm ? 0u : 1u,
+						 (unsigned)BOOT.settings.auto_off);
+					rule(R_POWER, next == S15_SCR_POWER && got.n == 2u &&
+					     tok(&got, BOOT.settings.power_confirm ? "confirm_off" :
+						 "confirm_on") && tok(&got, want),
+					     n, key, down, &got);
+				}
+				if (before == S15_SCR_POWER && down && d == 2u)
+					rule(R_POWER, next == S15_SCR_POWER && got.n == 2u &&
+					     tok(&got, BOOT.settings.auto_off == 60u ? "auto_off:0" :
+						 "auto_off:15") &&
+					     tok(&got, BOOT.settings.auto_off == 60u ?
+						 "psoc:a0 01 00" : "psoc:a0 00 0f"),
+					     n, key, down, &got);
+				if (before == S15_SCR_POWER && down && d != 1u && d != 2u && d != 8u)
+					rule(R_POWER, next == S15_SCR_POWER && got.n == 0u,
+					     n, key, down, &got);
+				if (tok_has(&got, "confirm_") || tok_has(&got, "auto_off:") ||
+				    tok_has(&got, "psoc:a0"))
+					rule(R_POWER, before == S15_SCR_POWER && down &&
+					     (d == 1u || d == 2u), n, key, down, &got);
 				if (before == S15_SCR_SETTINGS && down && d == 6u && !armed_st)
 					rule(R_START_MENU, next == S15_SCR_SETTINGS &&
 					     only(&got, "start_menu_on"), n, key, down, &got);
@@ -1853,6 +1931,7 @@ static void test_rules(void)
 					if (!armed_st && (before == S15_SCR_SYSTEM ||
 							  before == S15_SCR_SETTINGS ||
 							  before == S15_SCR_DISPLAY ||
+							  before == S15_SCR_POWER ||
 							  before == S15_SCR_OPTION ||
 							  before == S15_SCR_PACKS ||
 							  before == S15_SCR_FORMAT))
@@ -4309,6 +4388,114 @@ static void test_start_menu(void)
 	      "no sector: this start only");
 }
 
+/* S-15.209 - S-15.211: Settings' 4 opens Power, but not from the white
+ * knob; its 1 turns Confirm power-on over, its 2 steps Auto-off through
+ * off, 5, 10, 15, 30 and 60 minutes and back to off; each change is saved
+ * with the others and given to the PSoC (S-07.089), also when it is not
+ * saved; 8 goes back to Settings. No item without power-settings or a
+ * PSoC to tell; a factory reset turns both off. */
+static void test_power(void)
+{
+	static const char *const steps[] = { "15", "30", "60" };
+	static const uint8_t mins[] = { 15u, 30u, 60u };
+
+	reset_fake(); default_boot(); start();
+	press(0x07);
+	expect_screen("settings");
+	press(0x0D);				/* the white knob: nothing */
+	CHECK(M.screen == S15_SCR_SETTINGS && F.saves == 0u && F.powers == 0u,
+	      "S-15.209 the white knob opens nothing");
+	press(0x09);
+	CHECK(M.screen == S15_SCR_POWER, "S-15.209 Settings' 4 opens Power");
+	expect_screen("power");
+	expect_title("power");
+	press(0x06);
+	CHECK(F.saves == 1u && F.saved.power_confirm && F.saved.auto_off == 0u &&
+	      F.saved.dev_mode && M.power_confirm, "S-15.210 on, saved with the others");
+	CHECK(F.powers == 1u && F.power_c && F.power_m == 0u, "S-07.089 given to the PSoC");
+	expect_screen("power_confirm_on");
+	press(0x06);
+	CHECK(F.saves == 2u && !F.saved.power_confirm && F.powers == 2u && !F.power_c,
+	      "S-15.210 off");
+	expect_screen("power");
+	for (size_t i = 0; i < sizeof mins; i++) {
+		press(0x07);
+		CHECK(M.auto_off == mins[i] && F.saved.auto_off == mins[i] && F.power_m == mins[i] &&
+		      !F.power_c, "S-15.211 %s min", steps[i]);
+	}
+	CHECK(F.saves == 5u && F.powers == 5u, "S-15.211 each step saved and given");
+	expect_screen("power_auto_off_60");
+	press(0x07);
+	CHECK(M.auto_off == 0u && F.saved.auto_off == 0u && F.power_m == 0u, "S-15.211 back to off");
+	press(0x07);
+	expect_screen("power_auto_off_15");
+	press(0x07);
+	press(0x07);
+	press(0x07);
+	/* a value no choice holds (from no record) steps to off */
+	M.auto_off = 10u;
+	press(0x07);
+	CHECK(M.auto_off == 0u, "S-15.211 10 steps to off");
+	/* a failed save: the line; the PSoC has the value all the same */
+	F.store_rc = S15_STORE_FAILED;
+	F.store_after = false;
+	press(0x06);
+	CHECK(F.power_c && M.power_confirm, "failed: in force");
+	expect_screen("power_not_saved");
+	F.store_rc = S15_STORE_SAVED;
+	press(0x15);
+	CHECK(M.screen == S15_SCR_SETTINGS, "S-15.209 8 back to Settings");
+	/* as read at the start */
+	reset_fake(); default_boot();
+	BOOT.settings.auto_off = 60u;
+	start();
+	press(0x07);
+	press(0x11);				/* digit 4's other key */
+	expect_screen("power_auto_off_60");
+	CHECK(F.powers == 0u, "S-07.089 the board gives the start's values");
+	/* S-15.193: a host's key sets it for this start */
+	reset_fake(); default_boot(); start();
+	press(0x07);
+	press(0x09);
+	s15_menu_host_event(&M, 0x06, true);
+	s15_menu_host_event(&M, 0x06, false);
+	CHECK(F.saves == 0u && F.powers == 1u && F.power_c && M.power_confirm &&
+	      appended(s15_settings_host), "host key: given, not saved");
+	/* a factory reset: both off, and the PSoC told */
+	reset_fake(); default_boot();
+	BOOT.settings.power_confirm = true;
+	BOOT.settings.auto_off = 15u;
+	start();
+	press(0x12);
+	hold(0x14);
+	CHECK(F.clears == 1u && !M.power_confirm && M.auto_off == 0u && F.powers == 1u &&
+	      !F.power_c && F.power_m == 0u, "S-02.105 the power settings off");
+	/* a PSoC that never answered a read: no item, digit 4 nothing */
+	reset_fake(); default_boot(); start();
+	F.power_no = true;
+	press(0x07);
+	CHECK(M.screen == S15_SCR_SETTINGS && !on_screen("item:4 Power") &&
+	      on_screen("item:3 Display"), "unsupported: no item");
+	press(0x09);
+	CHECK(M.screen == S15_SCR_SETTINGS && F.powers == 0u, "unsupported: nothing");
+	/* without a PSoC to tell (the test OS): no item, digit 4 nothing */
+	reset_fake(); default_boot();
+	s14_log_init(&LOG, S14_MASTER, NULL, &rec_link, NULL, NULL);
+	s15_menu_init(&M, &wb_device_opxy, &BOOT, &env_bare, &LOG);
+	s15_menu_start(&M);
+	press(0x07);
+	CHECK(!on_screen("item:4 Power"), "no power_set: no item");
+	press(0x09);
+	CHECK(M.screen == S15_SCR_SETTINGS && F.powers == 0u, "no power_set: nothing");
+	/* without power-settings (the OP-1F): no item */
+	reset_fake(); default_boot();
+	s14_log_init(&LOG, S14_MASTER, NULL, &rec_link, NULL, NULL);
+	s15_menu_init(&M, &wb_device_op1f, &BOOT, &env, &LOG);
+	s15_menu_start(&M);
+	press(0x07);
+	CHECK(M.screen == S15_SCR_SETTINGS && !on_screen("item:4 Power"), "OP-1F: no item");
+}
+
 /* S-02.105, S-15.052: a factory reset clears the running slot's settings
  * sector, also when the drive is refused, and the settings take their
  * defaults; a failed clear says so; a slot with no settings, nothing. */
@@ -5348,6 +5535,7 @@ int main(void)
 	test_os_list();
 	test_done_restart();
 	test_start_menu();
+	test_power();
 	test_reset_settings();
 	test_step_labels_fit();
 	test_indicator();

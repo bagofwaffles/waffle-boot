@@ -46,7 +46,7 @@ const struct wb_device wb_device_opxy = {
 	.features = WB_F_SECOND_CPU | WB_F_STRAPS | WB_F_PMIC_PASS_THROUGH |
 		    WB_F_DIGITAL_GAMMA | WB_F_KEY_LEDS | WB_F_CONTENT_PACKS |
 		    WB_F_FAT_REGION | WB_F_FACTORY_WORD | WB_F_CV_CALIBRATION |
-		    WB_F_MTP_TWO_ITEMS,
+		    WB_F_MTP_TWO_ITEMS | WB_F_POWER_SETTINGS,
 	.first_stage_n = 0x86C0u,
 	.first_stage_crc = 0xF3C93780u,
 	.ident = {
