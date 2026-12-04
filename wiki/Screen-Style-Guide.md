@@ -224,7 +224,8 @@ A description of the screens as they are now, free to change within the rules ab
 | OS File | 1 Install (hold to select), 2 Boot once, 5 Remove (hold to select), 8 Back to OS Files; Install is the OS write, and 8 on its result goes back to OS Files; a removal's result is a view left with 8 alone |
 | Device Info | 1 More (Device Info 2), 2 Battery, 8 Back to Main Menu; above them the failed start's `OS start` row, or else the unknown device's line, or a blank row; Device Info 2 names an unknown device on its `Device` row |
 | Battery | 8 Back to Device Info alone; its rows are values, read again each second while it shows and drawn in place (not logged); without the fuel gauge's reads (the OP-1F) no capacity rows |
-| Settings | 1 Developer mode, 2 Protected writes, 3 Display, 5 MTP target (with mtp-two-items), 6 Start in boot menu, 7 Host link (`On, no hold` in red while Developer's 4 is on; `On, trusted` in red while a trusted session is live, before `On, no hold`) |
+| Settings | 1 Developer mode, 2 Protected writes, 3 Display, 4 Power (with power-settings, once the PSoC has answered its read this start; not opened by the white knob), 5 MTP target (with mtp-two-items), 6 Start in boot menu, 7 Host link (`On, no hold` in red while Developer's 4 is on; `On, trusted` in red while a trusted session is live, before `On, no hold`); a blank row above 8 while the items leave room for a line under them |
+| Power | 1 Confirm power-on every boot (`On` in red), with three `dim` lines under it (`(confirmed with key E5)`, and the one-time E5 hold when turning off, over two lines), 2 Auto power-off (`Off`, `15 min`, `30 min`, `1 hour`, one step per press), with a `dim` line under it, 8 Back to Settings; saved with Settings' items |
 | Display | 3 Color, 6 Boot logo (its state as the hint: `Built-in`, `Custom`, `No room`, `Unavailable`; the last two open nothing; no item without the logo's store, as in the test OS), 8 Back to Settings; Color is saved with Settings' items |
 | Protected Writes | 2 Turn on (hold to select), 8 Back to Settings; off again after every restart; while it is on, Settings' 2 turns it off at once |
 | System | 1 Key test, 2 Reset volume calibration, 3 Remove content packs (when there are packs), 5 Format drive, 7 Factory reset (6 is no item); the format is shown on every unit, whatever developer mode is |
@@ -364,8 +365,8 @@ newer), and each PNG carries it: after `make bump-version`, redraw them, or
 | the slot menu after slot 2's trial start came up: 3 keeps it, no 2 | Boot Logo (Display, 6) with a logo stored: the disk offered, 5 held removes it |
 | <img src="../docs/ui/logo-view.png" width="480" alt="A picture before its save"> | <img src="../docs/ui/display.png" width="480" alt="Display"> |
 | a picture dropped on the disk, as the start will show it: 1 held saves it, 8 cancels | Display, from Settings' 3: the color and the boot logo |
-| <img src="../docs/ui/battery.png" width="480" alt="Battery"> | |
-| Battery, from Device Info's 2: discharging, with the fuel gauge's capacities | |
+| <img src="../docs/ui/battery.png" width="480" alt="Battery"> | <img src="../docs/ui/power.png" width="480" alt="Power"> |
+| Battery, from Device Info's 2: discharging, with the fuel gauge's capacities | Power, from Settings' 4: Auto-off at 30 min |
 
 ## Adding a screen
 

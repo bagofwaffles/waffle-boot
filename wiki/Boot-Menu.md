@@ -74,16 +74,17 @@ choice and the restart. DSP2 finds its own copy by the file's length and CRC.
 | 1 Developer mode | Off by default. On: shows the developer menu and adds a USB serial port |
 | 2 Protected writes | Lets installs write the bootloader slots (the list of parts offers the bootloader only while it is on), and lets a computer change the unit's serial and identity. 2 opens its screen, which says what it allows; hold 2 there (`Turn on (hold to select)`) to turn it on. While it is on, 2 turns it off. Lasts until the next restart. No install writes the first stage, with or without it |
 | 3 Display | The color and the boot logo ([below](#display)) |
+| 4 Power | Confirm power-on and Auto-off ([below](#power)), when the PSoC keeps them. M4 or sound key 4 opens it; the white knob does not |
 | 5 MTP target | macOS or Windows: which MTP interface the developer menu offers |
 | 6 Start in boot menu | Every start opens this menu |
 | 7 Host link | On by default. On: a computer or a page may use the [host link](Developer-Host-Link) once the unit approves it (1 held on the screen it asks with); its two PSoC requests, the backplane link and the backplane reset, need no hold: the unit warns and counts down 15 s instead (but in a trusted session), and switching it off (or 8 on it) stops them. Off: it is answered only that the link is off, and nothing over USB changes the unit. Its hint says `On, no hold` (red) while Developer's 4 is on, and `On, trusted` (red) while a computer has a [trusted session](Developer-Host-Link#a-trusted-key) |
 
 ### Where they are kept
 
-All five are kept in the SPI flash, in the settings sector of the slot the unit is running
+These five, and the two under Power, are kept in the SPI flash, in the settings sector of the slot the unit is running
 ([Flash Layout](Flash-Layout-and-Write-Safety#the-areas)), and belong to that slot's image: the other slot
 has its own, and a new image starts on the defaults (Developer mode off, Color off on the OP-XY and on on the OP-1F, MTP target macOS, Start in
-boot menu off, Host link on). A change is saved at once, and only by a key pressed on the unit. A key a computer sends
+boot menu off, Host link on, Confirm power-on and Auto-off off). A change is saved at once, and only by a key pressed on the unit. A key a computer sends
 (a developer request) changes Developer mode, Color, the MTP target or Host link until the next start and saves
 nothing, and leaves Start in boot menu as it is. Nothing is written to the internal drive: a format leaves
 the settings, and a settings file on the drive (`bootloader.settings`) is not read or written.
@@ -105,6 +106,22 @@ until the next start; Start in boot menu shows what the next start will read.
 | --- | --- |
 | 3 Color | Off draws every screen in gray. The default is off on the OP-XY and on on the OP-1F; a saved setting wins. Kept with the settings above |
 | 6 Boot logo | Your own picture at the start in place of the built-in logo ([Boot Logo](Boot-Logo)). Its state: `Built-in`, `Custom`, `No room` when this image leaves no room for one, `Unavailable` when this start may not save one (as for the settings) |
+
+### Power
+
+<img src="../docs/ui/power.png" width="480" alt="Power">
+
+| Item | What it does |
+| --- | --- |
+| 1 Confirm power-on every boot | Off by default. On (red): after the power switch, the unit starts only once piano key E5 is pressed, so a bump of the switch in a bag starts nothing. Hold the recovery menu's keys (Power + M4) only after E5 is let go. Whatever this setting is, holding E5 when turning off enables power-on confirm one time: the next switch-on, and only that one, waits for E5 |
+| 2 Auto power-off | Off, 15 min, 30 min or 1 hour, one step per press. With a time set, the unit turns itself off after that long with no key pressed and no knob turned, in the boot menu and in the OS alike |
+| 8 Back to Settings | |
+
+Both are kept with the settings above and by the PSoC, which acts on them. At each start the unit reads the
+PSoC's copy and sets it again where it differs, and a change is sent at once. The item shows only once the
+PSoC has answered that read: a PSoC whose firmware does not keep them gets no item. While a long job runs
+(an install, a write, a format, an erase, an MTP session, a computer's file upload) Auto-off waits. A key a
+computer sends changes them for this start only.
 
 ## System
 

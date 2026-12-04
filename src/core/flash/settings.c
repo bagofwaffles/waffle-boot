@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The settings sector, S-02.096 - S-02.099, S-02.105, S-02.114 (waffle/flash/settings.h). */
+/* The settings sector, S-02.096 - S-02.099, S-02.105, S-02.114, S-02.115
+ * (waffle/flash/settings.h). */
 #include "waffle/flash/settings.h"
 
 #include "waffle/util/bytes.h"
@@ -20,6 +21,26 @@ void s02_store_defaults(struct s02_store *s)
 	s->key_len = 0u;
 	for (size_t i = 0; i < S02_STORE_KEY_MAX; i++)
 		s->key[i] = 0u;
+	s->power_confirm = false;
+	s->auto_off = 0u;
+}
+
+bool s02_store_auto_off_ok(uint32_t m)
+{
+	static const uint8_t choices[] = S02_STORE_AUTO_OFF;
+
+	if (m == 0u)
+		return true;
+	for (size_t i = 0; i < sizeof choices; i++)
+		if (m == choices[i])
+			return true;
+	return false;
+}
+
+/* S-02.115: either power setting on */
+static bool power_on(const struct s02_store *s)
+{
+	return s->power_confirm || (s->auto_off != 0u && s02_store_auto_off_ok(s->auto_off));
 }
 
 bool s02_store_key_ok(const uint8_t *k, size_t n)
@@ -67,6 +88,14 @@ bool s02_store_decode(const uint8_t *p, size_t n, uint32_t stamp, struct s02_sto
 			out->key_len = (uint8_t)k;
 			wb_copy(out->key, p + S02_STORE_HEADER + 3u, k);
 		}
+		/* S-02.115: the power bytes after the key's place */
+		if ((k == 0u || (k >= S02_STORE_KEY_MIN && k <= S02_STORE_KEY_MAX)) &&
+		    len >= 5u + k) {
+			const uint8_t *pw = p + S02_STORE_HEADER + 3u + k;
+
+			out->power_confirm = pw[0] == 1u;
+			out->auto_off = s02_store_auto_off_ok(pw[1]) ? pw[1] : 0u;
+		}
 	}
 	return true;
 }
@@ -74,7 +103,9 @@ bool s02_store_decode(const uint8_t *p, size_t n, uint32_t stamp, struct s02_sto
 size_t s02_store_encode(const struct s02_store *s, uint32_t stamp, uint8_t *buf, size_t cap)
 {
 	const bool key = s02_store_key_ok(s->key, s->key_len);
-	const uint32_t n = key ? 3u + s->key_len : s->host_link ? 1u : 2u;
+	const uint32_t l = key ? s->key_len : 0u;
+	const bool power = power_on(s);
+	const uint32_t n = power ? 5u + l : key ? 3u + l : s->host_link ? 1u : 2u;
 	uint8_t f = 0u;
 
 	if (cap < S02_STORE_HEADER + n + S02_STORE_CRC)
@@ -94,9 +125,14 @@ size_t s02_store_encode(const struct s02_store *s, uint32_t stamp, uint8_t *buf,
 	buf[S02_STORE_HEADER] = f;
 	/* used when n is 2 or more */
 	buf[S02_STORE_HEADER + 1u] = (uint8_t)(s->host_link ? 0u : S02_STORE_FLAG2_HOST_OFF);
-	if (key) {
-		buf[S02_STORE_HEADER + 2u] = s->key_len;
-		wb_copy(buf + S02_STORE_HEADER + 3u, s->key, s->key_len);
+	/* used when n is 3 or more */
+	buf[S02_STORE_HEADER + 2u] = (uint8_t)l;
+	if (key)
+		wb_copy(buf + S02_STORE_HEADER + 3u, s->key, l);
+	if (power) {
+		buf[S02_STORE_HEADER + 3u + l] = s->power_confirm ? 1u : 0u;
+		buf[S02_STORE_HEADER + 4u + l] =
+			s02_store_auto_off_ok(s->auto_off) ? s->auto_off : 0u;
 	}
 	wb_put_le32(buf + S02_STORE_HEADER + n,		/* software, as above */
 		    wire_crc32(0u, buf, S02_STORE_HEADER + n));
@@ -220,7 +256,10 @@ static bool same(const struct s02_store *a, const struct s02_store *b)
 	return a->dev_mode == b->dev_mode && a->color == b->color &&
 	       a->mtp_macos == b->mtp_macos && a->start_menu == b->start_menu &&
 	       a->host_link == b->host_link && ka == kb &&
-	       (!ka || (a->key_len == b->key_len && wb_equal(a->key, b->key, a->key_len)));
+	       (!ka || (a->key_len == b->key_len && wb_equal(a->key, b->key, a->key_len))) &&
+	       a->power_confirm == b->power_confirm &&
+	       (s02_store_auto_off_ok(a->auto_off) ? a->auto_off : 0u) ==
+		       (s02_store_auto_off_ok(b->auto_off) ? b->auto_off : 0u);
 }
 
 static enum s02_store_rc store_write(const struct s02_env *env, const struct s02_store_slot *run,

@@ -9,6 +9,7 @@
 #define WAFFLE_UI_SETTINGS_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "waffle/boot/device.h"
 
@@ -19,6 +20,8 @@ struct s15_settings {
 	bool start_menu; /* S-15.175: start in the boot menu */
 	bool host_link;  /* S-15.176: the host link answers */
 	bool key_set;    /* S-15.206: a trusted key is stored (S-02.114) */
+	bool power_confirm; /* S-15.210: Confirm power-on */
+	uint8_t auto_off;   /* S-15.211: Auto-off's minutes, 0 for off */
 };
 
 /* S-15.173: the color's default on dev, where no setting is stored: on for
@@ -29,7 +32,7 @@ struct s15_settings {
 bool s15_color_default(const struct wb_device *dev);
 /* The defaults on dev: developer mode off, the color by
  * s15_color_default(), MTP for macOS, start in boot menu off, host link on,
- * no trusted key. */
+ * no trusted key, Confirm power-on and Auto-off off. */
 void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev);
 
 #endif /* WAFFLE_UI_SETTINGS_H */

@@ -435,6 +435,17 @@ static int hash(void *ctx, const struct hl_path *p, uint8_t sha[32], uint32_t *s
 
 static int32_t put_fd = -1;
 static bool put_user;		/* the put under way is on /user */
+static bool put_job;		/* S-07.089: Auto-off paused for it */
+
+/* S-07.089: a put is one long job, from its create to its finish or
+ * abandon, whatever their result */
+static void put_pause(struct opxy_master *m, bool on)
+{
+	if (on != put_job) {
+		put_job = on;
+		s07_power_pause(&m->psoc, on);
+	}
+}
 
 static int create(void *ctx, const struct hl_path *p)
 {
@@ -442,16 +453,20 @@ static int create(void *ctx, const struct hl_path *p)
 	int rc;
 
 	put_user = p->root == HL_ROOT_USER;
-	if (put_user)
-		return user(m) == NULL ? HL_E_UNREACHABLE : hlfat_create(user(m), p->rest);
-	rc = drive_ok(m);
-
-	if (rc != HL_OK)
-		return rc;
-	s15_check_files(&m->sv.menu);	/* S-12.062: the scan first, the host waiting */
-	put_fd = s09_files_open(&m->sv.files, p->full,
-				S09_O_WRONLY | S09_O_CREAT | S09_O_TRUNC);
-	return put_fd < 0 ? err_of(&m->sv.files) : HL_OK;
+	if (put_user) {
+		rc = user(m) == NULL ? HL_E_UNREACHABLE : hlfat_create(user(m), p->rest);
+	} else {
+		rc = drive_ok(m);
+		if (rc != HL_OK)
+			return rc;
+		s15_check_files(&m->sv.menu);	/* S-12.062: the scan first, the host waiting */
+		put_fd = s09_files_open(&m->sv.files, p->full,
+					S09_O_WRONLY | S09_O_CREAT | S09_O_TRUNC);
+		rc = put_fd < 0 ? err_of(&m->sv.files) : HL_OK;
+	}
+	if (rc == HL_OK)
+		put_pause(m, true);	/* ended by its finish or abandon */
+	return rc;
 }
 
 static int write_(void *ctx, const uint8_t *b, uint32_t n)
@@ -472,6 +487,7 @@ static int finish(void *ctx)
 	struct opxy_master *m = ctx;
 	const int32_t fd = put_fd;
 
+	put_pause(m, false);
 	if (put_user)
 		return user(m) == NULL ? HL_E_UNREACHABLE : hlfat_finish(user(m));
 	put_fd = -1;
@@ -484,6 +500,7 @@ static void abandon(void *ctx)
 {
 	struct opxy_master *m = ctx;
 
+	put_pause(m, false);
 	if (put_user) {
 		hlfat_abandon(&ufat);
 		return;

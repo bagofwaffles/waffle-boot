@@ -50,6 +50,8 @@
 #define ID_PMIC_PASS 0x70u
 #define ID_PMIC_WRITE 0x71u
 #define ID_PMIC_READ 0x73u
+#define ID_POWER_SET 0xA0u
+#define ID_POWER_SETTINGS 0xA1u
 #define ID_RESET 0x97u
 #define ID_BOOTLOADER 0xEEu
 
@@ -302,6 +304,156 @@ void s07_key_test_stop(struct s07_psoc *p)
 	s07_led_all_off(p);		/* S-07.067 */
 }
 
+/* ---- the power settings (S-07.089, S-07.090) ---- */
+
+#define POWER_READ_US REQUEST_US	/* S-07.089: no 0xA1 by then: not supported */
+#define POWER_LOG_SHORT 0x10000u	/* S-07.090's a: an 0xA1 under 3 bytes */
+#define POWER_LOG_SILENT 0x20000u	/* the first read unanswered */
+
+/* An 0xA0, noted as a read or a set in the queue of the answers due; false
+ * when the link does not take it (raw, full). */
+static bool power_send(struct s07_psoc *p, const uint8_t *pl, size_t n)
+{
+	if (p->off || !s06_send(p->node, p->link, 0, ID_POWER_SET, pl, n))
+		return false;
+	if (p->power_qn < 8u) {
+		if (n == 0u)
+			p->power_q = (uint8_t)(p->power_q | 1u << p->power_qn);
+		else
+			p->power_q = (uint8_t)(p->power_q & ~(1u << p->power_qn));
+		p->power_qn++;
+	}
+	if (n >= 2u) {
+		p->power_sent[0] = pl[0];
+		p->power_sent[1] = pl[1];
+	}
+	if (n >= 3u)
+		p->power_pause_sent = pl[2] != 0u;
+	return true;
+}
+
+/* A set: {c m}, or {c m p} with the pause */
+static void power_set(struct s07_psoc *p, bool with_pause, bool pause)
+{
+	const uint8_t pl[3] = { p->power[0], p->power[1], pause ? 1u : 0u };
+
+	(void)power_send(p, pl, with_pause ? 3u : 2u);
+}
+
+static bool power_usable(const struct s07_psoc *p)
+{
+	return p->power_known && wb_has(p->dev, WB_F_POWER_SETTINGS) &&
+	       p->power_support != S07_POWER_NOT_SUPPORTED;
+}
+
+/* S-07.089: a read, once after a greeting, when the values are known,
+ * outside a greeting sequence; one the link does not take stays due. The
+ * first read's answer is awaited without blocking (s07_poll()). */
+static void power_flush(struct s07_psoc *p)
+{
+	if (!power_usable(p) || !p->power_due || !p->greeted || p->greeting)
+		return;
+	if (!power_send(p, NULL, 0u))
+		return;
+	p->power_due = false;
+	if (p->power_support == S07_POWER_UNKNOWN) {
+		p->power_reading = true;
+		p->power_read_by = now(p) + POWER_READ_US;
+	}
+}
+
+/* The first read unanswered in time: no power settings this start */
+static void power_deadline(struct s07_psoc *p)
+{
+	if (!p->power_reading || p->power_support != S07_POWER_UNKNOWN ||
+	    !s06_time_reached(now(p), p->power_read_by))
+		return;
+	p->power_reading = false;
+	p->power_support = S07_POWER_NOT_SUPPORTED;
+	p->power_qn = 0u;
+	log_ev(p, S07_LOG_POWER_SETTINGS, POWER_LOG_SILENT, 0u);
+}
+
+void s07_power_settings(struct s07_psoc *p, bool confirm, uint8_t minutes)
+{
+	const bool was = p->power_known;
+
+	p->power[0] = confirm ? 1u : 0u;
+	p->power[1] = minutes;
+	p->power_known = true;
+	if (!was)
+		power_flush(p);			/* the read a greeting left due */
+	else if (p->power_support == S07_POWER_SUPPORTED &&
+		 wb_has(p->dev, WB_F_POWER_SETTINGS))
+		power_set(p, false, false);	/* S-07.089: a change, p left */
+}
+
+void s07_power_pause(struct s07_psoc *p, bool on)
+{
+	bool want;
+
+	if (on && p->power_pauses < 0xFFFFu)
+		p->power_pauses++;
+	else if (!on && p->power_pauses > 0u)
+		p->power_pauses--;
+	else
+		return;
+	want = p->power_pauses != 0u;
+	/* the outermost begin and end alone; while support is not known yet
+	 * the read's answer sends the pause */
+	if (want != p->power_pause_sent && p->power_support == S07_POWER_SUPPORTED && p->power_known &&
+	    wb_has(p->dev, WB_F_POWER_SETTINGS))
+		power_set(p, true, want);
+}
+
+bool s07_power_supported(const struct s07_psoc *p)
+{
+	return p->power_support == S07_POWER_SUPPORTED && wb_has(p->dev, WB_F_POWER_SETTINGS);
+}
+
+/* S-07.090: {c m r} or {c m p r}. The answer to a read sets the PSoC's
+ * values to the store's when they differ, and the pause while a job runs;
+ * the answer to the last set is checked against it. */
+static void power_settings(struct s07_psoc *p, const struct s06_frame *f)
+{
+	bool read = false, has_p = f->len >= 4u;
+	uint32_t got, want;
+
+	if (p->power_qn > 0u) {
+		read = (p->power_q & 1u) != 0u;
+		p->power_q = (uint8_t)(p->power_q >> 1);
+		p->power_qn--;
+	}
+	if (f->len < 3u) {
+		log_ev(p, S07_LOG_POWER_SETTINGS, POWER_LOG_SHORT,
+		       (uint32_t)p->power_sent[0] << 8 | p->power_sent[1]);
+		return;
+	}
+	p->power_support = S07_POWER_SUPPORTED;
+	p->power_reading = false;
+	if (!wb_has(p->dev, WB_F_POWER_SETTINGS) || !p->power_known)
+		return;
+	if (read) {
+		if (p->power_pauses != 0u)
+			power_set(p, true, true);	/* p is lost at a PSoC reset */
+		else if (f->payload[0] != p->power[0] || f->payload[1] != p->power[1])
+			power_set(p, false, false);	/* the store is the truth */
+		else if (has_p && f->payload[2] != 0u)
+			power_set(p, true, false);
+		return;
+	}
+	if (p->power_qn != 0u)
+		return;				/* a newer one's answer follows */
+	got = (uint32_t)f->payload[0] << 8 | f->payload[1];
+	want = (uint32_t)p->power_sent[0] << 8 | p->power_sent[1];
+	if (has_p) {
+		got |= (uint32_t)(f->payload[2] != 0u) << 16;
+		want |= (uint32_t)p->power_pause_sent << 16;
+	}
+	if (got != want)
+		log_ev(p, S07_LOG_POWER_SETTINGS, got, want);
+}
+
 /* ---- table 2 ---- */
 
 void s07_shutdown_reports(struct s07_psoc *p)
@@ -370,6 +522,7 @@ static int psoc_greeting(struct s07_psoc *p)
 
 	if (p->started && p->greeting) {
 		p->greeted = true;		/* S-07.020: the sequence ends */
+		p->power_due = true;		/* S-07.089 */
 		return S07_OK;
 	}
 	if (p->started) {
@@ -384,6 +537,8 @@ static int psoc_greeting(struct s07_psoc *p)
 	}
 	send(p, ID_GREET_OK, ok, 1);
 	p->greeted = true;			/* S-07.020 */
+	p->power_due = true;			/* S-07.089: after the answer */
+	power_flush(p);
 	return S07_OK;
 }
 
@@ -435,11 +590,15 @@ static int handle(struct s07_psoc *p, const struct s06_frame *f)
 	case ID_GREET:
 		return psoc_greeting(p);
 	case ID_GREET_OK:
-		if (f->len && f->payload[0] == 0x40)
+		if (f->len && f->payload[0] == 0x40) {
 			p->greeted = true;		/* S-07.020 */
-		else
+			p->power_due = true;		/* S-07.089 */
+		} else
 			log_ev(p, S07_LOG_GREET_REJECTED,
 			       f->len ? f->payload[0] : 0x100u, 0);
+		break;
+	case ID_POWER_SETTINGS:				/* S-07.090 */
+		power_settings(p, f);
 		break;
 	case ID_PING:
 		/* S-07.076: 0x02 with the same payload, route swapped */
@@ -479,6 +638,8 @@ int s07_poll(struct s07_psoc *p)
 		if (rc)
 			return rc;
 	}
+	power_flush(p);				/* S-07.089: a greeting handled */
+	power_deadline(p);
 	return S07_OK;
 }
 
@@ -567,6 +728,7 @@ int s07_open(struct s07_psoc *p)
 		if (rc)
 			return rc;
 	}
+	power_flush(p);				/* S-07.089 */
 	send(p, ID_POWER_QUERY, 0, 0);		/* S-07.022 */
 	send(p, ID_BATTERY_QUERY, 0, 0);
 	return S07_OK;
@@ -729,6 +891,7 @@ void s07_resume(struct s07_psoc *p, bool greeted, bool state_known, uint8_t stat
 		const uint8_t *batt, size_t batt_len)
 {
 	p->greeted = greeted;
+	p->power_due = greeted;		/* S-07.089: the front's greeting */
 	p->started = true;
 	if (state_known)
 		p->state = state;
@@ -1165,5 +1328,6 @@ int s07_bridge_leave(struct s07_psoc *p, bool *greeted)
 		s07_report(p, S07_REPORT_HELD);
 		s07_subscribe(p);
 	}
+	power_flush(p);				/* S-07.089 */
 	return S07_OK;
 }

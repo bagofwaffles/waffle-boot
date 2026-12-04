@@ -55,7 +55,9 @@
  *                                                  GOOD, with the record REC (12 bytes, hex) as
  *                                                  the start read it, or the one the flash holds
  *                                                  now; FLAGS the settings read as the payload's
- *                                                  flag bits, VALID whether a record gave them)
+ *                                                  flag bits, 0x20 Confirm power-on and bits 8
+ *                                                  to 15 Auto-off's minutes (S-02.115), VALID
+ *                                                  whether a record gave them)
  *   storewrite SLOT EST GOOD FLAGS [REC] -> RC         (S-02.098: s02_store_write(), enum s02_store_rc),
  *                                                  with the trusted key storekey last gave
  *   storekey HEX|-                 -> ok               (S-02.114: the key the next saves write until
@@ -481,7 +483,9 @@ static unsigned long store_flags(const struct s02_store *s)
 	return (s->dev_mode ? S02_STORE_FLAG_DEV : 0u) | (s->color ? S02_STORE_FLAG_COLOR : 0u) |
 	       (s->mtp_macos ? S02_STORE_FLAG_MTP_MACOS : 0u) |
 	       (s->start_menu ? S02_STORE_FLAG_START_MENU : 0u) |
-	       (s->host_link ? 0u : 0x10u);	/* payload byte 1's bit 0 */
+	       (s->host_link ? 0u : 0x10u) |	/* payload byte 1's bit 0 */
+	       (s->power_confirm ? 0x20u : 0u) |	/* S-02.115 */
+	       (unsigned long)s->auto_off << 8;
 }
 
 static void cmd_startlog(void)
@@ -696,6 +700,8 @@ static void flash_command(const struct h_cmd *c)
 		s.mtp_macos = (f & S02_STORE_FLAG_MTP_MACOS) != 0u;
 		s.start_menu = (f & S02_STORE_FLAG_START_MENU) != 0u;
 		s.host_link = (f & 0x10u) == 0u;
+		s.power_confirm = (f & 0x20u) != 0u;		/* S-02.115 */
+		s.auto_off = (uint8_t)(f >> 8);
 		h_putu((unsigned long)s02_store_write(&env, &run, &s));
 	} else if (strcmp(k, "storeclear") == 0) {
 		struct s02_store_slot run;

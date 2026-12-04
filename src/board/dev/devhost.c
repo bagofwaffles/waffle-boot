@@ -311,6 +311,7 @@ static const char *const screen_names[] = {
 	[S15_SCR_WARN] = "backplane-warning",
 	[S15_SCR_BRIDGE] = "backplane-link",
 	[S15_SCR_BATTERY] = "battery",
+	[S15_SCR_POWER] = "power",
 };
 
 /* A NUL-terminated string at out[n], cut to fit max; the new length. */

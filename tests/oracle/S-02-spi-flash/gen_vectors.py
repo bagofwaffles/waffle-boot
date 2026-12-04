@@ -2052,14 +2052,27 @@ SET_FLAGS = ("developer_mode", "color", "mtp_macos", "start_in_boot_menu", "host
 SET_DEFAULTS = 0x04                          # developer mode off, color off, MTP macOS, start in boot menu off,
                                              # host link on (bit 4, 0x10, is payload byte 1's bit 0: off); the
                                              # sector's own: the board then takes the color's by device (S-15.173)
+SET_CONFIRM = 0x20                           # S-02.115: Confirm power-on on (payload byte 3 + L is 1)
+SET_AUTO_OFF = (15, 30, 60)                 # S-02.115: Auto-off's minutes, in flags bits 8 to 15; 0 off
+
+
+def set_power(flags):
+    """S-02.115: (confirm, minutes) of a flags value."""
+    return bool(flags & SET_CONFIRM), (flags >> 8) & 0xFF
 
 
 def set_record(flags, stamp, payload=None, version=1, length=None, magic=SET_MAGIC, crc=None, key=None):
     """S-02.096: magic, version u16, length u16, stamp u32, payload, CRC-32 over all before it. The
     payload a writer writes: byte 0's flags, and with the host link off (0x10) byte 1, 0x01; with a trusted
-    key (S-02.114) byte 1 always, then the key's length and the key."""
+    key (S-02.114) byte 1 always, then the key's length and the key; with a power setting on (S-02.115)
+    bytes 1 and 2 always (2 the key's length, 0 for none), the key, then Confirm power-on and Auto-off."""
+    confirm, minutes = set_power(flags)
+    minutes = minutes if minutes in SET_AUTO_OFF else 0
     if payload is not None:
         pl = payload
+    elif confirm or minutes:
+        k = key or b""
+        pl = bytes([flags & 0x0F, 0x01 if flags & 0x10 else 0x00, len(k)]) + k + bytes([int(confirm), minutes])
     elif key is not None:
         pl = bytes([flags & 0x0F, 0x01 if flags & 0x10 else 0x00, len(key)]) + key
     else:
@@ -2084,7 +2097,21 @@ def set_decode(page, stamp):
     if int.from_bytes(page[8:12], "little") != stamp:
         return None, "stamp"
     host_off = 0x10 if n >= 2 and page[SET_HEADER + 1] & 0x01 else 0
-    return (page[SET_HEADER] & 0x0F) | host_off, "valid"
+    return (page[SET_HEADER] & 0x0F) | host_off | set_power_of(page), "valid"
+
+
+def set_power_of(page):
+    """S-02.115: the power settings' flags bits a valid record gives: bytes 3 + L and 4 + L, L byte 2's 0 or
+    a key's length (8 to 32) and the payload holding 5 + L bytes; 1 alone is on, a minutes value outside
+    SET_AUTO_OFF is off."""
+    n = int.from_bytes(page[6:8], "little")
+    if n < 3:
+        return 0
+    k = page[SET_HEADER + 2]
+    if not (k == 0 or 8 <= k <= 32) or n < 5 + k:
+        return 0
+    c, m = page[SET_HEADER + 3 + k], page[SET_HEADER + 4 + k]
+    return (SET_CONFIRM if c == 1 else 0) | ((m if m in SET_AUTO_OFF else 0) << 8)
 
 
 def set_key_of(page):
@@ -2267,7 +2294,9 @@ def settings_sector():
     with_key = set_record(0x05, st, key=key16)
     records = [("defaults", dflt), ("all_on", allon), ("start_in_boot_menu", menu), ("developer_mode", dev),
                ("longer_unknown_bytes", longer), ("longest", longest), ("key16", with_key),
-               ("key32_host_link_off", set_record(0x15, st, key=key32))]
+               ("key32_host_link_off", set_record(0x15, st, key=key32)),
+               ("power_both", set_record(0x05 | SET_CONFIRM | 30 << 8, st)),
+               ("power_with_key", set_record(0x05 | SET_CONFIRM | 30 << 8, st, key=key16))]
     # reads: (name, the sector, its stamp) -> flags and the page that gave them
     full = {i: set_record(i & 0x0F, st) for i in range(SET_PAGES)}
     reads = [
@@ -2310,6 +2339,23 @@ def settings_sector():
         ("key_byte_0x7f", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x10" + key16[:15] + b"\x7f")})),
         ("key_bytes_after", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x10" + key16 + b"\xff\x00")})),
         ("key_wrong_stamp", set_sector_of({0: set_record(0x05, other, key=key16)})),
+        # S-02.115: the power settings after the key's place
+        ("power_confirm", set_sector_of({0: set_record(0x05 | SET_CONFIRM, st)})),
+        ("power_auto_off", set_sector_of({0: set_record(0x05 | 30 << 8, st)})),
+        ("power_both_host_link_off", set_sector_of({0: set_record(0x15 | SET_CONFIRM | 60 << 8, st)})),
+        ("power_with_key", set_sector_of({0: set_record(0x05 | SET_CONFIRM | 15 << 8, st, key=key16)})),
+        ("power_then_off", set_sector_of({0: set_record(0x05 | SET_CONFIRM, st), 1: set_record(0x05, st)})),
+        ("power_confirm_2", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x00\x02\x1e")})),
+        ("power_minutes_5", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x00\x01\x05")})),
+        ("power_minutes_10", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x00\x00\x0a")})),
+        ("power_minutes_7", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x00\x01\x07")})),
+        ("power_minutes_255", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x00\x00\xff")})),
+        ("power_record_short", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x00\x01")})),
+        ("power_bad_key_length", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x07" + key16[:7] +
+                                                                      b"\x01\x1e")})),
+        ("power_bad_key_bytes", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x10" + key16[:15] +
+                                                                     b"\x7f\x01\x0f")})),
+        ("power_bytes_after", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x00\x01\x3c\xff\x00")})),
     ]
     for k in range(len(menu)):                      # a torn program: the first k bytes on page 1, page 0 older
         reads.append(("torn_%d" % k, set_sector_of({0: dflt, 1: menu[:k]})))
@@ -2375,6 +2421,20 @@ def settings_sector():
                           "ops": ops, "page": used, "after": set_hex_pages(after),
                           "key": None if key is None else key.decode("ascii"),
                           "footprint": ["0x%05x" % SET_SECTOR[slot], "0x%05x" % (SET_SECTOR[slot] + SECTOR)]})
+        # S-02.115: the power settings saved, again, with a key, and turned off
+        pw = 0x07 | SET_CONFIRM | 15 << 8
+        for name, sec, flags, key in (
+                ("power", set_sector_of({0: dflt}), pw, None),
+                ("power_same", set_sector_of({0: dflt, 1: set_record(pw, st)}), pw, None),
+                ("power_with_key", set_sector_of({0: set_record(0x07, st, key=key16)}), pw, key16),
+                ("power_off", set_sector_of({0: set_record(pw, st)}), 0x07, None),
+                ("power_auto_off_only", set_sector_of({0: dflt}), 0x07 | 60 << 8, None)):
+            ops, after, used = set_save_ops(slot, sec, flags, st, key=key)
+            saves.append({"name": name, "slot": slot, "stamp": "0x%08x" % st, "flags": flags,
+                          "before": set_hex_pages(sec), "before_pattern": None,
+                          "ops": ops, "page": used, "after": set_hex_pages(after),
+                          "key": None if key is None else key.decode("ascii"),
+                          "footprint": ["0x%05x" % SET_SECTOR[slot], "0x%05x" % (SET_SECTOR[slot] + SECTOR)]})
         for name, sec in starts:
             ops, after, used = set_save_ops(slot, sec, 0x07, st)
             saves.append({"name": name, "slot": slot, "stamp": "0x%08x" % st, "flags": 0x07,
@@ -2412,6 +2472,8 @@ def settings_sector():
     return {
         "magic": SET_MAGIC.hex(" "), "old_magic": SET_OLD_MAGIC.hex(" "), "page": PAGE, "pages": SET_PAGES,
         "max_payload": SET_MAX_PAYLOAD, "flag_bits": list(SET_FLAGS), "defaults": SET_DEFAULTS,
+        "power_flags": {"confirm_power_on": SET_CONFIRM, "auto_off_minutes": "bits 8 to 15",
+                        "auto_off_choices": list(SET_AUTO_OFF)},
         "sectors": [{"slot": k, "start": "0x%05x" % SET_SECTOR[k], "end": "0x%05x" % (SET_SECTOR[k] + SECTOR)}
                     for k in (0, 1)],
         "slot_max_length": "0x%x" % SET_SLOT_MAX,

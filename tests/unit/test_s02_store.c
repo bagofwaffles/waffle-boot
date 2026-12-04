@@ -6,7 +6,7 @@
  * erase when the sector is full or not valid, the factory reset's clear,
  * the footprint (the running slot's settings sector and nothing else), and
  * a power cut or a torn operation at every point of a save and a clear.
- * Requirements: S-02.096 - S-02.099, S-02.105, S-15.172.
+ * Requirements: S-02.096 - S-02.099, S-02.105, S-02.114, S-02.115, S-15.172.
  */
 #include <string.h>
 
@@ -124,7 +124,7 @@ static unsigned count(char kind)
 
 static struct s02_store st(bool dev, bool color, bool mtp, bool menu)
 {
-	const struct s02_store s = { dev, color, mtp, menu, true, 0u, { 0 } };
+	const struct s02_store s = { dev, color, mtp, menu, true, 0u, { 0 }, false, 0u };
 
 	return s;
 }
@@ -134,7 +134,8 @@ static bool eq(const struct s02_store *a, const struct s02_store *b)
 	return a->dev_mode == b->dev_mode && a->color == b->color &&
 	       a->mtp_macos == b->mtp_macos && a->start_menu == b->start_menu &&
 	       a->host_link == b->host_link && a->key_len == b->key_len &&
-	       memcmp(a->key, b->key, a->key_len) == 0;
+	       memcmp(a->key, b->key, a->key_len) == 0 &&
+	       a->power_confirm == b->power_confirm && a->auto_off == b->auto_off;
 }
 
 static bool is_default(const struct s02_store *a)
@@ -210,7 +211,7 @@ static void test_decode(void)
 	memset(p, 0, sizeof(p));
 	p[0] = 0x08u;
 	n = build(b, S02_STORE_MAGIC, 1u, 1u, 9u, p, 0u);
-	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ false, false, false, true, true, 0u, { 0 } }));
+	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ false, false, false, true, true, 0u, { 0 }, false, 0u }));
 	/* the stamp: another image's record, so the defaults */
 	s.start_menu = true;
 	CHECK(!s02_store_decode(b, n, 10u, &s) && is_default(&s));
@@ -219,7 +220,7 @@ static void test_decode(void)
 	p[0] = 0xF1u;
 	p[1] = 0x55u;
 	n = build(b, S02_STORE_MAGIC, 1u, 5u, 9u, p, 0u);
-	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ true, false, false, false, false, 0u, { 0 } }));
+	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ true, false, false, false, false, 0u, { 0 }, false, 0u }));
 	p[1] = 0xFEu;
 	n = build(b, S02_STORE_MAGIC, 1u, 5u, 9u, p, 0u);
 	CHECK(s02_store_decode(b, n, 9u, &s) && s.host_link);
@@ -747,8 +748,11 @@ static void test_key(void)
 	/* the longest record */
 	s.key_len = S02_STORE_KEY_MAX;
 	memset(s.key, '~', S02_STORE_KEY_MAX);
+	CHECK(s02_store_encode(&s, 7u, b, sizeof(b)) == S02_STORE_WRITTEN_MAX - 2u);
+	s.auto_off = 60u;	/* S-02.115: the power bytes after it */
 	CHECK(s02_store_encode(&s, 7u, b, sizeof(b)) == S02_STORE_WRITTEN_MAX);
 	CHECK(s02_store_encode(&s, 7u, b, S02_STORE_WRITTEN_MAX - 1u) == 0u);
+	s.auto_off = 0u;
 	/* a key out of range reads as none, the rest as written */
 	memset(p, 0, sizeof(p));
 	p[0] = 0x05u;
@@ -800,8 +804,114 @@ static void test_key(void)
 	}
 }
 
+/* S-02.115: Confirm power-on and Auto-off in bytes 3 + L and 4 + L: with
+ * both off a record is written as before; with either on byte 2 is
+ * written, 0 with no key; a value out of range, a record too short for
+ * them or a byte 2 that is no key's length reads off; the rest reads
+ * either way; a save of the same values writes nothing. */
+static void test_power(void)
+{
+	static const char key[] = "waffle bench key";
+	static const uint32_t ok[] = { 0u, 15u, 30u, 60u };
+	uint8_t b[S02_PAGE_SIZE], p[S02_STORE_PAYLOAD_MAX];
+	struct s02_store s = st(true, false, true, false), out;
+	size_t n;
+
+	s02_store_defaults(&out);
+	CHECK(!out.power_confirm && out.auto_off == 0u);
+	for (uint32_t m = 0; m < 256u; m++) {
+		bool want = false;
+
+		for (size_t i = 0; i < sizeof ok / sizeof ok[0]; i++)
+			want = want || m == ok[i];
+		CHECK(s02_store_auto_off_ok(m) == want);
+	}
+	CHECK(!s02_store_auto_off_ok(300u));
+	/* both off: one byte, as before */
+	n = s02_store_encode(&s, 7u, b, sizeof(b));
+	CHECK(n == S02_STORE_WRITTEN && b[6] == 1u);
+	/* Confirm power-on alone: bytes 1 to 4 */
+	s.power_confirm = true;
+	n = s02_store_encode(&s, 7u, b, sizeof(b));
+	CHECK(n == S02_STORE_HEADER + 5u + S02_STORE_CRC && b[6] == 5u && b[12] == 0x05u &&
+	      b[13] == 0u && b[14] == 0u && b[15] == 1u && b[16] == 0u);
+	CHECK(s02_store_decode(b, n, 7u, &out) && eq(&out, &s));
+	/* Auto-off alone, with the host link off */
+	s.power_confirm = false;
+	s.auto_off = 30u;
+	s.host_link = false;
+	n = s02_store_encode(&s, 7u, b, sizeof(b));
+	CHECK(b[6] == 5u && b[13] == S02_STORE_FLAG2_HOST_OFF && b[15] == 0u && b[16] == 30u);
+	CHECK(s02_store_decode(b, n, 7u, &out) && eq(&out, &s));
+	s.host_link = true;
+	/* with the key: after it */
+	s.power_confirm = true;
+	s.key_len = 16u;
+	memcpy(s.key, key, 16u);
+	n = s02_store_encode(&s, 7u, b, sizeof(b));
+	CHECK(b[6] == 21u && b[14] == 16u && memcmp(b + 15, key, 16u) == 0 &&
+	      b[31] == 1u && b[32] == 30u);
+	CHECK(s02_store_decode(b, n, 7u, &out) && eq(&out, &s));
+	/* minutes a writer does not keep are written off */
+	s.key_len = 0u;
+	s.power_confirm = false;
+	s.auto_off = 7u;
+	n = s02_store_encode(&s, 7u, b, sizeof(b));
+	CHECK(n == S02_STORE_WRITTEN);
+	s.power_confirm = true;
+	n = s02_store_encode(&s, 7u, b, sizeof(b));
+	CHECK(b[16] == 0u && s02_store_decode(b, n, 7u, &out) && out.auto_off == 0u);
+	/* the reader: out of range, short, or after no key's length */
+	memset(p, 0, sizeof(p));
+	p[0] = 0x05u;
+	p[3] = 2u;
+	p[4] = 15u;
+	n = build(b, S02_STORE_MAGIC, 1u, 5u, 9u, p, 0u);
+	CHECK(s02_store_decode(b, n, 9u, &out) && !out.power_confirm && out.auto_off == 15u &&
+	      out.dev_mode && out.mtp_macos);
+	/* 5 and 10, an earlier writer's choices, read off */
+	p[4] = 5u;
+	n = build(b, S02_STORE_MAGIC, 1u, 5u, 9u, p, 0u);
+	CHECK(s02_store_decode(b, n, 9u, &out) && out.auto_off == 0u);
+	p[4] = 10u;
+	n = build(b, S02_STORE_MAGIC, 1u, 5u, 9u, p, 0u);
+	CHECK(s02_store_decode(b, n, 9u, &out) && out.auto_off == 0u);
+	p[3] = 1u;
+	p[4] = 0xFFu;
+	n = build(b, S02_STORE_MAGIC, 1u, 5u, 9u, p, 0u);
+	CHECK(s02_store_decode(b, n, 9u, &out) && out.power_confirm && out.auto_off == 0u);
+	n = build(b, S02_STORE_MAGIC, 1u, 4u, 9u, p, 0u);
+	CHECK(s02_store_decode(b, n, 9u, &out) && !out.power_confirm && out.auto_off == 0u);
+	p[2] = 7u;
+	memcpy(p + 3, key, 7u);
+	p[10] = 1u;
+	p[11] = 15u;
+	n = build(b, S02_STORE_MAGIC, 1u, 12u, 9u, p, 0u);
+	CHECK(s02_store_decode(b, n, 9u, &out) && !out.power_confirm && out.auto_off == 0u &&
+	      out.key_len == 0u);
+	/* the sector: saved, the same again, then off */
+	for (unsigned k = 0; k < 2u; k++) {
+		struct s02_store w = st(false, false, true, false);
+
+		setup(k);
+		w.power_confirm = true;
+		w.auto_off = 15u;
+		CHECK(s02_store_write(&g_env, &g_run, &w) == S02_STORE_OK && only_store_written(k));
+		CHECK(s02_store_read(&g_env, &g_run, &out) && eq(&out, &w));
+		ff_reset(&g_f);
+		CHECK(s02_store_write(&g_env, &g_run, &w) == S02_STORE_OK && g_f.nmut == 0u);
+		w.auto_off = 60u;
+		CHECK(s02_store_write(&g_env, &g_run, &w) == S02_STORE_OK && g_f.nmut == 1u);
+		w.power_confirm = false;
+		w.auto_off = 0u;
+		CHECK(s02_store_write(&g_env, &g_run, &w) == S02_STORE_OK);
+		CHECK(s02_store_read(&g_env, &g_run, &out) && eq(&out, &w));
+	}
+}
+
 int main(void)
 {
+	RUN(test_power);
 	RUN(test_key);
 	RUN(test_host_link);
 	RUN(test_place);

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * S-15 settings' defaults and grays.
- * Requirements: S-15.172 (the defaults), S-15.173 (the grays).
+ * Requirements: S-15.172 (the defaults), S-15.173 (the grays), S-15.210 and
+ * S-15.211 (the power settings' defaults).
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -17,11 +18,12 @@
  * the color's by device, on for the OP-1F alone */
 static void test_defaults(void)
 {
-	struct s15_settings s = { true, true, false, true, false, true };
+	struct s15_settings s = { true, true, false, true, false, true, true, 30u };
 
 	s15_settings_defaults(&s, &wb_device_opxy);
 	CHECK(!s.dev_mode && !s.color && s.mtp_macos && !s.start_menu && s.host_link,
 	      "S-15.172 defaults");
+	CHECK(!s.power_confirm && s.auto_off == 0u, "S-15.210, S-15.211 defaults: off");
 	s15_settings_defaults(&s, &wb_device_op1f);
 	CHECK(!s.dev_mode && s.color && s.mtp_macos && !s.start_menu && s.host_link,
 	      "S-15.173 the OP-1F's default: color on");

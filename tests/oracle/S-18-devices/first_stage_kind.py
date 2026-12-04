@@ -56,6 +56,7 @@ FEATURES = (
     ('factory-word', True, False),
     ('cv-calibration', True, False),
     ('mtp-two-items', True, False),
+    ('power-settings', True, False),
 )
 
 

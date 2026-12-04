@@ -116,22 +116,24 @@ uint32_t opxy_usb_gap_end(void)
  * mode's file operations), between whose steps the loop could otherwise
  * come round. The bytes wait in S-10a's receive rings meanwhile, and a full
  * ring holds the host off with NAKs. What goes to the host (the log,
- * replies, progress) is not affected. Pairs nest.
+ * replies, progress) is not affected. Pairs nest. Each such operation is a
+ * long job for the PSoC's Auto-off too (S-07.089): paused while it runs.
  */
 static unsigned hold;
 static bool in_pass;
 
 void opxy_host_hold_begin(struct opxy_master *m)
 {
-	(void)m;
 	hold++;
+	s07_power_pause(&m->psoc, true);
 }
 
 void opxy_host_hold_end(struct opxy_master *m)
 {
-	(void)m;
-	if (hold != 0u)
+	if (hold != 0u) {
 		hold--;
+		s07_power_pause(&m->psoc, false);
+	}
 }
 
 bool opxy_host_held(void)
@@ -656,6 +658,8 @@ bool opxy_disk_take(struct opxy_master *m, enum s10a_withdrawal why)
 	return !s10a_usb_disk_busy();
 }
 
+static bool mtp_job;		/* S-07.089: an MTP set is on */
+
 void opxy_usb_select(struct opxy_master *m, enum s10a_state state)
 {
 	enum s10a_set set;
@@ -674,6 +678,11 @@ void opxy_usb_select(struct opxy_master *m, enum s10a_state state)
 		disk = &m->sv.disk.dev;
 		offer = s15_up_disk_offerable(&m->sv.menu) &&
 			opxy_disk_ready(m);
+	}
+	/* S-07.089: an MTP session is one long job, Auto-off paused for it */
+	if ((state == S10A_STATE_FACTORY_MTP || state == S10A_STATE_FACTORY_MTP_VENDOR) != mtp_job) {
+		mtp_job = !mtp_job;
+		s07_power_pause(&m->psoc, mtp_job);
 	}
 	m->sv.usb_state = state;
 	usb_set = set;

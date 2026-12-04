@@ -420,13 +420,15 @@ static void bridge_fault_more(void *ctx, uint32_t out[4])
 
 #if !defined(OPXY_TEST_OS)
 /* The running slot, its record and its image's check as this start's
- * stream found them (S-02.097). */
+ * stream found them (S-02.097); S-07.089: the power settings it gives are
+ * the store's, and the PSoC's are read now, greeted since S-07.023. */
 static void store_load(struct opxy_master *m, bool established, unsigned slot)
 {
 	struct s02_store_slot run = { established, slot, { 0u, 0u, 0u }, false };
 
 	run.good = established && opxy_stream_good(slot, &run.rec);
 	opxy_boot_store_load(m, &run);
+	s07_power_settings(&m->psoc, m->sv.store.power_confirm, m->sv.store.auto_off);
 }
 #endif
 

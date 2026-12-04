@@ -58,6 +58,11 @@
    "name": "mtp-two-items",
    "OP-XY": true,
    "OP-1F": false
+  },
+  {
+   "name": "power-settings",
+   "OP-XY": true,
+   "OP-1F": false
   }
  ]
 }

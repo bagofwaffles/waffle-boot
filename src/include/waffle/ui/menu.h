@@ -50,7 +50,8 @@ enum s15_screen {
 	S15_SCR_BRIDGE,     /* S-15.200: a host has the PSoC link; no key acts */
 	S15_SCR_KEY,        /* S-15.206: the trusted key: the unit's keys alone */
 	S15_SCR_KEY_DONE,   /* S-15.206: a removal's result: digit 8 alone acts */
-	S15_SCR_BATTERY     /* S-15.208: Device Info's Battery page */
+	S15_SCR_BATTERY,    /* S-15.208: Device Info's Battery page */
+	S15_SCR_POWER       /* S-15.209: Settings' 4: the power settings */
 };
 
 /* S-15.206: a trusted key's bytes (S-02.114, S-10c.138). */
@@ -334,6 +335,12 @@ struct s15_env_ops {
 	 * stored afterwards, also after a failed or refused save. NULL: no
 	 * trusted key in this build, and Developer has no item for it. */
 	enum s15_store_save (*key_save)(void *ctx, const uint8_t *key, size_t n, bool *set);
+	/* S-07.089, S-15.209: the power settings in force, given to the PSoC
+	 * on every change, saved or not. NULL: no Power item (the test OS). */
+	void (*power_set)(void *ctx, bool confirm, uint8_t minutes);
+	/* S-15.209: whether the PSoC keeps them (an answer seen this start);
+	 * false: no Power item. */
+	bool (*power_ready)(void *ctx);
 };
 
 /* What the upgrade screen is doing (S-15.103). */
@@ -390,6 +397,8 @@ struct s15_menu {
 	bool start_menu;           /* S-15.175 */
 	bool host_link;            /* the host link answers */
 	bool host_no_hold;         /* S-15.202: approved with no hold, this start */
+	bool power_confirm;        /* S-15.210 */
+	uint8_t auto_off;          /* S-15.211: minutes, 0 for off */
 
 	/* S-15.206, S-15.207: the trusted key */
 	bool key_set;              /* one is stored */
