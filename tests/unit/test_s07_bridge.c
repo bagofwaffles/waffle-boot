@@ -144,7 +144,7 @@ static void test_leave(void)
 	for (size_t i = 0; i < rig.nitems; i++)
 		if (!rig.item[i].raw && rig.item[i].id == ID_REPORT)
 			CHECK_MEM(rig.item[i].d, rig.item[i].len,
-				  ((const uint8_t[]){ 0x3C, 0xFF, 0x02 }), 3u);
+				  ((const uint8_t[]){ 0x3C, 0x80, 0x02 }), 3u);
 
 	t_case = "leave: a silent PSoC, at least 2 s, no exit packet";
 	setup();

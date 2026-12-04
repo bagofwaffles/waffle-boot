@@ -172,7 +172,7 @@ void s13c_adopt(struct s13c_panel *p, const struct s13c_bus *bus,
  * the identification registers, initialize (with the digital-gamma load
  * when gamma), write the visible window black and turn the display on. The
  * second and later calls send nothing (one initialization per run). PSoC
- * message 0x51 {00 00 00} must precede it; {3C FF 02} for held mode
+ * message 0x51 {00 00 00} must precede it; {3C 80 02} for held mode
  * follows it (S-13c.019).
  */
 int s13c_start(struct s13c_panel *p, bool gamma);
@@ -200,7 +200,7 @@ bool s13c_frame_stop(struct s13c_panel *p);
  * S-05.004, S-13c.012, S-13c.020: the hand-over frame, before the OS is
  * read. The digital-gamma tables and B9 42 E0 unless on, then a frame
  * sent at once whose rows row(ctx, r, out) gives (S13C_ROW_BYTES each,
- * r = 0..479), ended before it returns. 0x51 {3C FF 32} follows it
+ * r = 0..479), ended before it returns. 0x51 {3C 80 32} follows it
  * (S-13c.019). A load that fails goes on to held mode's frames.
  */
 int s13c_boot_frame(struct s13c_panel *p,

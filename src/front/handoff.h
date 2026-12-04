@@ -115,7 +115,7 @@
 #define FR_HO_GREET_WAITED  0x0002u	/* S-07.021's exit packet and wait ran */
 #define FR_HO_KEYS_REPLIED  0x0004u	/* a 0x41 reply came (S-07.032) */
 #define FR_HO_PANEL_UP      0x0008u	/* the panel started, the logo frame sent */
-#define FR_HO_PANEL_LIT     0x0010u	/* 0x51 {3C FF 02} sent after it */
+#define FR_HO_PANEL_LIT     0x0010u	/* 0x51 {3C 80 02} sent after it */
 #define FR_HO_CHARGE_WAITED 0x0020u	/* the charge wait ran (S-07.054) */
 #define FR_HO_POWER_KNOWN   0x0040u	/* power_state holds a reported state */
 #define FR_HO_SUBSCRIBED    0x0080u	/* 0x43 {01 01} sent (S-07.025) */
@@ -151,7 +151,7 @@ enum fr_stamp {
 	FR_STAMP_INIT_DDR,	/* the DDR controller up */
 	FR_STAMP_ENTRY,		/* the front's entry after the stream */
 	FR_STAMP_GREETED,	/* the greeting done (or given up) */
-	FR_STAMP_LOGO,		/* the logo lit (0x51 {3C FF 02} queued) */
+	FR_STAMP_LOGO,		/* the logo lit (0x51 {3C 80 02} queued) */
 	FR_STAMP_KEYS,		/* the key status read */
 	FR_STAMP_HANDOFF	/* the image checked, just before the jump */
 };

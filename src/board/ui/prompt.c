@@ -6,7 +6,7 @@
  *
  * The prompt comes after the slave's init session, and before S-05.003's
  * PMIC step and the hand-over frame. Its frame is drawn in the console's
- * frame under the title Boot, lit by the early logo's 0x51 {3C FF 02}
+ * frame under the title Boot, lit by the early logo's 0x51 {3C 80 02}
  * (S-13c.019: the prompt sends no 0x51 of its own). While it waits the
  * PSoC's messages are handled as S-07.076 says, with the boot ops of
  * S-10c.045 (board/ui/services.c, host_boot_start); nothing is written to any

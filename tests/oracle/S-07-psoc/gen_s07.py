@@ -567,7 +567,7 @@ def transcripts():
     ts.append(T('pmic_set', ['S-07.061'], 'The PMIC read returns 0x9F: written 0xFF.', {},
                 {'rules': [{'on': '0x73', 'send': [{'id': '0x73', 'payload': '03109f'}]}]}))
     ts.append(T('pmic_silent', ['S-07.061'], 'The PMIC read gets no reply.', {}, {'rules': [{'on': '0x73', 'send': []}]},
-                lambda ev: chk(fm(ev, 0x73), fm(ev, 0x51, '3cff32'), 100, None, 'S-07.061: the read waits 100 ms')))
+                lambda ev: chk(fm(ev, 0x73), fm(ev, 0x51, '3c8032'), 100, None, 'S-07.061: the read waits 100 ms')))
     ts.append(T('pmic_short', ['S-07.061', 'S-07.079'], 'The PMIC read is answered with a 2-byte payload: as no '
                 'reply.', {}, {'rules': [{'on': '0x73', 'send': [{'id': '0x73', 'payload': '0310'}]}]}))
     ts.append(T('short_payloads', ['S-07.051', 'S-07.079'], 'Held mode in state 0x10; the PSoC sends 0x31 with an '
@@ -700,7 +700,7 @@ def trace_rules_vectors(built):
     chg = charge_led_1f_vectors()
     pass_1f = [('plain', 0x05, '0104'), ('plain', 0x30, ''), ('plain', 0x36, ''), ('plain', 0x51, '000000'),
                ('request', 0x36, ''), ('request', 0x30, ''), ('request', 0x41, ''), ('plain', 0x43, '0101'),
-               ('plain', 0x02, 'aa'), ('plain', 0x51, '3cff32')]
+               ('plain', 0x02, 'aa'), ('plain', 0x51, '3c8032')]
     pass_1f += [('plain', 0x40, f['payload']) for f in leds['forms']['bar'] + leds['forms']['rgb']]
     pass_1f += [('plain', 0x40, p) for k in leds['key_test'] for p in k['sent']]
     pass_1f += [('plain', 0x40, s['payload']) for s in chg['steady']]

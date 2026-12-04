@@ -352,7 +352,7 @@ class Checker:
     def rule_lines(self):
         """S-13c.025: each line under the logo comes in held mode's start (never on the boot path) while the
         panel shows the early logo frame or the hand-over frame: the last frame before it is the early logo
-        frame, or a frame that 0x51 3C FF 32 followed before the line. Its bytes are whole (S-13c.016's rule
+        frame, or a frame that 0x51 3C 80 32 followed before the line. Its bytes are whole (S-13c.016's rule
         for its band); S-13c.014's window is set again before the next frame (rule frames)."""
         early = self.early_logo()
         if 'recovery' in self.expect:
@@ -372,7 +372,7 @@ class Checker:
                 self.err('lines', 'S-13c.025', 'line at %d ns before any frame' % x.t)
                 continue
             last = prior[-1]
-            bright = any(p == bytes.fromhex('3cff32') and last.t_end < t < x.t for t, p in self.tr.msg51)
+            bright = any(p == bytes.fromhex('3c8032') and last.t_end < t < x.t for t, p in self.tr.msg51)
             if last is not early and not bright:
                 self.err('lines', 'S-13c.025', 'line at %d ns after the frame at %d ns, which is neither the early '
                          'logo frame nor the hand-over frame' % (x.t, last.t))
@@ -466,12 +466,12 @@ class Checker:
                 self.err('once', 'S-13c.013', '%02X sent %d times in one run' % (c, n))
 
     def held_t(self):
-        """Held mode's start: MARK held, or else the first 0x51 3C FF 02 after DISPON that is not the early
+        """Held mode's start: MARK held, or else the first 0x51 3C 80 02 after DISPON that is not the early
         logo's; None without one."""
         if 'held' in self.tr.marks:
             return self.tr.marks['held']
         don = self.first(DISPON, self.boot_t())
-        lit = [t for t, p in self.tr.msg51 if p == bytes.fromhex('3cff02') and don is not None and t > don.t]
+        lit = [t for t, p in self.tr.msg51 if p == bytes.fromhex('3c8002') and don is not None and t > don.t]
         early = self.early_logo()
         if early is not None and len(lit) > 1 and lit[0] > early.t_end:
             return lit[1]
@@ -605,7 +605,7 @@ class Checker:
                 self.err('msg51', 'S-13c.019', '0x51 00 00 00 after another 0x51')
         greet = sorted(self.tr.greetings)
         for t, p in m:
-            if p == bytes.fromhex('3cff02') and greet and greet[0] <= t:
+            if p == bytes.fromhex('3c8002') and greet and greet[0] <= t:
                 greet.pop(0)              # the answer to a PSoC greeting
                 continue
             if p != b'\0\0\0' and (don is None or t < don.t):
@@ -613,11 +613,11 @@ class Checker:
         if 'boot' in self.expect and self.frames:
             last = self.frames[-1][0]
             ho = self.tr.handover[0] if self.tr.handover else None
-            if not any(p == bytes.fromhex('3cff32') and t > last.t_end and (ho is None or t < ho) for t, p in m):
-                self.err('msg51', 'S-13c.019', 'no 0x51 3C FF 32 between the hand-over frame and the kernel call')
+            if not any(p == bytes.fromhex('3c8032') and t > last.t_end and (ho is None or t < ho) for t, p in m):
+                self.err('msg51', 'S-13c.019', 'no 0x51 3C 80 32 between the hand-over frame and the kernel call')
         if 'held' in self.expect or 'fail' in self.expect:
-            if not any(p == bytes.fromhex('3cff02') and don is not None and t > don.t for t, p in m):
-                self.err('msg51', 'S-13c.019', 'no 0x51 3C FF 02 after DISPON on entering held mode')
+            if not any(p == bytes.fromhex('3c8002') and don is not None and t > don.t for t, p in m):
+                self.err('msg51', 'S-13c.019', 'no 0x51 3C 80 02 after DISPON on entering held mode')
         self.check_early_logo(m, don)
         self.check_prompt(don)
         if 'poweroff' in self.expect:
@@ -642,17 +642,17 @@ class Checker:
             self.err('msg51', 'S-13c.019', 'no frame after MARK prompt (the boot prompt)')
             return
         first = shown[0]
-        if not any(p == bytes.fromhex('3cff02') and don is not None and don.t < t < first.t
+        if not any(p == bytes.fromhex('3c8002') and don is not None and don.t < t < first.t
                    for t, p in self.tr.msg51):
-            self.err('msg51', 'S-13c.019', 'no 0x51 3C FF 02 between DISPON and the boot prompt\'s frame at %d ns'
+            self.err('msg51', 'S-13c.019', 'no 0x51 3C 80 02 between DISPON and the boot prompt\'s frame at %d ns'
                      % first.t)
-        if any(p == bytes.fromhex('3cff32') and t < first.t_end for t, p in self.tr.msg51):
-            self.err('msg51', 'S-13c.019', '0x51 3C FF 32 before the end of the boot prompt\'s frame')
+        if any(p == bytes.fromhex('3c8032') and t < first.t_end for t, p in self.tr.msg51):
+            self.err('msg51', 'S-13c.019', '0x51 3C 80 32 before the end of the boot prompt\'s frame')
         if 'boot' in self.expect and self.frames[-1][0] is first:
             self.err('msg51', 'S-13c.019', 'the boot prompt is the last frame: no hand-over frame follows it')
         if ('held' in self.expect or 'fail' in self.expect) and not any(
-                p == bytes.fromhex('3cff02') and t > first.t_end for t, p in self.tr.msg51):
-            self.err('msg51', 'S-13c.019', 'no 0x51 3C FF 02 for held mode after the boot prompt\'s frame')
+                p == bytes.fromhex('3c8002') and t > first.t_end for t, p in self.tr.msg51):
+            self.err('msg51', 'S-13c.019', 'no 0x51 3C 80 02 for held mode after the boot prompt\'s frame')
 
     def check_early_logo(self, m, don):
         """S-05.004, S-13c.019: the early logo frame (early_logo()) and the 0x51 messages around it."""
@@ -666,12 +666,12 @@ class Checker:
         later = [x for x, _ in self.frames if x.t > early.t]
         nxt = later[0].t if later else None
         lit = max(early.t_end, don.t if don is not None else early.t_end)
-        if not any(p == bytes.fromhex('3cff02') and t > lit and (nxt is None or t < nxt) for t, p in m):
-            self.err('msg51', 'S-13c.019', 'no 0x51 3C FF 02 between the early logo frame\'s end (and DISPON) '
+        if not any(p == bytes.fromhex('3c8002') and t > lit and (nxt is None or t < nxt) for t, p in m):
+            self.err('msg51', 'S-13c.019', 'no 0x51 3C 80 02 between the early logo frame\'s end (and DISPON) '
                      'and the next frame')
         greet = sorted(self.tr.greetings)
         for t, p in m:
-            if p == bytes.fromhex('3cff02') and greet and greet[0] <= t:
+            if p == bytes.fromhex('3c8002') and greet and greet[0] <= t:
                 greet.pop(0)
                 continue
             if p != b'\0\0\0' and t <= early.t_end:

@@ -58,7 +58,7 @@ static void loading_line(struct fr_start *s)
 	fr_panel_line(&s->panel, s->hw->frame);
 }
 
-/* 0x51 {3C FF 02} after the frame's last byte (S-13c.019, S-05.004). */
+/* 0x51 {3C 80 02} after the frame's last byte (S-13c.019, S-05.004). */
 static void light(struct fr_start *s, struct fr_handoff *ho)
 {
 	if (!s->panel_up || s->lit)

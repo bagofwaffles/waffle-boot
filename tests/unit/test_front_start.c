@@ -703,7 +703,7 @@ static void test_normal_order(void)
 		{ 0x30, 0, 0, 0, 0, false, 0, 0 }, { 0x36, 0, 0, 0, 0, false, 0, 0 },
 		{ 0x51, 3, 0x00, 0x00, 0x00, false, 0, 0 },
 		{ 0x36, 0, 0, 0, 0, true, 0, 0 }, { 0x30, 0, 0, 0, 0, true, 0, 0 },
-		{ 0x51, 3, 0x3C, 0xFF, 0x02, false, 0, 0 },
+		{ 0x51, 3, 0x3C, 0x80, 0x02, false, 0, 0 },
 		{ 0x43, 2, 0x01, 0x01, 0x00, false, 0, 0 },
 		{ 0x41, 0, 0, 0, 0, true, 0, 0 },
 	};
@@ -817,7 +817,7 @@ static unsigned next_sent(unsigned from, uint8_t id, uint8_t p0)
 
 /* S-07.076, the front's point: a ping and a greeting that arrive while the
  * image is checked are answered before the jump: the ping 0x02, the
- * greeting S-07.024's answer, the re-greeting, 0x51 {3C FF 02}, 0x43
+ * greeting S-07.024's answer, the re-greeting, 0x51 {3C 80 02}, 0x43
  * {01 01} and 0x06 {40}, in that order; the record's sequence number and
  * flags are the link's after them. */
 static void test_inbox_before_jump(void)
@@ -842,7 +842,7 @@ static void test_inbox_before_jump(void)
 	CHECK(pong < psoc.n_log && greet < psoc.n_log && held < psoc.n_log && sub < psoc.n_log &&
 	      ok < psoc.n_log);
 	CHECK(psoc.log[pong].len == 2u && psoc.log[pong].p1 == 0x78u);
-	CHECK(psoc.log[held].p1 == 0xFFu && psoc.log[held].p2 == 0x02u);
+	CHECK(psoc.log[held].p1 == 0x80u && psoc.log[held].p2 == 0x02u);
 	CHECK(ok == psoc.n_log - 1u || next_sent(ok + 1u, 0x06u, 0x40u) == psoc.n_log);
 	CHECK(ho.psoc_seq == st.psoc.seq);
 	CHECK((ho.flags & (FR_HO_GREETED | FR_HO_SUBSCRIBED)) == (FR_HO_GREETED | FR_HO_SUBSCRIBED));
@@ -903,7 +903,7 @@ static void test_no_panel(void)
 	CHECK(panel_bytes == 0u);
 	CHECK((ho.flags & (FR_HO_PANEL_UP | FR_HO_PANEL_LIT)) == 0u);
 	CHECK(psoc.keys_at / 1000u < SILENT_BOUND_MS - 150u);
-	/* With nothing to light, no {3C FF 02}. */
+	/* With nothing to light, no {3C 80 02}. */
 	for (unsigned i = 0; i < psoc.n_log; i++)
 		CHECK(!(psoc.log[i].id == 0x51u && psoc.log[i].p0 == 0x3Cu));
 }
@@ -2987,7 +2987,7 @@ static uint64_t report_order(uint8_t p0, uint8_t p2, uint64_t from)
 /*
  * S-13c.010, S-13c.019, S-13c.022 in the start: the logo frame goes out
  * with the display off, every byte of it before DISPON, the run's one;
- * 0x51 {3C FF 02} follows DISPON. A power-off reported at the start comes
+ * 0x51 {3C 80 02} follows DISPON. A power-off reported at the start comes
  * after the frame (the frame precedes the greeting): 0x51 {00 00 02} after
  * the panel's last byte, and nothing to the panel after it, no DISPOFF
  * and no frame. Recovery's first screen is a later frame: no second
@@ -3139,7 +3139,7 @@ static void test_rec_trial(void)
 		CHECK(!wrote_in(FR_RECORD_OFF(0), FR_RECORD_OFF(0) + FR_SECTOR));
 		CHECK(screen_says(&st.screen, "Done: slot 2 written for one trial"));
 		CHECK(screen_says(&st.screen, "If it does not start, switch off and on: slot 1 boots"));
-		CHECK(strcmp(st.screen.status_right, "v1.0.0 F23") == 0);
+		CHECK(strcmp(st.screen.status_right, "v1.0.0 F24") == 0);
 
 		/* the trial start */
 		CHECK(first_stage() == 1u);

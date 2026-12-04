@@ -211,12 +211,12 @@ int s07_pmic(struct s07_psoc *p);
 
 /* S-07.065 phase reports. */
 #define S07_REPORT_START 0	/* {00 00 00} */
-#define S07_REPORT_HELD 1	/* {3C FF 02} */
-#define S07_REPORT_BOOT 2	/* {3C FF 32} */
+#define S07_REPORT_HELD 1	/* {3C 80 02} */
+#define S07_REPORT_BOOT 2	/* {3C 80 32} */
 #define S07_REPORT_SHUTDOWN 3	/* {00 00 02} */
 void s07_report(struct s07_psoc *p, int which);
 
-/* S-07.071: the PMIC sequence (where there is one) then {3C FF 32}; then
+/* S-07.071: the PMIC sequence (where there is one) then {3C 80 32}; then
  * only log lines. */
 int s07_handover(struct s07_psoc *p);
 

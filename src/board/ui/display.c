@@ -7,7 +7,7 @@
  *
  * The frame buffer is the first frame of OPXY_FRAMES_START. The PSoC's
  * messages around the display (S-13c.019) stay the board's: the start-up
- * report before held mode's start, {3C FF 32} after the boot logo, and
+ * report before held mode's start, {3C 80 32} after the boot logo, and
  * {00 00 02} after the power-off's last frame has ended
  * (s07_shutdown_reports() follows the power-off hook).
  */

@@ -1138,7 +1138,7 @@ static void test_ping(void)
 
 static void test_regreet(void)
 {
-	static const uint8_t ok[1] = { 0x40 }, held[3] = { 0x3C, 0xFF, 0x02 },
+	static const uint8_t ok[1] = { 0x40 }, held[3] = { 0x3C, 0x80, 0x02 },
 			     sub[2] = { 0x01, 0x01 }, hi[1] = { 0x01 };
 
 	/* before the subscription: 0x06 {40} only */
@@ -1146,7 +1146,7 @@ static void test_regreet(void)
 	psoc_at(fk.now + 1 * MS, 0x41, 0x05, hi, 1);
 	CHECK(fr_psoc_sleep(&psoc, 10 * MS) == FR_PSOC_OK);
 	CHECK(fk.nout == 1 && is(&fk.out[0], 0x14, 0x06, ok, 1));
-	/* after it: greeting, {3C FF 02}, 0x43, then 0x06 {40} */
+	/* after it: greeting, {3C 80 02}, 0x43, then 0x06 {40} */
 	setup();
 	fr_psoc_subscribe(&psoc);
 	CHECK(is(&fk.out[0], 0x14, 0x43, sub, 2) && psoc.started);

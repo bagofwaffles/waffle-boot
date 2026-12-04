@@ -14,8 +14,8 @@
  * through the frame buffer.
  *
  * The PSoC's brightness messages (S-13c.019) are S-07's and the board's:
- * 0x51 {00 00 00} before wb_display_start(), {3C FF 02} after it for held
- * mode, {3C FF 32} after wb_display_boot_logo(), {00 00 02} after
+ * 0x51 {00 00 00} before wb_display_start(), {3C 80 02} after it for held
+ * mode, {3C 80 32} after wb_display_boot_logo(), {00 00 02} after
  * wb_display_poweroff().
  */
 #ifndef WAFFLE_DISPLAY_DISPLAY_H

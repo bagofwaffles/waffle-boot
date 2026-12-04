@@ -34,7 +34,7 @@ TABLE1 = [
     (0x41, 'request', ['']),
     (0x43, 'plain', ['0101']),
     (0x48, 'plain', ['01']),
-    (0x51, 'plain', ['000000', '3cff02', '3cff32', '000002']),
+    (0x51, 'plain', ['000000', '3c8002', '3c8032', '000002']),
     (0x70, 'plain', ['01', '00']),
     (0x71, 'plain', ['03....']),
     (0x73, 'request', ['03..', '12..']),
@@ -729,7 +729,7 @@ class Sim:
             if self.started:
                 if not self.greet_sequence():
                     pass                            # logged
-                self.send(0x51, b'\x3c\xff\x02')
+                self.send(0x51, b'\x3c\x80\x02')
                 self.send(0x43, b'\x01\x01')
             self.send(0x06, b'\x40')
             self.greeted = True
@@ -894,7 +894,7 @@ class Sim:
                 self.held()
                 return
             self.pmic()
-            self.send(0x51, b'\x3c\xff\x32')
+            self.send(0x51, b'\x3c\x80\x32')
             if self.setup.get('os_loads', True):
                 self.sleep(self.setup.get('tail_ms', 50))
                 if self.k['poll_before_os']:
@@ -944,7 +944,7 @@ class Sim:
     def held(self):
         self.in_held = True
         self.request(0x09)
-        self.send(0x51, b'\x3c\xff\x02')
+        self.send(0x51, b'\x3c\x80\x02')
         end = self.setup.get('end_ms', self.t + 200)
         first = True
         while self.t < end:

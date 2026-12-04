@@ -170,7 +170,7 @@ def logo_runs():
 def logo_before_dispon(b, how):
     """S-13c.010's logo form: the early logo frame with the display off, then DISPON after its last byte.
     how: True; 'twice' (a second frame before DISPON); 'other' (another image before DISPON, the logo after
-    it); 'dispon_early' (DISPON among the frame's bytes); 'lit_before_dispon' (0x51 3C FF 02 before DISPON)."""
+    it); 'dispon_early' (DISPON among the frame's bytes); 'lit_before_dispon' (0x51 3C 80 02 before DISPON)."""
     runs = logo_runs()
     if how == 'dispon_early':
         b.cmd(0x2C)
@@ -190,7 +190,7 @@ def logo_before_dispon(b, how):
         frame(b, runs=runs)
     if how == 'lit_before_dispon':
         b.wait(100 * US)
-        b.ev('MSG51', '3C FF 02')
+        b.ev('MSG51', '3C 80 02')
         b.wait(100 * US)
     b.cmd(0x29)
 
@@ -285,10 +285,10 @@ def build(path='boot', handshake=True, reads=True, **o):
         b.wait(1 * MS)
         b.ev('GREETING')
         b.wait(200 * US)
-        b.ev('MSG51', '3C FF 02')
+        b.ev('MSG51', '3C 80 02')
     if o.get('msg51_early'):
         b.wait(1 * MS)
-        b.ev('MSG51', '3C FF 32')
+        b.ev('MSG51', '3C 80 32')
     rises, lvl = [], 1                         # rising edges of the RESET level
     for l in sorted(b.lines, key=lambda l: int(l.split('\t', 1)[0])):
         f = l.split('\t')
@@ -329,10 +329,10 @@ def build(path='boot', handshake=True, reads=True, **o):
     lf = o.get('logo_first')
     if early != 'none':
         # S-05.004, S-13c.019: after the key status, the early logo frame, lit by
-        # 0x51 3C FF 02 after its last byte; then the slave's stream and start-up.
+        # 0x51 3C 80 02 after its last byte; then the slave's stream and start-up.
         b.wait(1 * MS)
         if early == 'first':
-            b.ev('MSG51', '3C FF 02')
+            b.ev('MSG51', '3C 80 02')
             b.wait(100 * US)
         if lf:
             logo_before_dispon(b, lf)
@@ -340,7 +340,7 @@ def build(path='boot', handshake=True, reads=True, **o):
             frame(b, runs=None if early == 'image' else logo_runs())
         b.wait(100 * US)
         if early in ('lit', 'image') and o.get('prompt') != 'dark':
-            b.ev('MSG51', '3C FF 02')
+            b.ev('MSG51', '3C 80 02')
         if o.get('extra'):
             # a frame of its own between the early logo frame and held mode (S-13c.019)
             b.wait(1 * MS)
@@ -353,13 +353,13 @@ def build(path='boot', handshake=True, reads=True, **o):
     if path == 'recovery':
         return recovery(b, o, expect)
     if o.get('prompt'):
-        # S-05.025, S-13c.019: a boot prompt, lit by the early logo's 3C FF 02, before
+        # S-05.025, S-13c.019: a boot prompt, lit by the early logo's 3C 80 02, before
         # the hand-over frame or held mode; waits for a key
         b.wait(1 * MS)
         b.ev('MARK', 'prompt')
         b.wait(100 * US)
         if o['prompt'] == 'bright_first':
-            b.ev('MSG51', '3C FF 32')
+            b.ev('MSG51', '3C 80 32')
             b.wait(1 * MS)
         frame(b)
         b.wait(3000 * MS)
@@ -378,7 +378,7 @@ def build(path='boot', handshake=True, reads=True, **o):
         return b.text(), ['poweroff']
     if path in ('boot', 'fail') and o.get('prompt') == 'last':
         b.wait(100 * US)
-        b.ev('MSG51', '3C FF 32')
+        b.ev('MSG51', '3C 80 32')
         b.wait(10 * MS)
         rec = o.get('record', record(reset_ms))
         b.ev('HANDOVER', 'now_ms=%d' % (b.t // MS), 'record=%s' % rec.hex().upper())
@@ -407,7 +407,7 @@ def build(path='boot', handshake=True, reads=True, **o):
             b.wait(10 * US)
             b.cmd(0x2A, hx('00 31 01 10'))
         b.wait(100 * US)
-        b.ev('MSG51', '3C FF 32')
+        b.ev('MSG51', '3C 80 32')
         b.wait(10 * MS)
         if path == 'boot':
             now_ms = b.t // MS
@@ -423,7 +423,7 @@ def build(path='boot', handshake=True, reads=True, **o):
         logo_line(b, line)
         b.wait(4000 * MS)
     if not o.get('held_dark'):
-        b.ev('MSG51', '3C FF 02')
+        b.ev('MSG51', '3C 80 02')
     b.ev('MARK', 'held')
     if o.get('held_plan') is not None:
         # S-13c.017 TE-miss vectors: (kind, ns after MARK held); 'te' is a TE rising edge, 'frame' a frame start
@@ -463,7 +463,7 @@ def build(path='boot', handshake=True, reads=True, **o):
         # 'frame' (a frame after it); 'in_frame' (the power-off comes 5 ms into a frame, which ends; the
         # message follows its last byte); 'msg_in_frame' (as in_frame, the message 1 ms after the power-off,
         # among the frame's bytes); 'handover' (a restart, S-05.033, that still sends the hand-over frame,
-        # 3C FF 32 and the kernel call after it)
+        # 3C 80 32 and the kernel call after it)
         how = o['poweroff']
         expect.append('poweroff')
         b.at(te0 + 4 * period)
@@ -488,7 +488,7 @@ def build(path='boot', handshake=True, reads=True, **o):
             b.wait(30 * MS)
             frame(b, runs=logo_runs())
             b.wait(100 * US)
-            b.ev('MSG51', '3C FF 32')
+            b.ev('MSG51', '3C 80 32')
             b.wait(10 * MS)
             b.ev('HANDOVER', 'now_ms=%d' % (b.t // MS), 'record=%s' % record(reset_ms).hex().upper())
     return b.text(), expect
@@ -700,7 +700,7 @@ VECTORS = {
                                         'S-13c.010, S-13c.022'),
     # the logo form's failures: a first frame that leaves visible column 49 unwritten; DISPON among its
     # bytes; another image before DISPON with the logo after it; a second frame before DISPON; 0x51
-    # 3C FF 02 before DISPON, or before the frame; never lit; a frame after the power-off
+    # 3C 80 02 before DISPON, or before the frame; never lit; a frame after the power-off
     'bad_logo_first_window': (dict(path='boot', logo_first=True, window=hx('00 32 01 11')), 'prefill',
                               'S-13c.010'),
     'bad_logo_first_dispon_early': (dict(path='boot', logo_first='dispon_early'), 'prefill', 'S-13c.010'),
