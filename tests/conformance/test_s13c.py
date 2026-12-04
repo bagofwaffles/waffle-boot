@@ -105,7 +105,7 @@ class Boot(Base):
         c = self.check(lines, ['boot'], handover_sha())
         self.assertEqual(frames, 0)          # the hand-over frame is written by the CPU
         ho = c.tr.handover[0]
-        boot_msgs = [t for t, m in c.tr.msg51 if m == bytes([0x3C, 0xFF, 0x32])]
+        boot_msgs = [t for t, m in c.tr.msg51 if m == bytes([0x3C, 0x80, 0x32])]
         self.assertEqual(len(boot_msgs), 1)
         self.assertGreater(boot_msgs[0], max(x.t_end or x.t for x in c.tr.txns))
         self.assertLess(boot_msgs[0], ho)
@@ -129,9 +129,9 @@ class Boot(Base):
 
     @scenario('S-13c/D-PROMPT')
     def test_prompt(self):
-        """S-05.025, S-13c.019: the boot prompt's frame after MARK prompt, lit by the early logo's 3C FF 02,
-        no 3C FF 32 before its end; with digit 1 the hand-over frame follows it (rule msg51, vector
-        good_boot_prompt), with digit 2 held mode's 3C FF 02 (good_prompt_then_held)."""
+        """S-05.025, S-13c.019: the boot prompt's frame after MARK prompt, lit by the early logo's 3C 80 02,
+        no 3C 80 32 before its end; with digit 1 the hand-over frame follows it (rule msg51, vector
+        good_boot_prompt), with digit 2 held mode's 3C 80 02 (good_prompt_then_held)."""
         lines, frames, _ = trace('prompt_boot', 'boot', prompt=1)
         c = self.check(lines, ['boot'], handover_sha())
         self.assertEqual(frames, 1)                          # the prompt's; the logo frames are the CPU's
@@ -222,7 +222,7 @@ class Held(Base):
         """D-CONTINUE: Continue to the OS is a restart. Held mode, the restarting view sent whole, the 750 ms
         hold, then the restart's shutdown (MARK poweroff); check_trace --expect held,poweroff passes. The view
         is the last frame and the last thing sent, and ends at least 750 ms before the mark; no hand-over
-        frame, no 0x51 3C FF 32 and no kernel call in the run."""
+        frame, no 0x51 3C 80 32 and no kernel call in the run."""
         for frames in (1, 4):
             with self.subTest(frames=frames):
                 lines, sent, _ = trace('cont_%d' % frames, 'held', frames=frames, cont=1)
@@ -232,7 +232,7 @@ class Held(Base):
                 last = c.frames[-1][0]
                 self.assertIs(c.tr.txns[-1], last)
                 self.assertGreaterEqual(mark - last.t_end, 750 * MS)
-                self.assertEqual([m for _, m in c.tr.msg51 if m == bytes([0x3C, 0xFF, 0x32])], [])
+                self.assertEqual([m for _, m in c.tr.msg51 if m == bytes([0x3C, 0x80, 0x32])], [])
                 self.assertIsNone(c.tr.handover)
 
     def off_state(self, c):

@@ -63,7 +63,7 @@ enum boot_time_id {
 	 * for the same reason. */
 	BOOT_TIME_HANDOFF,		/* the hand-over begun: the pre-load next */
 	BOOT_TIME_PMIC,			/* the pre-load's PMIC step done */
-	BOOT_TIME_BOOT_REPORT,		/* the logo redrawn, 0x51 {3C FF 32} queued; the
+	BOOT_TIME_BOOT_REPORT,		/* the logo redrawn, 0x51 {3C 80 32} queued; the
 					 * drain next */
 	BOOT_TIME_COPY_CRC,		/* the OS image's CRC computed (S-03.044) */
 	BOOT_TIME_RELEASE_SENT,		/* the log tidied: the release request next */

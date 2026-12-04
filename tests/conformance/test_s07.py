@@ -408,7 +408,7 @@ class Continue(unittest.TestCase):
     @requirement('S-07.045', 'S-07.067', 'S-07.071', 'S-07.072', 'S-05.033')
     def test_continue_restart(self):
         """Transcript continue_restart: its master items in order and every timing check (s07_model.timed_check);
-        the key test's end, then the shutdown reports last; no PMIC sequence and no 0x51 {3C FF 32}."""
+        the key test's end, then the shutdown reports last; no PMIC sequence and no 0x51 {3C 80 32}."""
         t = transcript('continue_restart')
         events, _, rc, _ = cosim(t)
         self.assertEqual(rc, 0)
@@ -417,7 +417,7 @@ class Continue(unittest.TestCase):
         self.assertEqual(k, [x for _, x in m.master_items(m.run_transcript(t, unlock=gen.SYNTH_UNLOCK))])
         self.assertEqual([x[1:] for x in k[-2:]], [(0x51, b'\x00\x00\x02'), (0x40, b'\x01')])
         self.assertNotIn((0x70, b'\x01'), [x[1:] for x in k])
-        self.assertNotIn((0x51, b'\x3c\xff\x32'), [x[1:] for x in k])
+        self.assertNotIn((0x51, b'\x3c\x80\x32'), [x[1:] for x in k])
 
 
 if __name__ == '__main__':

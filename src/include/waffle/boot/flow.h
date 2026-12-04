@@ -153,7 +153,7 @@ struct boot_held_ops {
 	void (*nordic_greeting)(void *ctx);
 	/* S-17.021: the PSoC info request 0x09. */
 	void (*psoc_info)(void *ctx);
-	/* S-04.061: 0x51 {3C FF 02}. */
+	/* S-04.061: 0x51 {3C 80 02}. */
 	void (*psoc_held_state)(void *ctx);
 	/* S-07.043 and the rest of held mode: the service loop. Does not
 	 * return on the target. */

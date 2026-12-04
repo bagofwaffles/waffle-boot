@@ -416,7 +416,7 @@ struct opxy_master {
 	uint16_t strap;			/* S-13b.001 */
 	uint16_t boot_reason;		/* S-04.004: the reason this boot took */
 	bool debug_key;			/* S-07.032's debug at start (S-10a) */
-	/* S-13c.019: 0x51 {3C FF 02} sent after DISPON */
+	/* S-13c.019: 0x51 {3C 80 02} sent after DISPON */
 	bool display_lit;
 	/* S-01.002: the running slot as the boot established it, kept by
 	 * the slave's start for the status bar and the prompt's Running
@@ -486,7 +486,7 @@ struct opxy_master {
 
 /* The frozen front's own version, as its recovery HELLO gives it; outside
  * the front's boundary, so tests/unit/test_board_devhost.c holds it equal. */
-#define OPXY_FRONT_VERSION 23u
+#define OPXY_FRONT_VERSION 24u
 
 /*
  * The front's hand-off record (front/handoff.h) at FR_HANDOFF_ADDR, whole:
@@ -757,7 +757,7 @@ void opxy_install_interrupted(struct opxy_master *m);
 /*
  * S-05.025, S-15.180 (src/board/ui/prompt.c, a build with the prompt):
  * the boot master's boot_prompt op. The prompt's frame, lit by the early
- * logo's 0x51 {3C FF 02}; while it waits the PSoC's messages are handled
+ * logo's 0x51 {3C 80 02}; while it waits the PSoC's messages are handled
  * (S-07.076), nothing is written and no bridge request is made. Returns BOOT_PROMPT_START or BOOT_PROMPT_HELD;
  * a power-off the PSoC reports does not return (S-07.051).
  */

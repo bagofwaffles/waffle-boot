@@ -209,12 +209,12 @@ def _():
     lines = ['0\tRESET\t1', '100\tCS\t0', '200\tCMD\t2A', '300\tDATA\t00 31 01 0E\tend=600',
              '700\tCMD\t2C', '800\tRUN\t3\tABCD\tend=1300', '1400\tCS\t1', '1500\tCMD\t11',
              '1600\tCS\t0', '1700\tCMD\tD3', '1800\tREAD\t00', '1900\tREAD\t77', '2000\tTE\t1',
-             '2100\tMSG51\t3C FF 02', '2200\tMARK\theld', '2300\tCMD!\t29']
+             '2100\tMSG51\t3C 80 02', '2200\tMARK\theld', '2300\tCMD!\t29']
     tr = panel.Trace(lines)
     assert [(x.cmd, bytes(x.params), x.reads) for x in tr.txns] == [
         (0x2A, bytes.fromhex('0031010E'), []), (0x2C, bytes.fromhex('ABCD') * 3, []), (0x11, b'', []),
         (0xD3, b'', [0x00, 0x77]), (0x29, b'', [])]
-    assert tr.txns[1].t_end == 1300 and tr.te == [2000] and tr.msg51 == [(2100, b'\x3c\xff\x02')]
+    assert tr.txns[1].t_end == 1300 and tr.te == [2000] and tr.msg51 == [(2100, b'\x3c\x80\x02')]
     assert tr.marks == {'held': 2200} and len(tr.bus_errors) == 2, tr.bus_errors   # CMD 11 with CS high; CMD!
     assert panel.hexbytes('0a 0B') == b'\x0a\x0b'
 
@@ -233,13 +233,13 @@ def _():
     assert len(t) == 60 and t[1] == 16_666_667
     assert helpers.te_lines(5, 20_000_000, 60, phase_ns=1) == ['6\tTE\t1', '16666673\tTE\t1']
     tap = helpers.Msg51Tap()
-    tap.message(10, 0x51, b'\x3c\xff\x02')
+    tap.message(10, 0x51, b'\x3c\x80\x02')
     tap.message(11, 0x52, b'\x00')
-    assert tap.lines == ['10\tMSG51\t3C FF 02']
+    assert tap.lines == ['10\tMSG51\t3C 80 02']
     m = helpers.merge_lines(['5\tTE\t1', '20\tTE\t1'], tap.lines, ['5\tCS\t0'])
-    assert m == ['5\tTE\t1', '5\tCS\t0', '10\tMSG51\t3C FF 02', '20\tTE\t1']
+    assert m == ['5\tTE\t1', '5\tCS\t0', '10\tMSG51\t3C 80 02', '20\tTE\t1']
     tr = panel.Trace(m)
-    assert tr.te == [5, 20] and tr.msg51 == [(10, b'\x3c\xff\x02')]
+    assert tr.te == [5, 20] and tr.msg51 == [(10, b'\x3c\x80\x02')]
 
 
 @group('tracediff masks')

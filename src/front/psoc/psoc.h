@@ -28,7 +28,7 @@
 
 /* S-07.072's reports, 0x51 payloads. */
 #define FR_REPORT_START    0u	/* {00 00 00} (S-04.060) */
-#define FR_REPORT_HELD     1u	/* {3C FF 02}: the panel lit (S-13c.019) */
+#define FR_REPORT_HELD     1u	/* {3C 80 02}: the panel lit (S-13c.019) */
 #define FR_REPORT_SHUTDOWN 3u	/* {00 00 02} */
 
 /* Power states (S-07.050). */

@@ -61,7 +61,7 @@
  *                 by the early logo's message; it waits 3 s, then the path
  *                 goes on (boot: digit 1; held: digit 2, S-15.021)
  *   line=1        held or fail: at held mode's entry, the line under the
- *                 logo (S-13c.025), 4 s before held mode's 3C FF 02
+ *                 logo (S-13c.025), 4 s before held mode's 3C 80 02
  *   cont=1        after held mode's frames, Continue to the OS (S-05.033,
  *                 S-15.190), a restart: the restarting view as
  *                 s15_menu_continue() draws it, with the lines of
@@ -568,7 +568,7 @@ static void held(struct sim *s, struct wb_display *d, const struct opts *o)
 	unsigned k;
 
 	/* S-04.064 / S-07: held mode starts after DISPON. */
-	ev(s, "MSG51\t3C FF 02");
+	ev(s, "MSG51\t3C 80 02");
 	ev(s, "MARK\theld");
 	s->te0 = s->t + 3u * MS;
 	s->te_period = (uint64_t)o->te_us * US;
@@ -799,7 +799,7 @@ static void run(const struct h_cmd *c)
 		s.t += 1u * MS;
 		ev(&s, "GREETING");
 		s.t += 200u * US;
-		ev(&s, "MSG51\t3C FF 02");
+		ev(&s, "MSG51\t3C 80 02");
 	}
 	s.t += 30u * MS;		/* the battery wait and key status */
 	if (o.poweroff == 4u) {
@@ -812,7 +812,7 @@ static void run(const struct h_cmd *c)
 	(void)wb_display_start(&d, true);
 	(void)wb_display_boot_logo(&d, NULL);
 	s.t += 100u * US;
-	ev(&s, "MSG51\t3C FF 02");
+	ev(&s, "MSG51\t3C 80 02");
 	if (o.poweroff == 3u) {
 		s.t += 50u * MS;	/* the early logo lit, before held mode */
 		power_off(&s, &d);
@@ -824,7 +824,7 @@ static void run(const struct h_cmd *c)
 	if (boot || fail) {
 		(void)wb_display_boot_logo(&d, NULL);
 		s.t += 100u * US;
-		ev(&s, "MSG51\t3C FF 32");
+		ev(&s, "MSG51\t3C 80 32");
 		s.t += 10u * MS;
 		if (boot) {
 			uint8_t rec[S13C_RECORD_SIZE];

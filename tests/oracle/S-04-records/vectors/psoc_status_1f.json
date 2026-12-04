@@ -4,7 +4,7 @@
    "messages": [
     {
      "id": "0x51",
-     "payload": "3cff02"
+     "payload": "3c8002"
     }
    ],
    "note": "no 0x40 01 and no bar message on the first service-loop pass (S-04.061, S-07.046)"
@@ -13,7 +13,7 @@
    "messages": [
     {
      "id": "0x51",
-     "payload": "3cff32"
+     "payload": "3c8032"
     }
    ],
    "note": "no PMIC sequence before it (S-07.071)"

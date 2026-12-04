@@ -483,7 +483,7 @@ int opxy_testos_started(int rc)
 	struct s14_text t;
 
 	/* Lit first, for the color trail: S-07.066's start report may have set
-	 * the brightness to 0 (S-13c.019); the early logo sends {3C FF 02} again
+	 * the brightness to 0 (S-13c.019); the early logo sends {3C 80 02} again
 	 * after it. The monitor's image paints nothing: dark instead, since the
 	 * loading bootloader left it lit, until the logo is drawn. */
 	s07_report(&m->psoc, OPXY_TESTOS_MON_ON ? S07_REPORT_START : S07_REPORT_HELD);

@@ -544,7 +544,7 @@ static void storage_start(void *ctx)
 /*
  * S-05.004: draw and light the boot logo, called by s07_startup() after the
  * battery wait's first requests and any charge wait, before the keys. The panel is black from DISPON
- * (S-13c.010); 0x51 {3C FF 02} (S07_REPORT_HELD) comes after the frame's last
+ * (S-13c.010); 0x51 {3C 80 02} (S07_REPORT_HELD) comes after the frame's last
  * byte, so the logo is the first thing lit (S-13c.019).
  */
 static void early_logo_hook(void *ctx)
@@ -718,7 +718,7 @@ int opxy_psoc_drain(struct opxy_master *m)
 
 /*
  * S-05.003, S-05.004: the PMIC, the display (the hand-over frame, unless
- * the panel shows it already), then 0x51 {3C FF 32}, sent before the load:
+ * the panel shows it already), then 0x51 {3C 80 32}, sent before the load:
  * a log line queued ahead of it would otherwise keep it in the ring until
  * the teardown (S-05.016).
  */

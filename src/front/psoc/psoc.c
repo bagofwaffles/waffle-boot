@@ -839,11 +839,11 @@ int fr_psoc_charge_wait(struct fr_psoc *p)
 void fr_psoc_report(struct fr_psoc *p, unsigned which)
 {
 	static const uint8_t pl[4][3] = {
-		{ 0x00, 0x00, 0x00 }, { 0x3C, 0xFF, 0x02 },
-		{ 0x3C, 0xFF, 0x32 }, { 0x00, 0x00, 0x02 },
+		{ 0x00, 0x00, 0x00 }, { 0x3C, 0x80, 0x02 },
+		{ 0x3C, 0x80, 0x32 }, { 0x00, 0x00, 0x02 },
 	};
 
-	/* the hand-over's {3C FF 32} is main's, not the front's */
+	/* the hand-over's {3C 80 32} is main's, not the front's */
 	if (which == FR_REPORT_START || which == FR_REPORT_HELD ||
 	    which == FR_REPORT_SHUTDOWN)
 		fr_psoc_send(p, ID_REPORT, pl[which], 3);

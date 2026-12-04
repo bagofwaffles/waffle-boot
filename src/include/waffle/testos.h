@@ -146,7 +146,7 @@ enum opxy_testos_paint {
 	OPXY_PAINT_GREEN,	/* the S-07 start-up returned */
 	OPXY_PAINT_CYAN,	/* the panel's start returned before the early logo frame */
 	OPXY_PAINT_GRAY,	/* the early logo frame's bytes went out */
-	OPXY_PAINT_VIOLET,	/* 0x51 {3C FF 02} sent after the frame */
+	OPXY_PAINT_VIOLET,	/* 0x51 {3C 80 02} sent after the frame */
 	OPXY_PAINT_BLUE,	/* the slave found, the bridge up */
 	OPXY_PAINT_MAGENTA,	/* a fatal */
 	OPXY_PAINT_OLIVE,	/* the slave's start entered, after the keys */
@@ -192,7 +192,7 @@ void opxy_testos_display_timeout(const char *what, uint32_t waited_us);
  * a power-off logs the pair and the states seen, then runs as usual.
  * True when s starts no power-off. */
 bool opxy_testos_power_state(unsigned prev, unsigned s);
-/* s07_startup()'s result on its way back: the green paint, 0x51 {3C FF 02}
+/* s07_startup()'s result on its way back: the green paint, 0x51 {3C 80 02}
  * so the paint is lit, and a line; returns rc unchanged. */
 int opxy_testos_started(int rc);
 

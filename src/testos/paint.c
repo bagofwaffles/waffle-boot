@@ -22,7 +22,7 @@
  *            gamma load was yellow's) and the early logo frame is next
  *   gray     the early logo frame's bytes went out (S-13c.016, by CPU
  *            writes on both byte paths)
- *   violet   0x51 {3C FF 02} sent after the frame (S-13c.019)
+ *   violet   0x51 {3C 80 02} sent after the frame (S-13c.019)
  *   blue     the slave found and the bridge up
  *   magenta  a fatal (opxy_fatal())
  *   olive to navy  the slave's start, the bridge's first session and
@@ -104,7 +104,7 @@ static const struct paint paints[OPXY_PAINT_COUNT] = {
 	[OPXY_PAINT_GREEN] = { "green", "psoc start-up returned", 0x07E0u },
 	[OPXY_PAINT_CYAN] = { "cyan", "panel start returned, early logo next", 0x07FFu },
 	[OPXY_PAINT_GRAY] = { "gray", "early logo frame sent", 0x8410u },
-	[OPXY_PAINT_VIOLET] = { "violet", "brightness 3c ff 02 sent", 0x801Fu },
+	[OPXY_PAINT_VIOLET] = { "violet", "brightness 3c 80 02 sent", 0x801Fu },
 	[OPXY_PAINT_BLUE] = { "blue", "slave found", 0x001Fu },
 	[OPXY_PAINT_MAGENTA] = { "magenta", "fatal", 0xF81Fu },
 	[OPXY_PAINT_OLIVE] = { "olive", "slave start entered", 0x8400u },
