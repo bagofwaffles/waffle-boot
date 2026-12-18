@@ -14,6 +14,7 @@
 #include "waffle/board/boot.h"
 #include "waffle/usb/msc.h"
 #include "waffle/log/export.h"
+#include "waffle/ui/fonts.h"
 
 #define LOGS "logs"
 
@@ -31,7 +32,31 @@ static const char licenses[] =
 	"micro-ecc - Kenneth MacKay - BSD-2-Clause\n"
 	"BearSSL - Thomas Pornin - MIT\n"
 	"picolibc - Keith Packard and the newlib authors - BSD-3-Clause and\n"
-	"  the other permissive notices of newlib\n";
+	"  the other permissive notices of newlib\n"
+	"Spleen - Frederic Cambus - BSD-2-Clause\n"
+	"Inter - The Inter Project Authors - SIL Open Font License 1.1, below\n"
+	"\n";
+
+/* The notices, then Inter's notice and license, which every copy of its
+ * glyphs carries (OFL-1.1). */
+static char notices[sizeof(licenses) + 4608u];
+
+static size_t notices_text(void)
+{
+	size_t n = sizeof(licenses) - 1u;
+
+	memcpy(notices, licenses, n);
+	for (const char *const *l = ui_inter_license; *l != NULL; l++) {
+		const size_t k = strlen(*l);
+
+		if (k + 1u > sizeof(notices) - n)
+			break;
+		memcpy(notices + n, *l, k);
+		n += k;
+		notices[n++] = '\n';
+	}
+	return n;
+}
 
 /* --- text --- */
 
@@ -121,8 +146,8 @@ static bool system_files(struct opxy_master *m, bool stamp, uint64_t utc)
 	put_str(&t, "\n");
 	ok = ok && write_new(m, "systeminfo/serial.txt", t.buf, t.len, stamp,
 			     utc);
-	return ok && write_new(m, "systeminfo/licenses.txt", licenses,
-			       sizeof(licenses) - 1u, stamp, utc);
+	return ok && write_new(m, "systeminfo/licenses.txt", notices, notices_text(),
+			       stamp, utc);
 }
 
 /* --- S-14.051: the export, from /yaffs2/logs/ over S-09 --- */

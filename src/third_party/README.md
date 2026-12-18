@@ -24,7 +24,9 @@ CRC-16/XMODEM, the S-06 CRC-8 and the PSoC CRC-16 are ours (`src/glue/crc`), not
 vendored; CRC-32 is zlib's `crc32()`.
 
 Every license above is compatible with GPL-2.0-or-later. The OFL allows Inter's glyphs to be embedded in the
-image, provided each copy carries Inter's copyright notice and license (`inter/LICENSE.txt`). yaffs2 is GPL-2.0
+image, provided each copy carries Inter's copyright notice and license (`inter/LICENSE.txt`): the image holds
+both (`tools/gray2c.py` copies them into `src/core/display/font_inter.c`) and writes them, after the list of
+components, into `systeminfo/licenses.txt` on the boot menu's disk. yaffs2 is GPL-2.0
 only, so a bootloader image that contains it is distributed under GPL-2.0,
 which GPL-2.0-or-later code allows; Aleph One also states that
 GPL-3.0-compatible use is fine.

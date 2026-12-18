@@ -1766,6 +1766,7 @@ static void test_system_info(void)
 {
 	struct boot_held h;
 	char buf[512];
+	static char lic[8192];
 
 	memset(&h, 0, sizeof(h));
 	h.reason = 30u;
@@ -1808,8 +1809,13 @@ static void test_system_info(void)
 	CHECK(disk_file("systeminfo/serial.txt", buf, sizeof(buf)));
 	CHECK(strcmp(buf, "unit: XY123456\ndsp: CHIPSERIAL00000042\n"
 		     "backplane: PS000001\n") == 0);
-	CHECK(disk_file("systeminfo/licenses.txt", buf, sizeof(buf)));
-	CHECK(strncmp(buf, "waffle-boot is free software", 28u) == 0);
+	CHECK(disk_file("systeminfo/licenses.txt", lic, sizeof(lic)));
+	CHECK(strncmp(lic, "waffle-boot is free software", 28u) == 0);
+	/* Inter's notice and its whole license (OFL-1.1), as the glyphs need */
+	CHECK(strstr(lic, "Spleen - Frederic Cambus - BSD-2-Clause\n") != NULL);
+	CHECK(strstr(lic, "\nCopyright (c) 2016 The Inter Project Authors") != NULL);
+	CHECK(strstr(lic, "SIL OPEN FONT LICENSE Version 1.1") != NULL);
+	CHECK(strstr(lic, "OTHER DEALINGS IN THE FONT SOFTWARE.\n") != NULL);
 	CHECK(wire_fat_write_file(&m.sv.fat, "systeminfo/serial.txt",
 				  (const uint8_t *)"x", 1u, false, 0u));
 	wire_fat_unmount(&m.sv.fat);

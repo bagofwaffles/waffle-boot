@@ -35,5 +35,8 @@ extern const struct ui_gray_font ui_inter_body_bold;  /* Bold 13 px */
 extern const struct ui_gray_font ui_inter_small;      /* Regular 11 px */
 extern const struct ui_gray_font ui_inter_small_bold; /* Bold 11 px */
 extern const struct ui_gray_font ui_inter_title;      /* Bold 15 px */
+/* Inter's copyright notice and license (OFL-1.1), a line each, NULL after
+ * the last: every copy of the image carries them (S-12.017's notices). */
+extern const char *const ui_inter_license[];
 
 #endif /* WAFFLE_UI_FONTS_H */
