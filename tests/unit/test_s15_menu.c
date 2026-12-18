@@ -1233,8 +1233,6 @@ static void observe(struct toks *t, const struct rstate *st,
 		add(t, F.saved.dev_mode ? "dev_mode_on" : "dev_mode_off");
 	if (F.saves != 0u && F.saved.scheme != BOOT.settings.scheme)
 		add(t, s15_scheme_gray(F.saved.scheme) ? "color_off" : "color_on");
-	if (F.saves != 0u && F.saved.font != BOOT.settings.font)
-		add(t, F.saved.font == UI_FONT_SPLEEN ? "font_spleen" : "font_smooth");
 	if (F.saves != 0u && F.saved.mtp_macos != BOOT.settings.mtp_macos)
 		add(t, F.saved.mtp_macos ? "mtp_macos" : "mtp_windows");
 	for (unsigned n = 1; n <= 7; n++) {
@@ -1701,7 +1699,6 @@ static void test_rules(void)
 					     !tok(&got, "arm") && !tok_has(&got, "format") &&
 					     !tok_has(&got, "remove") && !tok_has(&got, "option") &&
 					     !tok_has(&got, "dev_mode") && !tok_has(&got, "color") &&
-					     !tok_has(&got, "font_") &&
 					     !tok_has(&got, "mtp_") && !tok_has(&got, "start_menu"),
 					     n, key, down, &got);
 					/* S-15.203: digit 6 opens the OS files */
@@ -1829,7 +1826,7 @@ static void test_rules(void)
 						     only(&got, "once_check"), n, key, down, &got);
 				}
 				/* Settings' 3 opens Display, whose 3 alone sets the
-				 * scheme and 5 alone the font (S-15.212) */
+				 * scheme */
 				if (before == S15_SCR_SETTINGS && down && d == 3u && !armed_st)
 					rule(R_COLOR, next == S15_SCR_DISPLAY && only(&got, "open"),
 					     n, key, down, &got);
@@ -1837,19 +1834,12 @@ static void test_rules(void)
 					rule(R_COLOR, next == S15_SCR_DISPLAY &&
 					     only(&got, st->color ? "color_off" : "color_on"),
 					     n, key, down, &got);
-				if (before == S15_SCR_DISPLAY && down && d == 5u)
-					rule(R_COLOR, next == S15_SCR_DISPLAY &&
-					     only(&got, "font_spleen"), n, key, down, &got);
-				if (before == S15_SCR_DISPLAY && down && d != 3u && d != 5u &&
-				    d != 8u)
+				if (before == S15_SCR_DISPLAY && down && d != 3u && d != 8u)
 					rule(R_COLOR, next == S15_SCR_DISPLAY && got.n == 0u,
 					     n, key, down, &got);
 				if (tok_has(&got, "color_"))
 					rule(R_COLOR, before == S15_SCR_DISPLAY && down &&
 					     d == 3u, n, key, down, &got);
-				if (tok_has(&got, "font_"))
-					rule(R_COLOR, before == S15_SCR_DISPLAY && down &&
-					     d == 5u, n, key, down, &got);
 				/* S-15.209: Settings' 4, but not the white knob, opens
 				 * Power; its 1 and 2 alone set the power settings, saved
 				 * and given to the PSoC; nothing else sets them */
@@ -2455,8 +2445,8 @@ static void test_screens(void)
 	CHECK(F.saves == 1u && F.saved.dev_mode && M.dev_mode, "S-15.193 the unit's key saves");
 
 	/* S-15.173: Settings' 3 opens Display, whose digit 3 steps the scheme
-	 * Amber, Mono, Paper, Night and round, each change saved; S-15.212:
-	 * its digit 5 turns the font over */
+	 * Amber, Mono, Paper, Night and round, each change saved; its digit 5
+	 * does nothing */
 	reset_fake(); default_boot(); start();
 	press(0x07);
 	CHECK(M.scheme == UI_SCHEME_MONO, "S-15.173 Mono by default");
@@ -2480,53 +2470,41 @@ static void test_screens(void)
 	CHECK(M.scheme == UI_SCHEME_MONO && F.saves == 4u && F.saved.scheme == UI_SCHEME_MONO,
 	      "S-15.173 Mono again");
 	press(0x12);
-	expect_screen("display_spleen");
-	CHECK(M.font == UI_FONT_SPLEEN && F.saves == 5u && F.saved.font == UI_FONT_SPLEEN &&
-	      F.saved.scheme == UI_SCHEME_MONO, "S-15.212 Spleen, saved");
-	press(0x12);
 	expect_screen("display");
-	CHECK(M.font == UI_FONT_SMOOTH && F.saves == 6u && F.saved.font == UI_FONT_SMOOTH,
-	      "S-15.212 smooth again");
+	CHECK(M.screen == S15_SCR_DISPLAY && F.saves == 4u, "Display's 5: nothing");
 	F.store_rc = S15_STORE_FAILED;
 	press(0x08);
 	CHECK(M.scheme == UI_SCHEME_PAPER && appended(s15_settings_failed),
 	      "S-15.172 changed for this start, the line");
 	F.store_rc = S15_STORE_UNUSABLE;
 	press(0x08);
-	CHECK(M.scheme == UI_SCHEME_NIGHT && F.saves == 8u && appended(s15_settings_unusable),
+	CHECK(M.scheme == UI_SCHEME_NIGHT && F.saves == 6u && appended(s15_settings_unusable),
 	      "S-15.172 refused: this start only, the line");
-	/* host keys for the scheme, the font and the MTP target: this start
-	 * only */
+	/* host keys for the scheme and the MTP target: this start only */
 	F.store_rc = S15_STORE_SAVED;
 	s15_menu_host_event(&M, 0x08, true);
 	s15_menu_host_event(&M, 0x08, false);
-	CHECK(M.scheme == UI_SCHEME_AMBER && F.saves == 8u && appended(s15_settings_host),
+	CHECK(M.scheme == UI_SCHEME_AMBER && F.saves == 6u && appended(s15_settings_host),
 	      "S-15.193 scheme");
-	s15_menu_host_event(&M, 0x12, true);
-	s15_menu_host_event(&M, 0x12, false);
-	CHECK(M.font == UI_FONT_SPLEEN && F.saves == 8u && appended(s15_settings_host),
-	      "S-15.193 font");
 	press(0x15);
 	CHECK(M.screen == S15_SCR_SETTINGS, "Display: 8 back to Settings");
 	s15_menu_host_event(&M, 0x12, true);
 	s15_menu_host_event(&M, 0x12, false);
-	CHECK(!M.mtp_macos && F.saves == 8u && appended(s15_settings_host), "S-15.193 MTP");
+	CHECK(!M.mtp_macos && F.saves == 6u && appended(s15_settings_host), "S-15.193 MTP");
 	reset_fake(); default_boot(); BOOT.settings.scheme = UI_SCHEME_AMBER; start();
 	press(0x07);
 	press(0x08);
 	expect_screen("display_amber");
-	/* the view's step (s15_menu_step()): Display's 3 and 5 alone, either
-	 * way, saved as the keys save */
+	/* the view's step (s15_menu_step()): Display's 3 alone, either way,
+	 * saved as the key saves */
 	CHECK(s15_menu_step(&M, 3, -1) && M.scheme == UI_SCHEME_NIGHT && F.saves == 1u &&
 	      F.saved.scheme == UI_SCHEME_NIGHT, "step back: Night");
 	CHECK(s15_menu_step(&M, 3, 1) && M.scheme == UI_SCHEME_AMBER && F.saves == 2u,
 	      "step on: Amber");
-	CHECK(s15_menu_step(&M, 5, -1) && M.font == UI_FONT_SPLEEN && F.saves == 3u,
-	      "font either way");
-	CHECK(!s15_menu_step(&M, 6, 1) && !s15_menu_step(&M, 4, 1) && !s15_menu_step(&M, 3, 0) &&
-	      F.saves == 3u, "no other item, no step of 0");
+	CHECK(!s15_menu_step(&M, 5, 1) && !s15_menu_step(&M, 6, 1) && !s15_menu_step(&M, 4, 1) &&
+	      !s15_menu_step(&M, 3, 0) && F.saves == 2u, "no other item, no step of 0");
 	press(0x15);
-	CHECK(!s15_menu_step(&M, 3, 1) && M.scheme == UI_SCHEME_AMBER && F.saves == 3u,
+	CHECK(!s15_menu_step(&M, 3, 1) && M.scheme == UI_SCHEME_AMBER && F.saves == 2u,
 	      "Display alone");
 
 	/* S-15.060, S-15.050 */
@@ -4551,7 +4529,6 @@ static void test_reset_settings(void)
 	for (int way = 0; way < 4; way++) {
 		reset_fake(); default_boot();
 		BOOT.settings.scheme = UI_SCHEME_NIGHT;
-		BOOT.settings.font = UI_FONT_SPLEEN;
 		BOOT.settings.start_menu = true;
 		F.refused = way == 3;
 		F.clear_rc = way == 1 ? S15_STORE_FAILED :
@@ -4563,7 +4540,7 @@ static void test_reset_settings(void)
 		CHECK(F.saves == 0u, "S-02.105 a clear, not a save (%d)", way);
 		CHECK(appended(s15_reset_settings_failed) == (way == 1),
 		      "S-02.105 the line (%d)", way);
-		CHECK((M.scheme == UI_SCHEME_MONO && M.font == UI_FONT_SMOOTH && !M.dev_mode &&
+		CHECK((M.scheme == UI_SCHEME_MONO && !M.dev_mode &&
 		       M.mtp_macos && !M.start_menu) ==
 		      (way == 0 || way == 3), "S-02.105 defaults after a clear (%d)", way);
 	}

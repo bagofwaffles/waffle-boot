@@ -127,8 +127,7 @@ struct ui_view {
 	ui_view_emit_fn emit;
 	void *emit_ctx;
 	enum ui_scheme scheme;
-	enum ui_font font;
-	uint8_t look_scheme, look_font;	/* the menu's settings the look last took */
+	uint8_t look_scheme;	/* the menu's scheme the look last took */
 	bool motion;
 	uint32_t now;
 
@@ -190,10 +189,11 @@ struct ui_view {
 };
 
 /* menu and dev: held mode's. Motion is on. The look follows the menu's
- * settings (S-15.173, S-15.212): taken at the first sync and again whenever
- * they change; ui_view_set_look() sets another until they next change. */
+ * scheme (S-15.173): taken at the first sync and again whenever it
+ * changes; ui_view_set_look() sets another until it next changes. The text
+ * is in the smooth faces (S-15.212). */
 void ui_view_init(struct ui_view *v, struct s15_menu *menu, const struct wb_device *dev);
-void ui_view_set_look(struct ui_view *v, enum ui_scheme scheme, enum ui_font font);
+void ui_view_set_look(struct ui_view *v, enum ui_scheme scheme);
 /* Off: every motion is over as it starts. */
 void ui_view_set_motion(struct ui_view *v, bool on);
 /* The keys the view sends; fn NULL: s15_menu_event() on the menu. While
@@ -217,7 +217,7 @@ void ui_view_key(struct ui_view *v, unsigned key, bool down);
 bool ui_view_takes(const struct ui_view *v, unsigned key);
 /* Whole steps of knob 1 to 4 (s07_knob_take()), clockwise positive. Knob 2
  * turns a switch toward on (clockwise) or off, or steps the Display
- * screen's scheme or font (s15_menu_step()), once per call; the others move
+ * screen's scheme (s15_menu_step()), once per call; the others move
  * the selection. A turn never begins or confirms a hold. */
 void ui_view_turn(struct ui_view *v, unsigned knob, int steps);
 /* The time, before each key event and on every pass, as the menu's. */

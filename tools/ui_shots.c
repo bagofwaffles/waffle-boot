@@ -355,10 +355,9 @@ static void view_emit(void *c, unsigned key, bool down)
 
 /* The menu started under a view, with this look in its settings (the view
  * follows them), motion off: each frame is the screen at rest. */
-static void vstart(enum ui_scheme scheme, enum ui_font font)
+static void vstart(enum ui_scheme scheme)
 {
 	boot.settings.scheme = (uint8_t)scheme;
-	boot.settings.font = (uint8_t)font;
 	start();
 	ui_view_init(&view, &menu, &wb_device_opxy);
 	ui_view_set_motion(&view, false);
@@ -410,32 +409,28 @@ static int view_shots(const char *d)
 	static const struct {
 		const char *name;
 		enum ui_scheme scheme;
-		enum ui_font font;
 	} looks[] = {
-		{ "view-settings", UI_SCHEME_AMBER, UI_FONT_SMOOTH },
-		{ "view-settings-spleen", UI_SCHEME_AMBER, UI_FONT_SPLEEN },
-		{ "view-settings-mono", UI_SCHEME_MONO, UI_FONT_SMOOTH },
-		{ "view-settings-paper", UI_SCHEME_PAPER, UI_FONT_SMOOTH },
-		{ "view-settings-night", UI_SCHEME_NIGHT, UI_FONT_SMOOTH },
-		{ "view-settings-night-spleen", UI_SCHEME_NIGHT, UI_FONT_SPLEEN },
+		{ "view-settings", UI_SCHEME_AMBER },
+		{ "view-settings-mono", UI_SCHEME_MONO },
+		{ "view-settings-paper", UI_SCHEME_PAPER },
+		{ "view-settings-night", UI_SCHEME_NIGHT },
 	};
 	const enum ui_scheme A = UI_SCHEME_AMBER;
-	const enum ui_font S = UI_FONT_SMOOTH;
 	int bad = 0;
 
 	/* the tabs: Boot (with the developer menu and OS files), Install,
 	 * Settings in each look, System */
-	setup(); vstart(A, S);
+	setup(); vstart(A);
 	bad |= vshot(d, "view-boot");
 	vpress(0x07);
 	bad |= vshot(d, "view-install");
 	for (size_t i = 0; i < sizeof looks / sizeof looks[0]; i++) {
-		setup(); vstart(looks[i].scheme, looks[i].font);
+		setup(); vstart(looks[i].scheme);
 		vpress(0x08);
 		vturn(1, 2);
 		bad |= vshot(d, looks[i].name);
 	}
-	setup(); npacks = 3; vstart(A, S);
+	setup(); npacks = 3; vstart(A);
 	vpress(0x09);
 	bad |= vshot(d, "view-system");
 	/* the factory reset's sheet, M4 held 2.5 of the 5 s */
@@ -453,13 +448,8 @@ static int view_shots(const char *d)
 	ui_view_key(&view, 0x09, false);
 	bad |= vshot(d, "view-result");
 
-	setup(); npacks = 3; vstart(A, UI_FONT_SPLEEN);
-	vpress(0x09);
-	vto(7);
-	bad |= vshot(d, "view-system-spleen");
-
 	/* protected writes on: the notice; Settings' Display and Power */
-	setup(); vstart(A, S);
+	setup(); vstart(A);
 	vpress(0x08);
 	vto(2);
 	vpress(0x0A);		/* the option's screen */
@@ -469,18 +459,16 @@ static int view_shots(const char *d)
 	ui_view_key(&view, 0x09, false);
 	vpress(0x06);		/* Back to Settings */
 	bad |= vshot(d, "view-protected");
-	setup(); vstart(A, S);
+	setup(); vstart(A);
 	vpress(0x08);
 	vto(3);
 	vpress(0x0A);
 	bad |= vshot(d, "view-display");
-	/* knob 2 steps the scheme to Paper, then the font to Spleen */
+	/* knob 2 steps the scheme to Paper */
 	vturn(2, 1);
 	vturn(2, 1);
-	vto(5);
-	vturn(2, 1);
-	bad |= vshot(d, "view-display-font");
-	setup(); vstart(A, S);
+	bad |= vshot(d, "view-display-paper");
+	setup(); vstart(A);
 	vpress(0x08);
 	vto(4);
 	vpress(0x0A);
@@ -489,18 +477,18 @@ static int view_shots(const char *d)
 
 	/* Boot's screens: Device Info, OS files and one of them, the
 	 * developer menu */
-	setup(); boot.slave = S15_SLAVE_ABSENT; vstart(A, S);
+	setup(); boot.slave = S15_SLAVE_ABSENT; vstart(A);
 	vto(4);
 	vpress(0x0A);
 	bad |= vshot(d, "view-info");
-	setup(); vstart(A, S);
+	setup(); vstart(A);
 	vto(6);
 	vpress(0x0A);
 	bad |= vshot(d, "view-os-files");
 	vturn(1, 1);
 	vpress(0x09);
 	bad |= vshot(d, "view-os-file");
-	setup(); vstart(A, S);
+	setup(); vstart(A);
 	vto(3);
 	vpress(0x0A);
 	vturn(1, 2);
@@ -512,23 +500,23 @@ static int view_shots(const char *d)
 	bad |= vshot(d, "view-trusted-key");
 
 	/* System's Format drive, and the result after it */
-	setup(); vstart(A, S);
+	setup(); vstart(A);
 	vpress(0x09);
 	vto(5);
 	vpress(0x0A);
 	bad |= vshot(d, "view-format");
 
 	/* the host link's approval over the main screen */
-	setup(); vstart(A, S);
+	setup(); vstart(A);
 	(void)s15_menu_approve_open(&menu);
 	bad |= vshot(d, "view-approve");
 
 	/* the upgrade: waiting, a run, done, failed */
-	setup(); vstart(A, S);
+	setup(); vstart(A);
 	vpress(0x07);
 	vpress(0x0A);
 	bad |= vshot(d, "view-upgrade-wait");
-	setup(); boot.reason = 30; vstart(A, S);
+	setup(); boot.reason = 30; vstart(A);
 	s15_up_run_start(&menu, S15_RUN_FIRMWARE, "1.2.0", NULL, false, false);
 	s15_up_step_start(&menu, S15_STEP_CONTENT);
 	s15_up_step_result(&menu, S15_STEP_CONTENT, S15_RES_OK, NULL, false, NULL);
@@ -545,7 +533,7 @@ static int view_shots(const char *d)
 			   false, "no slot answer");
 	s15_up_run_end(&menu, S15_OUT_FAILED, 0);
 	bad |= vshot(d, "view-upgrade-failed");
-	setup(); boot.reason = 30; vstart(A, S);
+	setup(); boot.reason = 30; vstart(A);
 	s15_up_run_start(&menu, S15_RUN_FIRMWARE, "1.2.0", NULL, false, false);
 	s15_up_step_start(&menu, S15_STEP_CONTENT);
 	s15_up_step_result(&menu, S15_STEP_CONTENT, S15_RES_OK, NULL, false, NULL);
@@ -579,7 +567,7 @@ static int view_shots(const char *d)
 		info.row[S15_STEP_BOOTLOADER].package = ver_next;
 		info.slot = 1;
 		info.valid = true;
-		setup(); vstart(A, S);
+		setup(); vstart(A);
 		vpress(0x07);
 		vpress(0x0A);
 		s15_up_released(&menu, 100000);
@@ -608,7 +596,7 @@ static int view_shots(const char *d)
 	}
 
 	/* Continue to the OS: the starting screen, no key */
-	setup(); vstart(A, S);
+	setup(); vstart(A);
 	(void)s15_menu_continue(&menu);
 	bad |= vshot(d, "view-starting");
 	return bad;

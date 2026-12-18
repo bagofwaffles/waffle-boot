@@ -72,7 +72,6 @@ static const struct entry table[] = {
 	{ S15_SCR_SETTINGS, 7, UI_ICON_LINK, 0, 5, "Access", NULL, NULL },
 	{ S15_SCR_SETTINGS, 5, UI_ICON_FILE, 0, 6, "Access", NULL, NULL },
 	{ S15_SCR_DISPLAY, 3, UI_ICON_HALF, E_STEP, 0, NULL, NULL, NULL },
-	{ S15_SCR_DISPLAY, 5, UI_ICON_LIST, E_STEP, 0, NULL, NULL, NULL },
 	{ S15_SCR_DISPLAY, 6, UI_ICON_FILE, E_NEXT, 0, NULL, NULL, NULL },
 	{ S15_SCR_POWER, 1, UI_ICON_POWER, 0, 0, NULL, NULL, NULL },
 	{ S15_SCR_POWER, 2, UI_ICON_POWER, E_CYCLE, 0, NULL, NULL, NULL },
@@ -990,9 +989,9 @@ void ui_view_sync(struct ui_view *v)
 			      (unsigned)m->screen;
 	const uint32_t stamp = s15_menu_changes(m);
 
-	/* the look follows the settings as they change (S-15.173, S-15.212) */
-	if (m->scheme != v->look_scheme || m->font != v->look_font)
-		ui_view_set_look(v, (enum ui_scheme)m->scheme, (enum ui_font)m->font);
+	/* the look follows the settings as they change (S-15.173) */
+	if (m->scheme != v->look_scheme)
+		ui_view_set_look(v, (enum ui_scheme)m->scheme);
 	v->passthrough = passthrough(m);
 	if (v->passthrough) {
 		close_sheet(v);
@@ -1035,21 +1034,17 @@ void ui_view_init(struct ui_view *v, struct s15_menu *menu, const struct wb_devi
 	v->menu = menu;
 	v->dev = dev;
 	v->scheme = UI_SCHEME_AMBER;
-	v->font = UI_FONT_SMOOTH;
 	v->look_scheme = 0xFFu;		/* the first sync takes the menu's */
-	v->look_font = 0xFFu;
 	v->motion = true;
 	v->held_key = WB_KEY_NONE;
 	v->tab = UI_TAB_BOOT;
 	v->scroll_to = -1;
 }
 
-void ui_view_set_look(struct ui_view *v, enum ui_scheme scheme, enum ui_font font)
+void ui_view_set_look(struct ui_view *v, enum ui_scheme scheme)
 {
 	v->scheme = (unsigned)scheme < UI_SCHEME_COUNT ? scheme : UI_SCHEME_AMBER;
-	v->font = (unsigned)font < UI_FONT_COUNT ? font : UI_FONT_SPLEEN;
 	v->look_scheme = v->menu->scheme;
-	v->look_font = v->menu->font;
 	v->scroll_to = -1;
 	touch(v);
 }
@@ -1310,7 +1305,7 @@ void ui_view_turn(struct ui_view *v, unsigned knob, int steps)
 			press_digit(v, r->digit);
 			ui_view_sync(v);
 		}
-		/* the scheme or the font one step, through the menu's own
+		/* the scheme one step, through the menu's own
 		 * change; never an item that holds */
 		if (r->value == UI_VAL_TEXT && r->turn && !hold_digit(v, r->digit) &&
 		    s15_menu_step(v->menu, r->digit, steps))

@@ -120,8 +120,7 @@ static void test_file_operations(void)
 	struct s15_env_ops e;
 	struct s15_osw_end end = { S15_OSW_FAILED, S15_OSW_WHY_NONE,
 				   S15_OSW_EMMC_UNTOUCHED, 0, 0, 0, 0, false };
-	struct s15_settings st = { false, UI_SCHEME_MONO, false, false, true, false, false, 0u,
-				   UI_FONT_SMOOTH };
+	struct s15_settings st = { false, UI_SCHEME_MONO, false, false, true, false, false, 0u };
 	uint32_t w;
 
 	setup();

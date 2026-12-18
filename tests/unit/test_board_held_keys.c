@@ -309,7 +309,6 @@ static void setup_before(enum during d)
 	boot.version = "1.0.0.0";
 	boot.settings.dev_mode = true;
 	boot.settings.scheme = UI_SCHEME_AMBER;
-	boot.settings.font = UI_FONT_SMOOTH;
 	s15_menu_init(&m.sv.menu, &wb_device_opxy, &boot, &env, NULL);
 }
 

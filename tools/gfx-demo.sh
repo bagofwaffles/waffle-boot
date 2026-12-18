@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Draws the drawing layer's sheets (tools/gfx_demo.c), one for each color
-# scheme and font, as PNG files, to check the faces, icons and corners by
+# scheme, as PNG files, to check the faces, icons and corners by
 # eye. Not tracked: the default directory is under the build directory.
 #
 # Usage: tools/gfx-demo.sh [output directory]   (default $BUILD/gfx-demo)

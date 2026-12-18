@@ -2055,20 +2055,19 @@ SET_DEFAULTS = 0x04                          # developer mode off, color off, MT
 SET_CONFIRM = 0x20                           # S-02.115: Confirm power-on on (payload byte 3 + L is 1)
 SET_AUTO_OFF = (15, 30, 60)                 # S-02.115: Auto-off's minutes, in flags bits 8 to 15; 0 off
 SET_SCHEMES = ("by_color", "paper", "night")  # S-02.116: byte 0's bits 4 and 5, in flags bits 16 and 17
-SET_SPLEEN = 0x40000                         # S-02.116: byte 0's bit 6, the Spleen font
 
 
 def set_byte0(flags):
     """S-02.096, S-02.116: the flag byte a writer writes: bits 0 to 3, the scheme's field (0 to 2; any other
-    written as 0) in bits 4 and 5, the Spleen font in bit 6, bit 7 clear."""
+    written as 0) in bits 4 and 5, bits 6 and 7 clear."""
     field = (flags >> 16) & 3
-    return (flags & 0x0F) | ((field if field < len(SET_SCHEMES) else 0) << 4) | (0x40 if flags & SET_SPLEEN else 0)
+    return (flags & 0x0F) | ((field if field < len(SET_SCHEMES) else 0) << 4)
 
 
 def set_look_of(b0):
-    """S-02.116: the look's flags bits a flag byte gives: the field 3 reads as 0, bit 7 is ignored."""
+    """S-02.116: the look's flags bits a flag byte gives: the field 3 reads as 0, bits 6 and 7 are ignored."""
     field = (b0 >> 4) & 3
-    return ((field if field < len(SET_SCHEMES) else 0) << 16) | (SET_SPLEEN if b0 & 0x40 else 0)
+    return (field if field < len(SET_SCHEMES) else 0) << 16
 
 
 def set_power(flags):
@@ -2313,9 +2312,8 @@ def settings_sector():
                ("power_both", set_record(0x05 | SET_CONFIRM | 30 << 8, st)),
                ("power_with_key", set_record(0x05 | SET_CONFIRM | 30 << 8, st, key=key16)),
                ("look_paper", set_record(0x07 | 1 << 16, st)),
-               ("look_night_spleen_host_link_off", set_record(0x17 | 2 << 16 | SET_SPLEEN, st)),
-               ("look_spleen_with_key_and_power", set_record(0x05 | SET_SPLEEN | SET_CONFIRM | 60 << 8, st,
-                                                             key=key16))]
+               ("look_night_host_link_off", set_record(0x17 | 2 << 16, st)),
+               ("look_with_key_and_power", set_record(0x05 | 1 << 16 | SET_CONFIRM | 60 << 8, st, key=key16))]
     # reads: (name, the sector, its stamp) -> flags and the page that gave them
     full = {i: set_record(i & 0x0F, st) for i in range(SET_PAGES)}
     reads = [
@@ -2375,16 +2373,16 @@ def settings_sector():
         ("power_bad_key_bytes", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x10" + key16[:15] +
                                                                      b"\x7f\x01\x0f")})),
         ("power_bytes_after", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x00\x01\x3c\xff\x00")})),
-        # S-02.116: the look in byte 0's bits 4 to 6
+        # S-02.116: the look in byte 0's bits 4 and 5; bit 6, reserved, is ignored
         ("look_paper", set_sector_of({0: set_record(0x07 | 1 << 16, st)})),
         ("look_night", set_sector_of({0: set_record(0x05 | 2 << 16, st)})),
-        ("look_spleen", set_sector_of({0: set_record(0x07 | SET_SPLEEN, st)})),
-        ("look_night_spleen_host_link_off", set_sector_of({0: set_record(0x17 | 2 << 16 | SET_SPLEEN, st)})),
-        ("look_with_key_and_power", set_sector_of({0: set_record(0x05 | 1 << 16 | SET_SPLEEN | SET_CONFIRM |
-                                                                 15 << 8, st, key=key16)})),
+        ("look_bit_6", set_sector_of({0: set_record(0, st, payload=b"\x47")})),
+        ("look_night_bit_6_host_link_off", set_sector_of({0: set_record(0, st, payload=b"\x67\x01")})),
+        ("look_with_key_and_power", set_sector_of({0: set_record(0x05 | 1 << 16 | SET_CONFIRM | 15 << 8, st,
+                                                                 key=key16)})),
         ("look_field_3", set_sector_of({0: set_record(0, st, payload=b"\x37")})),
         ("look_bit_7", set_sector_of({0: set_record(0, st, payload=b"\xa5")})),
-        ("look_then_none", set_sector_of({0: set_record(0x07 | 2 << 16 | SET_SPLEEN, st), 1: dev})),
+        ("look_then_none", set_sector_of({0: set_record(0x07 | 2 << 16, st), 1: dev})),
     ]
     for k in range(len(menu)):                      # a torn program: the first k bytes on page 1, page 0 older
         reads.append(("torn_%d" % k, set_sector_of({0: dflt, 1: menu[:k]})))
@@ -2459,9 +2457,8 @@ def settings_sector():
                 ("power_off", set_sector_of({0: set_record(pw, st)}), 0x07, None),
                 ("power_auto_off_only", set_sector_of({0: dflt}), 0x07 | 60 << 8, None),
                 # S-02.116: the look saved, again, and back to the color bit's
-                ("look", set_sector_of({0: dflt}), 0x07 | 1 << 16 | SET_SPLEEN, None),
-                ("look_same", set_sector_of({0: dflt, 1: set_record(0x07 | 1 << 16 | SET_SPLEEN, st)}),
-                 0x07 | 1 << 16 | SET_SPLEEN, None),
+                ("look", set_sector_of({0: dflt}), 0x07 | 1 << 16, None),
+                ("look_same", set_sector_of({0: dflt, 1: set_record(0x07 | 1 << 16, st)}), 0x07 | 1 << 16, None),
                 ("look_off", set_sector_of({0: set_record(0x07 | 2 << 16, st)}), 0x07, None)):
             ops, after, used = set_save_ops(slot, sec, flags, st, key=key)
             saves.append({"name": name, "slot": slot, "stamp": "0x%08x" % st, "flags": flags,
@@ -2508,8 +2505,7 @@ def settings_sector():
         "max_payload": SET_MAX_PAYLOAD, "flag_bits": list(SET_FLAGS), "defaults": SET_DEFAULTS,
         "power_flags": {"confirm_power_on": SET_CONFIRM, "auto_off_minutes": "bits 8 to 15",
                         "auto_off_choices": list(SET_AUTO_OFF)},
-        "look_flags": {"scheme_field": "bits 16 and 17", "scheme_values": list(SET_SCHEMES),
-                       "spleen": SET_SPLEEN},
+        "look_flags": {"scheme_field": "bits 16 and 17", "scheme_values": list(SET_SCHEMES)},
         "sectors": [{"slot": k, "start": "0x%05x" % SET_SECTOR[k], "end": "0x%05x" % (SET_SECTOR[k] + SECTOR)}
                     for k in (0, 1)],
         "slot_max_length": "0x%x" % SET_SLOT_MAX,

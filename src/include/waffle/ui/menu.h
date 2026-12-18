@@ -42,7 +42,7 @@ enum s15_screen {
 	S15_SCR_LOGO_DONE,  /* a save's or a removal's result: digit 8 alone acts */
 	S15_SCR_NONE,       /* before held mode's first screen */
 	S15_SCR_APPROVE,    /* the host link's approval: the unit's keys alone */
-	S15_SCR_DISPLAY,    /* Settings' 3: the scheme, the font and the boot logo */
+	S15_SCR_DISPLAY,    /* Settings' 3: the scheme and the boot logo */
 	S15_SCR_OS_FILES,   /* S-15.203: the OS files of /yaffs2/os */
 	S15_SCR_OS_FILE,    /* S-15.204: one of them and what it can do */
 	S15_SCR_OS_DONE,    /* S-15.205: a removal's result: digit 8 alone acts */
@@ -393,7 +393,6 @@ struct s15_menu {
 	/* Settings: S-15.170, S-15.173 */
 	bool dev_mode;             /* S-15.172: the menu, the serial port */
 	uint8_t scheme;            /* S-15.173: enum ui_scheme */
-	uint8_t font;              /* S-15.212: enum ui_font */
 	bool mtp_macos;            /* S-15.174 */
 	bool start_menu;           /* S-15.175 */
 	bool host_link;            /* the host link answers */
@@ -614,9 +613,9 @@ enum s15_arm s15_menu_arm_of(const struct s15_menu *m, unsigned digit);
  */
 bool s15_menu_goto(struct s15_menu *m, enum s15_screen s);
 /*
- * Knob 2 on the Display screen's Color scheme (digit 3) or Font (digit 5):
- * the value one step in dir (dir > 0 the next, dir < 0 the one before; the
- * font has two), changed and saved as the digit's key changes and saves it.
+ * Knob 2 on the Display screen's Color scheme (digit 3): the value one step
+ * in dir (dir > 0 the next, dir < 0 the one before), changed and saved as
+ * the digit's key changes and saves it.
  * Only where that key would act now (no hold armed, not busy, no key test,
  * keys not held); false, and nothing changed, otherwise.
  */

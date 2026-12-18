@@ -15,9 +15,9 @@
  * Payload version 1: byte 0 holds the flags, bit 0 developer mode, bit 1
  * color, bit 2 MTP target macOS, bit 3 start in boot menu; S-02.116: bits 4
  * and 5 the color scheme (0 the color bit's, 1 Paper, 2 Night; 3 reads as
- * 0), bit 6 the Spleen font; bit 7 is written 0 and ignored when read. A
- * record with bits 4 to 6 clear is byte for byte an earlier writer's, and an
- * earlier reader ignores them. Byte 1, bit 0: the host link is off (its
+ * 0); bits 6 and 7 are reserved, written 0 and ignored when read. A
+ * record with bits 4 and 5 clear is byte for byte an earlier writer's, and
+ * an earlier reader ignores them. Byte 1, bit 0: the host link is off (its
  * other bits written 0 and ignored); with no byte 1 the host link is on.
  * Byte 2 (S-02.114): the trusted key's length L, 0 or S02_STORE_KEY_MIN to
  * S02_STORE_KEY_MAX; bytes 3 to 3 + L - 1: the key, each 0x20 to 0x7E.
@@ -66,10 +66,9 @@
 #define S02_STORE_FLAG_COLOR      0x02u
 #define S02_STORE_FLAG_MTP_MACOS  0x04u
 #define S02_STORE_FLAG_START_MENU 0x08u
-/* S-02.116: the look, in byte 0's bits 4 to 6 */
+/* S-02.116: the look, in byte 0's bits 4 and 5; bits 6 and 7 reserved */
 #define S02_STORE_SCHEME_SHIFT    4u
 #define S02_STORE_SCHEME_MASK     0x30u
-#define S02_STORE_FLAG_SPLEEN     0x40u
 #define S02_STORE_FLAG2_HOST_OFF  0x01u	/* payload byte 1 */
 /* S-02.116: the color scheme's field; any other value reads as BY_COLOR */
 enum s02_store_scheme {
@@ -97,7 +96,6 @@ struct s02_store {
 	bool power_confirm;	/* S-02.115: Confirm power-on */
 	uint8_t auto_off;	/* S-02.115: Auto-off's minutes, 0 for off */
 	uint8_t scheme;		/* S-02.116: enum s02_store_scheme */
-	bool spleen;		/* S-02.116: the Spleen font, not the smooth one */
 };
 
 /* The running slot as this start found it (S-01.002, S-02.054): its index,
@@ -122,7 +120,7 @@ enum s02_store_rc {
 uint32_t s02_store_off(unsigned slot);
 /* The defaults: developer mode off, color off, MTP for macOS, start in boot
  * menu off, host link on, no trusted key, Confirm power-on and Auto-off
- * off, the scheme by the color bit and the smooth font. The board takes the color's by
+ * off, the scheme by the color bit. The board takes the color's by
  * device where no record gives it (opxy_store_defaults(), S-15.173). */
 void s02_store_defaults(struct s02_store *s);
 /* S-02.114: whether n bytes at k make a trusted key: S02_STORE_KEY_MIN to

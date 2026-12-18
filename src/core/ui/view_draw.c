@@ -18,8 +18,7 @@
 #define X_LABEL 46
 #define X_STATUS 200		/* a step's bar or result */
 
-/* Heights, from the faces: Spleen on its 19-pixel pitch, the smooth faces
- * with room for their descenders. */
+/* Heights, from the faces, with room for their descenders. */
 struct metrics {
 	int row;		/* an item */
 	int text;		/* a content row */
@@ -32,15 +31,14 @@ struct metrics {
 
 static void metrics_of(const struct ui_gfx *g, struct metrics *m)
 {
-	const bool sm = g->font == UI_FONT_SMOOTH;
 	const int body = ui_face_height(g, UI_FACE_BODY);
 	const int small = ui_face_height(g, UI_FACE_SMALL_BOLD);
 
-	m->row = body + (sm ? 5 : 3);
-	m->text = body + (sm ? 1 : 3);
-	m->sec = small + (sm ? 5 : 3);
+	m->row = body + 5;
+	m->text = body + 1;
+	m->sec = small + 5;
 	m->gap = 6;
-	m->chip = sm ? 18 : 16;
+	m->chip = 18;
 	m->line = ui_face_height(g, UI_FACE_SMALL) + 1;
 	m->notice = small + 7;
 }
@@ -750,7 +748,7 @@ void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 	pd = p;
 	if (e > 0)
 		pal_map(&pd, darker, (unsigned)(150 * e / FULL));
-	ui_gfx_init(&g, ops, v->font, g15->width, g15->height);
+	ui_gfx_init(&g, ops, g15->width, g15->height);
 	metrics_of(&g, &mt);
 	if (band(v, &g, &y0, &y1))
 		ui_clip(&g, 0, y0, g.width, y1 - y0);

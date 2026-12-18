@@ -40,7 +40,7 @@ Run them from the repository root. The Python tools need only the standard libra
 | `ui_shots.c` | Draws each screen with the bootloader's own code into raw frames | `ui-shots.sh` |
 | `maps.py` | Draws the README's and the wiki's maps of the SPI flash and the eMMC into `docs/maps/`, each for a light and a dark page | by hand, when the layout changes |
 | `ui_shots.py` | Turns the raw frames into PNG files, and into the README's `tour.gif` | `ui-shots.sh` |
-| `gfx-demo.sh`, `gfx_demo.c` | Draws a sheet of the drawing layer (faces, icons, corners, a clipped list) for each color scheme and font, under the build directory | by hand |
+| `gfx-demo.sh`, `gfx_demo.c` | Draws a sheet of the drawing layer (faces, icons, corners, a clipped list) for each color scheme, under the build directory | by hand |
 | `wiki-publish.sh` | Copies `wiki/` into the GitHub wiki's repository, its screenshots and maps pointed at `docs/ui/` and `docs/maps/`; pushes only with `--push` | by hand |
 
 `docs/web/` is the browser's counterpart of `wbrecover.py`; `tests/web/run.sh` checks it against the

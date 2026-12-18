@@ -116,7 +116,7 @@ static void sheet(struct ui_gfx *g, const struct ui_palette *p, enum ui_scheme s
 
 	/* the title bar */
 	ui_fill(g, 0, 0, 480, 24, p->acc);
-	snprintf(name, sizeof name, "%s, %s", ui_scheme_name(s), ui_font_name(g->font));
+	snprintf(name, sizeof name, "%s", ui_scheme_name(s));
 	text(g, 10, mid(g, UI_FACE_TITLE, 12), UI_FACE_TITLE, name, p->ink);
 	for (int i = 0; i < 4; i++) {
 		if (i == 0)
@@ -191,24 +191,21 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	wb_display_init(&disp, fb);
-	for (unsigned s = 0; s < UI_SCHEME_COUNT; s++)
-		for (unsigned f = 0; f < UI_FONT_COUNT; f++) {
-			struct ui_gfx g;
-			char path[512];
-			FILE *out;
+	for (unsigned s = 0; s < UI_SCHEME_COUNT; s++) {
+		struct ui_gfx g;
+		char path[512];
+		FILE *out;
 
-			ui_gfx_init(&g, wb_display_gfx(&disp), (enum ui_font)f, WB_DISPLAY_W,
-				    WB_DISPLAY_H);
-			sheet(&g, ui_palette((enum ui_scheme)s), (enum ui_scheme)s);
-			snprintf(path, sizeof path, "%s/gfx-%s-%s.raw", argv[1],
-				 ui_scheme_name((enum ui_scheme)s), ui_font_name((enum ui_font)f));
-			out = fopen(path, "wb");
-			if (out == NULL || fwrite(fb, 1, sizeof fb, out) != sizeof fb) {
-				fprintf(stderr, "gfx-demo: cannot write %s\n", path);
-				bad = 1;
-			}
-			if (out != NULL)
-				fclose(out);
+		ui_gfx_init(&g, wb_display_gfx(&disp), WB_DISPLAY_W, WB_DISPLAY_H);
+		sheet(&g, ui_palette((enum ui_scheme)s), (enum ui_scheme)s);
+		snprintf(path, sizeof path, "%s/gfx-%s.raw", argv[1], ui_scheme_name((enum ui_scheme)s));
+		out = fopen(path, "wb");
+		if (out == NULL || fwrite(fb, 1, sizeof fb, out) != sizeof fb) {
+			fprintf(stderr, "gfx-demo: cannot write %s\n", path);
+			bad = 1;
 		}
+		if (out != NULL)
+			fclose(out);
+	}
 	return bad;
 }

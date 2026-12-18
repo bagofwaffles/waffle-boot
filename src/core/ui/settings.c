@@ -30,7 +30,6 @@ void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev)
 	s->key_set = false;
 	s->power_confirm = false;
 	s->auto_off = 0u;
-	s->font = UI_FONT_SMOOTH;
 }
 
 void s15_settings_of_store(struct s15_settings *s, const struct s02_store *st)
@@ -48,7 +47,6 @@ void s15_settings_of_store(struct s15_settings *s, const struct s02_store *st)
 	s->key_set = st->key_len != 0u;
 	s->power_confirm = st->power_confirm;
 	s->auto_off = st->auto_off;
-	s->font = (uint8_t)(st->spleen ? UI_FONT_SPLEEN : UI_FONT_SMOOTH);
 }
 
 void s15_settings_to_store(const struct s15_settings *s, struct s02_store *st)
@@ -64,5 +62,4 @@ void s15_settings_to_store(const struct s15_settings *s, struct s02_store *st)
 	st->host_link = s->host_link;
 	st->power_confirm = s->power_confirm;
 	st->auto_off = s->auto_off;
-	st->spleen = s->font == UI_FONT_SPLEEN;
 }

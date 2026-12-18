@@ -8,7 +8,6 @@
 
 #include <stdbool.h>
 
-#include "waffle/display/display.h"
 #include "waffle/ui/fonts.h"
 
 /* An sRGB color 0xRRGGBB in RGB565, as the style guide converts them. */
@@ -49,8 +48,6 @@ static const char *const scheme_names[UI_SCHEME_COUNT] = {
 	"Amber", "Mono", "Paper", "Night",
 };
 
-static const char *const font_names[UI_FONT_COUNT] = { "Spleen", "Smooth" };
-
 const struct ui_palette *ui_palette(enum ui_scheme s)
 {
 	return &palettes[(unsigned)s < UI_SCHEME_COUNT ? s : UI_SCHEME_AMBER];
@@ -59,11 +56,6 @@ const struct ui_palette *ui_palette(enum ui_scheme s)
 const char *ui_scheme_name(enum ui_scheme s)
 {
 	return scheme_names[(unsigned)s < UI_SCHEME_COUNT ? s : UI_SCHEME_AMBER];
-}
-
-const char *ui_font_name(enum ui_font f)
-{
-	return font_names[(unsigned)f < UI_FONT_COUNT ? f : UI_FONT_SPLEEN];
 }
 
 static unsigned mix_channel(unsigned d, unsigned c, unsigned a)
@@ -86,11 +78,9 @@ uint16_t ui_mix(uint16_t dst, uint16_t color, unsigned a)
 
 /* ---- the context and the clip ---- */
 
-void ui_gfx_init(struct ui_gfx *g, const struct ui_draw_ops *ops,
-		 enum ui_font font, int width, int height)
+void ui_gfx_init(struct ui_gfx *g, const struct ui_draw_ops *ops, int width, int height)
 {
 	g->ops = ops;
-	g->font = (unsigned)font < UI_FONT_COUNT ? font : UI_FONT_SPLEEN;
 	g->width = width > 0 ? width : 0;
 	g->height = height > 0 ? height : 0;
 	ui_clip_clear(g);
@@ -209,13 +199,13 @@ void ui_frame(struct ui_gfx *g, int x, int y, int w, int h, unsigned t,
 
 /* ---- masks: glyphs and icons ---- */
 
-enum mask_kind { MASK_GRAY, MASK_SPLEEN, MASK_SPLEEN_BOLD, MASK_TITLE, MASK_ICON };
+enum mask_kind { MASK_GRAY, MASK_ICON };
 
 /* A mask w x h pixels wide, its rows in one of the forms above. */
 struct mask {
 	enum mask_kind kind;
-	const uint8_t *b8;	/* gray: the nibbles; Spleen: a byte a row */
-	const uint16_t *b16;	/* title, icon: a word a row */
+	const uint8_t *b8;	/* gray: the nibbles */
+	const uint16_t *b16;	/* icon: a word a row */
 	int w, h;
 };
 
@@ -229,18 +219,6 @@ static unsigned alpha_at(const struct mask *m, int i, int j)
 
 		return ((k & 1u) ? v & 0xFu : v >> 4) * 17u;
 	}
-	case MASK_SPLEEN_BOLD: {
-		/* the glyph drawn at i and again at i + 1: 9 columns */
-		unsigned row = (unsigned)m->b8[j] << 1 | m->b8[j];
-
-		return ((row >> (WB_FONT_W - (unsigned)i)) & 1u) * 255u;
-	}
-	case MASK_SPLEEN:
-		return (((unsigned)m->b8[j] >> (WB_FONT_W - 1u - (unsigned)i)) & 1u) *
-		       255u;
-	case MASK_TITLE:
-		return (((unsigned)m->b16[j] >> (WB_TITLE_W - 1u - (unsigned)i)) &
-			1u) * 255u;
 	case MASK_ICON:
 		return (((unsigned)m->b16[j] >> (unsigned)(UI_ICON_SIZE - 1 - i)) &
 			1u) * 255u;
@@ -285,14 +263,15 @@ static void draw_mask(struct ui_gfx *g, int x, int y, const struct mask *m,
 
 /* ---- text ---- */
 
-static const struct ui_gray_font *const smooth[UI_FACE_COUNT] = {
+static const struct ui_gray_font *const faces[UI_FACE_COUNT] = {
 	&ui_inter_body, &ui_inter_body_bold, &ui_inter_small,
 	&ui_inter_small_bold, &ui_inter_title,
 };
 
-static bool smooth_face(const struct ui_gfx *g, enum ui_face face)
+/* A face's glyphs; out of range: the body's. */
+static const struct ui_gray_font *face_of(enum ui_face face)
 {
-	return g->font == UI_FONT_SMOOTH && (unsigned)face < UI_FACE_COUNT;
+	return faces[(unsigned)face < UI_FACE_COUNT ? face : UI_FACE_BODY];
 }
 
 /* A character's index in the fonts: '?' for one they do not hold. */
@@ -305,11 +284,9 @@ static unsigned glyph_index(char c)
 	return ch - UI_GLYPH_FIRST;
 }
 
-static int advance(const struct ui_gfx *g, enum ui_face face, unsigned k)
+static int advance(enum ui_face face, unsigned k)
 {
-	if (smooth_face(g, face))
-		return smooth[face]->glyph[k].adv;
-	return face == UI_FACE_TITLE ? (int)WB_TITLE_W : (int)WB_FONT_W;
+	return face_of(face)->glyph[k].adv;
 }
 
 int ui_text_width(const struct ui_gfx *g, enum ui_face face, const char *s,
@@ -318,63 +295,43 @@ int ui_text_width(const struct ui_gfx *g, enum ui_face face, const char *s,
 	int w = 0;
 	size_t k;
 
+	(void)g;
 	for (k = 0; k < n; k++)
-		w += advance(g, face, glyph_index(s[k]));
+		w += advance(face, glyph_index(s[k]));
 	return w;
 }
 
 int ui_face_height(const struct ui_gfx *g, enum ui_face face)
 {
-	if (smooth_face(g, face))
-		return smooth[face]->height;
-	return face == UI_FACE_TITLE ? (int)WB_TITLE_H : (int)WB_FONT_H;
+	(void)g;
+	return face_of(face)->height;
 }
 
-/* Spleen's baseline is under row 11 of its 16; the title cut's under
- * row 13 of its 17, its capitals 14 tall. */
 int ui_face_base(const struct ui_gfx *g, enum ui_face face)
 {
-	if (smooth_face(g, face))
-		return smooth[face]->base;
-	return face == UI_FACE_TITLE ? 14 : 12;
+	(void)g;
+	return face_of(face)->base;
 }
 
 int ui_face_cap(const struct ui_gfx *g, enum ui_face face)
 {
-	if (smooth_face(g, face))
-		return smooth[face]->cap;
-	return face == UI_FACE_TITLE ? 14 : 10;
+	(void)g;
+	return face_of(face)->cap;
 }
 
 /* Glyph i of a face, with the pen at x and the line box's top at y. */
 static void glyph(struct ui_gfx *g, enum ui_face face, unsigned i, int x,
 		  int y, uint16_t color)
 {
+	const struct ui_gray_font *f = face_of(face);
+	const struct ui_glyph *gl = &f->glyph[i];
 	struct mask m = { MASK_GRAY, NULL, NULL, 0, 0 };
 
-	if (smooth_face(g, face)) {
-		const struct ui_gray_font *f = smooth[face];
-		const struct ui_glyph *gl = &f->glyph[i];
-
-		m.b8 = f->bits + gl->off;
-		m.w = gl->w;
-		m.h = gl->h;
-		x += gl->x;
-		y += f->base + gl->y;
-	} else if (face == UI_FACE_TITLE) {
-		m.kind = MASK_TITLE;
-		m.b16 = wb_display_title_font[i];
-		m.w = (int)WB_TITLE_W;
-		m.h = (int)WB_TITLE_H;
-	} else {
-		bool bold = face == UI_FACE_BODY_BOLD ||
-			    face == UI_FACE_SMALL_BOLD;
-
-		m.kind = bold ? MASK_SPLEEN_BOLD : MASK_SPLEEN;
-		m.b8 = wb_display_font[i];
-		m.w = (int)WB_FONT_W + (bold ? 1 : 0);
-		m.h = (int)WB_FONT_H;
-	}
+	m.b8 = f->bits + gl->off;
+	m.w = gl->w;
+	m.h = gl->h;
+	x += gl->x;
+	y += f->base + gl->y;
 	if (m.w > 0 && m.h > 0)
 		draw_mask(g, x, y, &m, color);
 }
@@ -388,7 +345,7 @@ int ui_text(struct ui_gfx *g, int x, int y, enum ui_face face,
 		unsigned i = glyph_index(s[k]);
 
 		glyph(g, face, i, x, y, color);
-		x += advance(g, face, i);
+		x += advance(face, i);
 	}
 	return x;
 }

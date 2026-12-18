@@ -27,8 +27,7 @@
    "by_color",
    "paper",
    "night"
-  ],
-  "spleen": 262144
+  ]
  },
  "sectors": [
   {
@@ -111,15 +110,15 @@
    "key": null
   },
   {
-   "name": "look_night_spleen_host_link_off",
+   "name": "look_night_host_link_off",
    "length": 18,
-   "bytes": "57425353010002003a2b0c1d6701531b9159",
+   "bytes": "57425353010002003a2b0c1d27015654e8a9",
    "key": null
   },
   {
-   "name": "look_spleen_with_key_and_power",
+   "name": "look_with_key_and_power",
    "length": 37,
-   "bytes": "57425353010015003a2b0c1d450010776166666c652062656e6368206b6579013c05bf6dfc",
+   "bytes": "57425353010015003a2b0c1d150010776166666c652062656e6368206b6579013c18e06843",
    "key": "waffle bench key"
   }
  ],
@@ -258,7 +257,7 @@
     "0": "57425353010001003a2b0c1df813a0147c"
    },
    "fill": "ff",
-   "flags": 262152,
+   "flags": 8,
    "page": 0,
    "gives": "a record",
    "key": null
@@ -778,25 +777,25 @@
    "key": null
   },
   {
-   "name": "look_spleen",
+   "name": "look_bit_6",
    "stamp": "0x1d0c2b3a",
    "pages": {
     "0": "57425353010001003a2b0c1d470e0eca27"
    },
    "fill": "ff",
-   "flags": 262151,
+   "flags": 7,
    "page": 0,
    "gives": "a record",
    "key": null
   },
   {
-   "name": "look_night_spleen_host_link_off",
+   "name": "look_night_bit_6_host_link_off",
    "stamp": "0x1d0c2b3a",
    "pages": {
     "0": "57425353010002003a2b0c1d6701531b9159"
    },
    "fill": "ff",
-   "flags": 393239,
+   "flags": 131095,
    "page": 0,
    "gives": "a record",
    "key": null
@@ -805,10 +804,10 @@
    "name": "look_with_key_and_power",
    "stamp": "0x1d0c2b3a",
    "pages": {
-    "0": "57425353010015003a2b0c1d550010776166666c652062656e6368206b6579010fffcc5908"
+    "0": "57425353010015003a2b0c1d150010776166666c652062656e6368206b6579010f0e81b8fc"
    },
    "fill": "ff",
-   "flags": 331557,
+   "flags": 69413,
    "page": 0,
    "gives": "a record",
    "key": "waffle bench key"
@@ -841,7 +840,7 @@
    "name": "look_then_none",
    "stamp": "0x1d0c2b3a",
    "pages": {
-    "0": "57425353010001003a2b0c1d67c62ea41c",
+    "0": "57425353010001003a2b0c1d27566f786a",
     "1": "57425353010001003a2b0c1d079e4f1651"
    },
    "fill": "ff",
@@ -1632,7 +1631,7 @@
    "name": "look",
    "slot": 0,
    "stamp": "0x1d0c2b3a",
-   "flags": 327687,
+   "flags": 65543,
    "before": {
     "0": "57425353010001003a2b0c1d04241e1fc8"
    },
@@ -1651,7 +1650,7 @@
     [
      "program",
      "0x86100",
-     "57425353010001003a2b0c1d576a1e7d3a"
+     "57425353010001003a2b0c1d17fa5fa14c"
     ],
     [
      "read",
@@ -1662,7 +1661,7 @@
    "page": 1,
    "after": {
     "0": "57425353010001003a2b0c1d04241e1fc8",
-    "1": "57425353010001003a2b0c1d576a1e7d3a"
+    "1": "57425353010001003a2b0c1d17fa5fa14c"
    },
    "key": null,
    "footprint": [
@@ -1674,10 +1673,10 @@
    "name": "look_same",
    "slot": 0,
    "stamp": "0x1d0c2b3a",
-   "flags": 327687,
+   "flags": 65543,
    "before": {
     "0": "57425353010001003a2b0c1d04241e1fc8",
-    "1": "57425353010001003a2b0c1d576a1e7d3a"
+    "1": "57425353010001003a2b0c1d17fa5fa14c"
    },
    "before_pattern": null,
    "ops": [
@@ -1695,7 +1694,7 @@
    "page": null,
    "after": {
     "0": "57425353010001003a2b0c1d04241e1fc8",
-    "1": "57425353010001003a2b0c1d576a1e7d3a"
+    "1": "57425353010001003a2b0c1d17fa5fa14c"
    },
    "key": null,
    "footprint": [
@@ -2557,7 +2556,7 @@
    "name": "look",
    "slot": 1,
    "stamp": "0x1d0c2b3a",
-   "flags": 327687,
+   "flags": 65543,
    "before": {
     "0": "57425353010001003a2b0c1d04241e1fc8"
    },
@@ -2576,7 +2575,7 @@
     [
      "program",
      "0xfe100",
-     "57425353010001003a2b0c1d576a1e7d3a"
+     "57425353010001003a2b0c1d17fa5fa14c"
     ],
     [
      "read",
@@ -2587,7 +2586,7 @@
    "page": 1,
    "after": {
     "0": "57425353010001003a2b0c1d04241e1fc8",
-    "1": "57425353010001003a2b0c1d576a1e7d3a"
+    "1": "57425353010001003a2b0c1d17fa5fa14c"
    },
    "key": null,
    "footprint": [
@@ -2599,10 +2598,10 @@
    "name": "look_same",
    "slot": 1,
    "stamp": "0x1d0c2b3a",
-   "flags": 327687,
+   "flags": 65543,
    "before": {
     "0": "57425353010001003a2b0c1d04241e1fc8",
-    "1": "57425353010001003a2b0c1d576a1e7d3a"
+    "1": "57425353010001003a2b0c1d17fa5fa14c"
    },
    "before_pattern": null,
    "ops": [
@@ -2620,7 +2619,7 @@
    "page": null,
    "after": {
     "0": "57425353010001003a2b0c1d04241e1fc8",
-    "1": "57425353010001003a2b0c1d576a1e7d3a"
+    "1": "57425353010001003a2b0c1d17fa5fa14c"
    },
    "key": null,
    "footprint": [

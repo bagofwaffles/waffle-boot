@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * The boot menu's drawing layer: color schemes, two fonts in five faces,
+ * The boot menu's drawing layer: color schemes, one font in five faces,
  * square boxes with small corners, and 12 x 12 icons, drawn through a
  * fill and an alpha blend (wiki/Screen-Style-Guide.md).
  *
@@ -53,17 +53,10 @@ struct ui_palette {
 const struct ui_palette *ui_palette(enum ui_scheme s);
 const char *ui_scheme_name(enum ui_scheme s);
 
-/* ---- fonts and faces ---- */
+/* ---- faces ---- */
 
-enum ui_font {
-	UI_FONT_SPLEEN,		/* the 8 x 16 pixel font */
-	UI_FONT_SMOOTH,		/* Inter, anti-aliased */
-	UI_FONT_COUNT
-};
-
-/* Smooth: Inter Medium 15, Bold 15, Regular 13, Bold 13 and Bold 17 px.
- * Spleen: the 8 x 16 font in each, the bold faces drawn twice a pixel
- * apart, and TITLE the title bar's 10 x 17 cut. */
+/* Inter, anti-aliased: Medium 15, Bold 15, Regular 13, Bold 13 and Bold
+ * 17 px. */
 enum ui_face {
 	UI_FACE_BODY,
 	UI_FACE_BODY_BOLD,
@@ -72,9 +65,6 @@ enum ui_face {
 	UI_FACE_TITLE,
 	UI_FACE_COUNT
 };
-
-/* "Spleen", "Smooth"; out of range: Spleen's. */
-const char *ui_font_name(enum ui_font f);
 
 /* ---- icons ---- */
 
@@ -113,14 +103,12 @@ struct ui_rect {
 
 struct ui_gfx {
 	const struct ui_draw_ops *ops;
-	enum ui_font font;
 	int width, height;	/* the screen */
 	struct ui_rect clip;	/* on the screen; w or h 0: nothing drawn */
 };
 
 /* A context for a screen of width x height, the clip the whole screen. */
-void ui_gfx_init(struct ui_gfx *g, const struct ui_draw_ops *ops,
-		 enum ui_font font, int width, int height);
+void ui_gfx_init(struct ui_gfx *g, const struct ui_draw_ops *ops, int width, int height);
 
 /* The clip: the rectangle's part on the screen, or the whole screen. */
 void ui_clip(struct ui_gfx *g, int x, int y, int w, int h);
@@ -136,9 +124,9 @@ void ui_frame(struct ui_gfx *g, int x, int y, int w, int h, unsigned t,
 	      unsigned r, uint16_t color);
 
 /*
- * n characters of s in a face of the context's font, from x, with y the
- * top of the line box; only the glyphs' ink is drawn. A character outside
- * 0x20..0x7E draws as '?'. Returns x past the last advance, for the next
+ * n characters of s in a face, from x, with y the top of the line box;
+ * only the glyphs' ink is drawn. A character outside 0x20..0x7E draws as
+ * '?'. Returns x past the last advance, for the next
  * run of text on the same line.
  */
 int ui_text(struct ui_gfx *g, int x, int y, enum ui_face face,
@@ -149,7 +137,7 @@ int ui_text_width(const struct ui_gfx *g, enum ui_face face, const char *s,
 		  size_t n);
 
 /* A face's line box: its height, the baseline's row from its top, and the
- * height of a capital. A smooth glyph may reach past the box (|). To
+ * height of a capital. A glyph may reach past the box (|). To
  * center capitals on a row's middle cy:
  * y = cy - ui_face_base() + ui_face_cap() / 2. */
 int ui_face_height(const struct ui_gfx *g, enum ui_face face);

@@ -132,9 +132,6 @@ static void test_palettes(void)
 	CHECK(ui_palette(UI_SCHEME_COUNT) == a);
 	CHECK(ui_palette((enum ui_scheme)99) == a);
 	CHECK(strcmp(ui_scheme_name(UI_SCHEME_COUNT), "Amber") == 0);
-	CHECK(strcmp(ui_font_name(UI_FONT_SPLEEN), "Spleen") == 0);
-	CHECK(strcmp(ui_font_name(UI_FONT_SMOOTH), "Smooth") == 0);
-	CHECK(strcmp(ui_font_name(UI_FONT_COUNT), "Spleen") == 0);
 }
 
 /* ---- the blend ---- */
@@ -196,11 +193,11 @@ static void test_display_blend(void)
 	CHECK(fb[2u * (0u * S13C_FRAME_W + WB_DISPLAY_H)] == 0x00u);
 
 	/* the layer on the display draws as on the fake */
-	ui_gfx_init(&g, o, UI_FONT_SMOOTH, WB_DISPLAY_W, WB_DISPLAY_H);
+	ui_gfx_init(&g, o, WB_DISPLAY_W, WB_DISPLAY_H);
 	o->base->fill(o->base->ctx, 0, 0, WB_DISPLAY_W, WB_DISPLAY_H, BG);
 	ui_text(&g, 3, 4, UI_FACE_BODY, "Smooth Ag", 9, S15_AMBER);
 	ui_icon(&g, UI_ICON_INFO, 100, 4, S15_TEXT);
-	ui_gfx_init(&g, &ops, UI_FONT_SMOOTH, W, H);
+	ui_gfx_init(&g, &ops, W, H);
 	clear();
 	ui_text(&g, 3, 4, UI_FACE_BODY, "Smooth Ag", 9, S15_AMBER);
 	ui_icon(&g, UI_ICON_INFO, 100, 4, S15_TEXT);
@@ -262,7 +259,7 @@ static void test_boxes(void)
 {
 	struct ui_gfx g;
 
-	ui_gfx_init(&g, &ops, UI_FONT_SPLEEN, W, H);
+	ui_gfx_init(&g, &ops, W, H);
 	for (unsigned r = 0; r <= 3u; r++) {
 		clear();
 		ui_box(&g, 10, 10, 30, 16, r, 0xFFFF);
@@ -298,7 +295,7 @@ static void test_clip_rects(void)
 	};
 	struct ui_gfx g;
 
-	ui_gfx_init(&g, &ops, UI_FONT_SPLEEN, W, H);
+	ui_gfx_init(&g, &ops, W, H);
 	for (unsigned c = 0; c < ARRAY_LEN(clips); c++)
 		for (int dx = -20; dx <= 20; dx += 5)
 			for (int dy = -12; dy <= 12; dy += 4)
@@ -375,19 +372,7 @@ static void test_metrics(void)
 	static const char s[] = "Settings 42";
 	const size_t n = sizeof s - 1u;
 
-	ui_gfx_init(&g, &ops, UI_FONT_SPLEEN, W, H);
-	for (unsigned f = 0; f < UI_FACE_TITLE; f++) {
-		CHECK(ui_text_width(&g, (enum ui_face)f, s, n) == (int)(8u * n));
-		CHECK(ui_face_height(&g, (enum ui_face)f) == 16);
-		CHECK(ui_face_base(&g, (enum ui_face)f) == 12);
-		CHECK(ui_face_cap(&g, (enum ui_face)f) == 10);
-	}
-	CHECK(ui_text_width(&g, UI_FACE_TITLE, s, n) == (int)(10u * n));
-	CHECK(ui_face_height(&g, UI_FACE_TITLE) == 17);
-	CHECK(ui_face_base(&g, UI_FACE_TITLE) == 14);
-	CHECK(ui_face_cap(&g, UI_FACE_TITLE) == 14);
-
-	ui_gfx_init(&g, &ops, UI_FONT_SMOOTH, W, H);
+	ui_gfx_init(&g, &ops, W, H);
 	for (unsigned f = 0; f < UI_FACE_COUNT; f++) {
 		const struct ui_gray_font *t = smooth[f];
 		int w = 0;
@@ -412,43 +397,18 @@ static void test_unknown(void)
 	static const char odd[] = "\x01\x7f\x80\xff\t\n";
 	struct ui_gfx g;
 
-	for (unsigned font = 0; font < UI_FONT_COUNT; font++) {
-		ui_gfx_init(&g, &ops, (enum ui_font)font, W, H);
-		for (unsigned f = 0; f < UI_FACE_COUNT; f++) {
-			clear();
-			ui_text(&g, 10, 10, (enum ui_face)f, "??????", 6, 0xFFFF);
-			keep();
-			clear();
-			ui_text(&g, 10, 10, (enum ui_face)f, odd, 6, 0xFFFF);
-			CHECK(memcmp(px, shot, sizeof px) == 0);
-			CHECK(count(0xFFFF) > 0u);
-			CHECK(ui_text_width(&g, (enum ui_face)f, odd, 6) ==
-			      ui_text_width(&g, (enum ui_face)f, "??????", 6));
-		}
+	ui_gfx_init(&g, &ops, W, H);
+	for (unsigned f = 0; f < UI_FACE_COUNT; f++) {
+		clear();
+		ui_text(&g, 10, 10, (enum ui_face)f, "??????", 6, 0xFFFF);
+		keep();
+		clear();
+		ui_text(&g, 10, 10, (enum ui_face)f, odd, 6, 0xFFFF);
+		CHECK(memcmp(px, shot, sizeof px) == 0);
+		CHECK(count(0xFFFF) > 0u);
+		CHECK(ui_text_width(&g, (enum ui_face)f, odd, 6) ==
+		      ui_text_width(&g, (enum ui_face)f, "??????", 6));
 	}
-}
-
-/* A Spleen glyph is its rows; a bold one is them drawn twice. */
-static void test_spleen_glyphs(void)
-{
-	struct ui_gfx g;
-	const uint8_t *a = wb_display_font['A' - WB_FONT_FIRST];
-	bool ok = true, bold_ok = true;
-
-	ui_gfx_init(&g, &ops, UI_FONT_SPLEEN, W, H);
-	clear();
-	ui_text(&g, 40, 50, UI_FACE_BODY, "A", 1, 0xFFFF);
-	ui_text(&g, 80, 50, UI_FACE_BODY_BOLD, "A", 1, 0xFFFF);
-	for (unsigned j = 0; j < 16u; j++)
-		for (unsigned i = 0; i < 9u; i++) {
-			bool on = i < 8u && (a[j] >> (7u - i)) & 1u;
-			bool bon = on || (i > 0u && (a[j] >> (8u - i)) & 1u);
-
-			ok &= (px[50 + j][40 + i] == 0xFFFF) == on;
-			bold_ok &= (px[50 + j][80 + i] == 0xFFFF) == bon;
-		}
-	CHECK(ok);
-	CHECK(bold_ok);
 }
 
 /* A smooth glyph is its coverage, blended. */
@@ -459,7 +419,7 @@ static void test_smooth_glyphs(void)
 	bool ok = true;
 	unsigned partial = 0;
 
-	ui_gfx_init(&g, &ops, UI_FONT_SMOOTH, W, H);
+	ui_gfx_init(&g, &ops, W, H);
 	clear();
 	ui_text(&g, 40, 50, UI_FACE_BODY, "g", 1, 0xFFFF);
 	for (int j = -4; j < 24; j++)
@@ -482,7 +442,7 @@ static void test_smooth_glyphs(void)
 }
 
 /* Text clipped at each edge of a clip and of the screen draws exactly the
- * unclipped text's pixels inside the clip, in every face of both fonts. */
+ * unclipped text's pixels inside the clip, in every face. */
 static void test_clip_text(void)
 {
 	static const char s[] = "Wgjy|Q@ Hold 5 s";
@@ -492,8 +452,8 @@ static void test_clip_text(void)
 	struct ui_gfx g;
 	bool ok = true;
 
-	for (unsigned font = 0; font < UI_FONT_COUNT; font++) {
-		ui_gfx_init(&g, &ops, (enum ui_font)font, W, H);
+	{
+		ui_gfx_init(&g, &ops, W, H);
 		for (unsigned f = 0; f < UI_FACE_COUNT; f++)
 			for (unsigned c = 0; c < ARRAY_LEN(clips); c++)
 				for (int dx = -30; dx <= 30; dx += 7)
@@ -515,7 +475,7 @@ static void test_clip_text(void)
 	}
 	CHECK(ok);
 	/* at the screen's right and bottom edges */
-	ui_gfx_init(&g, &ops, UI_FONT_SMOOTH, W, H);
+	ui_gfx_init(&g, &ops, W, H);
 	clear();
 	ui_text(&g, W - 20, H - 6, UI_FACE_TITLE, s, sizeof s - 1u, 0xFFFF);
 	ui_text(&g, -9, -7, UI_FACE_TITLE, s, sizeof s - 1u, 0xFFFF);
@@ -530,7 +490,7 @@ static void test_icons(void)
 	struct ui_gfx g;
 	bool ok = true, inked = true;
 
-	ui_gfx_init(&g, &ops, UI_FONT_SMOOTH, W, H);
+	ui_gfx_init(&g, &ops, W, H);
 	clear();
 	for (unsigned k = 0; k < UI_ICON_COUNT; k++)
 		ui_icon(&g, (enum ui_icon)k, (int)(4u + 16u * k), 7, 0xFFFF);
@@ -591,7 +551,6 @@ int main(void)
 	RUN(test_font_data);
 	RUN(test_metrics);
 	RUN(test_unknown);
-	RUN(test_spleen_glyphs);
 	RUN(test_smooth_glyphs);
 	RUN(test_clip_text);
 	RUN(test_icons);

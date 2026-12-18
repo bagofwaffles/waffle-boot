@@ -3,7 +3,7 @@
  * S-15.213 - S-15.217: the boot menu's view (waffle/ui/view.h) over the
  * menu: the model of every screen the view reaches, the tabs and the menu's route to them, the
  * selection kept, the holds confirmed on a sheet with M4 alone, knob 2 on
- * a switch and on the Display screen's scheme and font, the look following
+ * a switch and on the Display screen's scheme, the look following
  * the settings, keys rows, the keys the view passes on, and keys down
  * before the start.
  *
@@ -752,8 +752,8 @@ static void test_knob2(void)
 	CHECK(u.m.screen == S15_SCR_SETTINGS, "Display not opened");
 }
 
-/* S-15.173, S-15.212: the Display screen's Color scheme and Font as rows
- * with their value; knob 2 steps each, either way, through the menu's own
+/* S-15.173: the Display screen's Color scheme as a row with its value;
+ * knob 2 steps it, either way, through the menu's own
  * change and save, once per turn; the look follows the settings; no other
  * item of the screen moves on knob 2. */
 static void test_display(void)
@@ -763,8 +763,7 @@ static void test_display(void)
 
 	setup(&u, 0);
 	start(&u);
-	CHECK(u.v.scheme == UI_SCHEME_MONO && u.v.font == UI_FONT_SMOOTH,
-	      "the look from the settings at the start");
+	CHECK(u.v.scheme == UI_SCHEME_MONO, "the look from the settings at the start");
 	press(&u, M3);
 	CHECK(to(&u, 3), "Display");
 	press(&u, K1);
@@ -773,9 +772,7 @@ static void test_display(void)
 	CHECK(r != NULL && r->value == UI_VAL_TEXT && r->turn &&
 	      strcmp(r->text, "Color scheme\tMono") == 0, "the scheme's row: \"%s\"",
 	      r != NULL ? r->text : "");
-	r = item(&u.v, 5);
-	CHECK(r != NULL && r->value == UI_VAL_TEXT && r->turn &&
-	      strcmp(r->text, "Font\tSmooth") == 0, "the font's row");
+	CHECK(item(&u.v, 5) == NULL, "no font's row");
 	CHECK(item(&u.v, 6) != NULL && !item(&u.v, 6)->turn, "the boot logo: no turn");
 	CHECK(to(&u, 3), "on the scheme");
 	ui_view_turn(&u.v, 2, 3);
@@ -789,29 +786,23 @@ static void test_display(void)
 	      "back two: Amber");
 	ui_view_turn(&u.v, 2, -1);
 	CHECK(u.m.scheme == UI_SCHEME_NIGHT && u.v.scheme == UI_SCHEME_NIGHT, "and round: Night");
-	CHECK(to(&u, 5), "on the font");
-	ui_view_turn(&u.v, 2, -2);
-	CHECK(u.m.font == UI_FONT_SPLEEN && u.v.font == UI_FONT_SPLEEN && u.r.saves == 5u &&
-	      u.r.saved.font == UI_FONT_SPLEEN, "the font, saved, followed");
-	ui_view_turn(&u.v, 2, 1);
-	CHECK(u.m.font == UI_FONT_SMOOTH && u.v.font == UI_FONT_SMOOTH, "and back");
 	/* the knob's click on the row is the digit's key: one step on */
 	press(&u, K1);
-	CHECK(u.m.font == UI_FONT_SPLEEN && u.v.font == UI_FONT_SPLEEN, "a click steps");
+	CHECK(u.m.scheme == UI_SCHEME_AMBER && u.v.scheme == UI_SCHEME_AMBER && u.r.saves == 5u,
+	      "a click steps");
 	/* a look set by hand stands until the settings change */
-	ui_view_set_look(&u.v, UI_SCHEME_AMBER, UI_FONT_SMOOTH);
+	ui_view_set_look(&u.v, UI_SCHEME_PAPER);
 	ui_view_sync(&u.v);
-	CHECK(u.v.scheme == UI_SCHEME_AMBER && u.v.font == UI_FONT_SMOOTH, "set by hand");
-	CHECK(to(&u, 3), "the scheme again");
-	ui_view_turn(&u.v, 2, 1);
-	CHECK(u.v.scheme == UI_SCHEME_AMBER && u.m.scheme == UI_SCHEME_AMBER &&
-	      u.v.font == UI_FONT_SPLEEN, "the settings' again");
+	CHECK(u.v.scheme == UI_SCHEME_PAPER, "set by hand");
+	ui_view_turn(&u.v, 2, -1);
+	CHECK(u.v.scheme == UI_SCHEME_NIGHT && u.m.scheme == UI_SCHEME_NIGHT && u.r.saves == 6u,
+	      "the settings' again");
 	/* knob 2 on Settings' items that are no switch: nothing */
 	press(&u, M1);
 	CHECK(u.m.screen == S15_SCR_SETTINGS, "back on Settings");
 	CHECK(to(&u, 4), "Power");
 	ui_view_turn(&u.v, 2, 1);
-	CHECK(u.m.screen == S15_SCR_SETTINGS && u.r.saves == 8u, "no step off Display");
+	CHECK(u.m.screen == S15_SCR_SETTINGS && u.r.saves == 6u, "no step off Display");
 	/* the factory reset's clear: the defaults, and the look with them */
 	press(&u, M4);
 	CHECK(to(&u, 7), "factory reset");
@@ -819,8 +810,7 @@ static void test_display(void)
 	key(&u, M4, true);
 	later(&u, S15_HOLD_MS);
 	key(&u, M4, false);
-	CHECK(u.r.clears == 1u && u.m.scheme == UI_SCHEME_MONO && u.m.font == UI_FONT_SMOOTH &&
-	      u.v.scheme == UI_SCHEME_MONO && u.v.font == UI_FONT_SMOOTH,
+	CHECK(u.r.clears == 1u && u.m.scheme == UI_SCHEME_MONO && u.v.scheme == UI_SCHEME_MONO,
 	      "the defaults' look after a clear");
 }
 
@@ -1056,9 +1046,9 @@ static void test_frames(void)
 
 	wb_display_init(&disp_a, fb_a);
 	wb_display_init(&disp_b, fb_b);
-	for (unsigned font = 0; font < UI_FONT_COUNT; font++) {
+	for (unsigned scheme = 0; scheme < 2u; scheme++) {
 		setup(&u, 0);
-		u.boot.settings.font = (uint8_t)font;
+		u.boot.settings.scheme = (uint8_t)(scheme == 0u ? UI_SCHEME_MONO : UI_SCHEME_NIGHT);
 		start(&u);
 		render(&u, &disp_a);
 		press(&u, M3);		/* the tab line slides */
@@ -1075,8 +1065,8 @@ static void test_frames(void)
 		CHECK(u.v.held[0].ok && u.v.held[0].epoch == u.v.epoch, "drawn");
 		ui_view_repaint(&u.v);
 		render(&u, &disp_b);
-		CHECK(memcmp(fb_a, fb_b, sizeof fb_a) == 0, "font %u: the bands drew the frame",
-		      font);
+		CHECK(memcmp(fb_a, fb_b, sizeof fb_a) == 0, "scheme %u: the bands drew the frame",
+		      scheme);
 	}
 
 	/* the Developer screen: the last motion's frames */
