@@ -17,11 +17,10 @@ const char *const ui_tab_names[UI_TAB_COUNT] = { "Boot", "Install", "Settings", 
 _Static_assert(S15_SCR_POWER < PAGE_INSTALL && S15_SCR_NONE < PAGE_INSTALL,
 	       "a screen's page is the Install page's");
 
-#define MOVE_MS 160u		/* the highlight, the rows, the tab line */
-#define SLIDE_MS 180u		/* a new screen */
-#define SLIDE_PX 14
-#define SHEET_MS 200u
-#define FLASH_MS 420u
+/* Each long enough for 8 frames at the panel's pace of one frame each two
+ * TE periods (about 33 ms); a motion is retargeted from where it is. */
+#define MOVE_MS 270u		/* the highlight, the rows, the tab line */
+#define SHEET_MS 300u
 #define FULL 1024
 
 /* ---- what the view adds to the menu's items ---- */
@@ -38,62 +37,42 @@ enum {
 struct entry {
 	uint8_t page, digit, icon, flags, rank;
 	const char *section;
-	const char *help;	/* at most 50 characters: one line in either font */
+	const char *help;	/* a hold's sheet: at most 50 characters, one line */
 	const char *ask;	/* the sheet's question, "%s" the item's label */
 };
 
 static const struct entry table[] = {
 	/* Boot: the main screen */
-	{ S15_SCR_MAIN, 7, UI_ICON_PLAY, 0, 0, "Start", "Start the installed OS.", NULL },
-	{ S15_SCR_MAIN, 6, UI_ICON_LIST, E_NEXT, 1, "Device",
-	  "Boot, install or remove an OS file.", NULL },
-	{ S15_SCR_MAIN, 4, UI_ICON_INFO, E_NEXT, 2, "Device",
-	  "Serial numbers, versions and battery.", NULL },
-	{ S15_SCR_MAIN, 3, UI_ICON_CHIP, E_NEXT, 3, "Device",
-	  "MTP, OS writes and the trusted key.", NULL },
+	{ S15_SCR_MAIN, 7, UI_ICON_PLAY, 0, 0, "Start", NULL, NULL },
+	{ S15_SCR_MAIN, 6, UI_ICON_LIST, E_NEXT, 1, "Device", NULL, NULL },
+	{ S15_SCR_MAIN, 4, UI_ICON_INFO, E_NEXT, 2, "Device", NULL, NULL },
+	{ S15_SCR_MAIN, 3, UI_ICON_CHIP, E_NEXT, 3, "Device", NULL, NULL },
 	{ S15_SCR_MAIN, 1, UI_ICON_INSTALL, E_HIDE, 9, NULL, NULL, NULL },
 	{ S15_SCR_MAIN, 2, UI_ICON_SLIDERS, E_HIDE, 9, NULL, NULL, NULL },
 	{ S15_SCR_MAIN, 5, UI_ICON_CHIP, E_HIDE, 9, NULL, NULL, NULL },
-	{ PAGE_INSTALL, 1, UI_ICON_INSTALL, E_NEXT, 0, "From a computer",
-	  "Install a package sent over USB.", NULL },
+	{ PAGE_INSTALL, 1, UI_ICON_INSTALL, E_NEXT, 0, "From a computer", NULL, NULL },
 	/* Settings */
-	{ S15_SCR_SETTINGS, 3, UI_ICON_HALF, E_NEXT, 0, "Unit",
-	  "Color scheme, font and the boot logo.", NULL },
-	{ S15_SCR_SETTINGS, 4, UI_ICON_POWER, E_NEXT, 1, "Unit",
-	  "Power-on confirm and auto power-off.", NULL },
-	{ S15_SCR_SETTINGS, 6, UI_ICON_LIST, 0, 2, "Unit",
-	  "Open the boot menu at every start.", NULL },
-	{ S15_SCR_SETTINGS, 1, UI_ICON_CHIP, 0, 3, "Access",
-	  "The developer menu and the USB serial port.", NULL },
-	{ S15_SCR_SETTINGS, 2, UI_ICON_LOCK, E_NO_TURN, 4, "Access",
-	  "Let an install write the protected parts.", NULL },
-	{ S15_SCR_SETTINGS, 7, UI_ICON_LINK, 0, 5, "Access",
-	  "Let a computer ask for a session over USB.", NULL },
-	{ S15_SCR_SETTINGS, 5, UI_ICON_FILE, 0, 6, "Access",
-	  "How the drive shows to a computer.", NULL },
-	{ S15_SCR_DISPLAY, 3, UI_ICON_HALF, E_STEP, 0, NULL,
-	  "Amber, Mono, Paper or Night. Mono is gray.", NULL },
-	{ S15_SCR_DISPLAY, 5, UI_ICON_LIST, E_STEP, 0, NULL,
-	  "Smooth, or the 8 x 16 pixel Spleen font.", NULL },
-	{ S15_SCR_DISPLAY, 6, UI_ICON_FILE, E_NEXT, 0, NULL,
-	  "The picture shown at power-on.", NULL },
-	{ S15_SCR_POWER, 1, UI_ICON_POWER, 0, 0, NULL,
-	  "A key press needed after the switch.", NULL },
-	{ S15_SCR_POWER, 2, UI_ICON_POWER, E_CYCLE, 0, NULL,
-	  "Power down after no key activity.", NULL },
+	{ S15_SCR_SETTINGS, 3, UI_ICON_HALF, E_NEXT, 0, "Unit", NULL, NULL },
+	{ S15_SCR_SETTINGS, 4, UI_ICON_POWER, E_NEXT, 1, "Unit", NULL, NULL },
+	{ S15_SCR_SETTINGS, 6, UI_ICON_LIST, 0, 2, "Unit", NULL, NULL },
+	{ S15_SCR_SETTINGS, 1, UI_ICON_CHIP, 0, 3, "Access", NULL, NULL },
+	{ S15_SCR_SETTINGS, 2, UI_ICON_LOCK, E_NO_TURN, 4, "Access", NULL, NULL },
+	{ S15_SCR_SETTINGS, 7, UI_ICON_LINK, 0, 5, "Access", NULL, NULL },
+	{ S15_SCR_SETTINGS, 5, UI_ICON_FILE, 0, 6, "Access", NULL, NULL },
+	{ S15_SCR_DISPLAY, 3, UI_ICON_HALF, E_STEP, 0, NULL, NULL, NULL },
+	{ S15_SCR_DISPLAY, 5, UI_ICON_LIST, E_STEP, 0, NULL, NULL, NULL },
+	{ S15_SCR_DISPLAY, 6, UI_ICON_FILE, E_NEXT, 0, NULL, NULL, NULL },
+	{ S15_SCR_POWER, 1, UI_ICON_POWER, 0, 0, NULL, NULL, NULL },
+	{ S15_SCR_POWER, 2, UI_ICON_POWER, E_CYCLE, 0, NULL, NULL, NULL },
 	{ S15_SCR_OPTION, 2, UI_ICON_LOCK, 0, 0, NULL,
 	  "Until the unit restarts.", "Turn on protected writes?" },
 	{ S15_SCR_LOGO, 5, UI_ICON_WARNING, 0, 0, NULL,
 	  "Back to the built-in logo.", "Remove the boot logo?" },
 	/* System */
-	{ S15_SCR_SYSTEM, 1, UI_ICON_CHIP, 0, 0, "Check",
-	  "Press each key and knob to check it.", NULL },
-	{ S15_SCR_SYSTEM, 2, UI_ICON_SLIDERS, 0, 1, "Check",
-	  "Put the volume knob back to its default range.", NULL },
-	{ S15_SCR_SYSTEM, 3, UI_ICON_WARNING, E_NEXT, 2, "Erase",
-	  "Erase the installed content packs.", NULL },
-	{ S15_SCR_SYSTEM, 5, UI_ICON_WARNING, E_NEXT, 3, "Erase",
-	  "Erase everything on the drive.", NULL },
+	{ S15_SCR_SYSTEM, 1, UI_ICON_CHIP, 0, 0, "Check", NULL, NULL },
+	{ S15_SCR_SYSTEM, 2, UI_ICON_SLIDERS, 0, 1, "Check", NULL, NULL },
+	{ S15_SCR_SYSTEM, 3, UI_ICON_WARNING, E_NEXT, 2, "Erase", NULL, NULL },
+	{ S15_SCR_SYSTEM, 5, UI_ICON_WARNING, E_NEXT, 3, "Erase", NULL, NULL },
 	{ S15_SCR_SYSTEM, 7, UI_ICON_WARNING, 0, 4, "Erase",
 	  "Remove your data, packs and settings.", "Factory reset?" },
 	{ S15_SCR_PACKS, 0, UI_ICON_FILE, E_ANY, 0, NULL,
@@ -101,27 +80,20 @@ static const struct entry table[] = {
 	{ S15_SCR_FORMAT, 1, UI_ICON_WARNING, 0, 0, NULL,
 	  "Erases all: install the firmware after.", "Format the drive?" },
 	/* Boot's screens below it */
-	{ S15_SCR_INFO, 1, UI_ICON_INFO, E_NEXT, 0, NULL,
-	  "Start log, files and the boot logo.", NULL },
-	{ S15_SCR_INFO, 2, UI_ICON_BATTERY, E_NEXT, 0, NULL,
-	  "Charge, current and capacity.", NULL },
-	{ S15_SCR_OS_FILES, 0, UI_ICON_FILE, E_ANY | E_NEXT, 0, NULL,
-	  "Boot it once, install it, or remove it.", NULL },
+	{ S15_SCR_INFO, 1, UI_ICON_INFO, E_NEXT, 0, NULL, NULL, NULL },
+	{ S15_SCR_INFO, 2, UI_ICON_BATTERY, E_NEXT, 0, NULL, NULL, NULL },
+	{ S15_SCR_OS_FILES, 0, UI_ICON_FILE, E_ANY | E_NEXT, 0, NULL, NULL, NULL },
 	{ S15_SCR_OS_FILE, 1, UI_ICON_INSTALL, 0, 0, NULL,
 	  "Replaces the OS at restart.", "Install this OS file?" },
-	{ S15_SCR_OS_FILE, 2, UI_ICON_PLAY, 0, 0, NULL,
-	  "Start it once. Nothing is written.", NULL },
+	{ S15_SCR_OS_FILE, 2, UI_ICON_PLAY, 0, 0, NULL, NULL, NULL },
 	{ S15_SCR_OS_FILE, 5, UI_ICON_WARNING, 0, 0, NULL,
 	  "Delete the file from the drive.", "Remove this OS file?" },
-	{ S15_SCR_FACTORY, 2, UI_ICON_LINK, 0, 0, NULL, "Share the drive with a computer.", NULL },
-	{ S15_SCR_FACTORY, 3, UI_ICON_PLAY, 0, 0, NULL, "Boot /os.ldr from the drive once.", NULL },
-	{ S15_SCR_FACTORY, 4, UI_ICON_LINK, 0, 0, NULL,
-	  "Approve a computer with no hold, this start.", NULL },
-	{ S15_SCR_FACTORY, 5, UI_ICON_INSTALL, 0, 0, NULL,
-	  "Write /os.ldr over the installed OS.", NULL },
-	{ S15_SCR_FACTORY, 6, UI_ICON_POWER, 0, 0, NULL, "Restart the unit.", NULL },
-	{ S15_SCR_FACTORY, 7, UI_ICON_LOCK, E_NEXT, 0, NULL,
-	  "A computer's key for sessions with no hold.", NULL },
+	{ S15_SCR_FACTORY, 2, UI_ICON_LINK, 0, 0, NULL, NULL, NULL },
+	{ S15_SCR_FACTORY, 3, UI_ICON_PLAY, 0, 0, NULL, NULL, NULL },
+	{ S15_SCR_FACTORY, 4, UI_ICON_LINK, 0, 0, NULL, NULL, NULL },
+	{ S15_SCR_FACTORY, 5, UI_ICON_INSTALL, 0, 0, NULL, NULL, NULL },
+	{ S15_SCR_FACTORY, 6, UI_ICON_POWER, 0, 0, NULL, NULL, NULL },
+	{ S15_SCR_FACTORY, 7, UI_ICON_LOCK, E_NEXT, 0, NULL, NULL, NULL },
 	{ S15_SCR_KEY, 1, UI_ICON_LOCK, 0, 0, NULL,
 	  "Save this key for trusted sessions.", "Trust this key?" },
 	{ S15_SCR_KEY, 5, UI_ICON_WARNING, 0, 0, NULL,
@@ -129,7 +101,7 @@ static const struct entry table[] = {
 	{ S15_SCR_APPROVE, 1, UI_ICON_LINK, 0, 0, NULL, NULL, "Allow this computer?" },
 	/* the upgrade screen and its selection */
 	{ S15_SCR_UPGRADE, 1, UI_ICON_INSTALL, 0, 0, NULL, "Install the rows at Yes.", "%s?" },
-	{ S15_SCR_UPGRADE, 6, UI_ICON_POWER, 0, 0, NULL, "Restart into the OS.", NULL },
+	{ S15_SCR_UPGRADE, 6, UI_ICON_POWER, 0, 0, NULL, NULL, NULL },
 };
 
 static const struct entry *lookup(unsigned page, unsigned digit)
@@ -250,6 +222,13 @@ static void retarget(struct ui_tween *t, int32_t to, uint32_t now, unsigned ms, 
 	if (t->to == to)
 		return;
 	tween(t, ui_tween_at(t, now), to, now, ms, motion);
+}
+
+/* A change besides the motions: the next frame is drawn whole. */
+static void touch(struct ui_view *v)
+{
+	v->changes++;
+	v->repaint = true;
 }
 
 /* ---- keys ---- */
@@ -577,17 +556,13 @@ static void build_console(struct ui_view *v, unsigned page, uint8_t holds, struc
 {
 	const struct s15_console *con = &v->menu->con;
 	const bool top = top_page(page);
-	int attach = -1;	/* the item a dim row under it adds help to */
-	bool own[UI_VIEW_ROWS] = { false };	/* its help is the menu's */
 
 	for (unsigned i = 0; i < con->count; i++) {
 		size_t n;
 		const char *s = s15_console_row(con, i, &n);
 		const enum s15_style st = s15_console_row_style(con, i);
-		const int under = attach;
 		struct ui_row *r;
 
-		attach = -1;
 		switch (st) {
 		case S15_ST_ITEM:
 		case S15_ST_ITEM_ON:
@@ -601,40 +576,15 @@ static void build_console(struct ui_view *v, unsigned page, uint8_t holds, struc
 			}
 			if (lead_digit(s, n) == 0u)
 				goto text;
-			{
-				const unsigned before = v->nrows;
-
-				add_item(v, page, st, s, n, holds);
-				if (v->nrows > before)
-					attach = (int)before;
-			}
+			add_item(v, page, st, s, n, holds);
 			break;
 		case S15_ST_BACK:
 			if (!top)
 				back_label(&v->soft[0], s, n);
 			break;
 		case S15_ST_DIM:
-			if (same(s, n, s15_hold_line)) {
-				attach = under;
-				break;
-			}
-			if (under >= 0) {
-				struct ui_row *it = &v->row[under];
-
-				while (n > 0u && *s == ' ') {
-					s++;
-					n--;
-				}
-				/* the menu's own words replace the table's */
-				if (!own[under])
-					it->help[0] = '\0';
-				else
-					append(it->help, sizeof it->help, " ", 1);
-				own[under] = true;
-				append(it->help, sizeof it->help, s, n);
-				attach = under;
-				break;
-			}
+			if (same(s, n, s15_hold_line))
+				break;	/* the hold's chip and sheet say it */
 			goto text;
 		case S15_ST_KEYS:
 			add_keys(v, s, n, act, nact);
@@ -766,28 +716,70 @@ static void close_sheet(struct ui_view *v)
 	v->sheet = 0;
 	v->sheet_armed = false;
 	retarget(&v->t_sheet, 0, v->now, SHEET_MS, v->motion);
-	v->changes++;
+	touch(v);
 }
 
+/* The highlight glides to the new item from wherever it is, a glide under
+ * way included. */
 static void set_sel(struct ui_view *v, unsigned sel)
 {
 	if (sel >= v->nitems)
 		return;
 	if (sel != v->sel) {
-		v->sel_from = v->sel < v->nitems ? v->sel : sel;
 		v->sel = sel;
-		tween(&v->t_sel, 0, FULL, v->now, MOVE_MS, v->motion);
-		v->changes++;
+		retarget(&v->t_sel, (int32_t)sel * FULL, v->now, MOVE_MS, v->motion);
+		touch(v);
 	}
 	v->sel_digit[v->page % UI_VIEW_SCREENS] = (uint8_t)ui_view_selected(v);
 }
 
 static void open_sheet(struct ui_view *v, const struct ui_row *r);
 
-/* How deep a page is, for the direction a new one slides in from. */
-static unsigned depth(unsigned page)
+/* Device Info: the running slot and whether the drive is shared over USB,
+ * after the menu's values (the console look's bars show them). */
+static void slot_row(struct ui_view *v)
 {
-	return top_page(page) ? 0u : 1u;
+	struct s15_frame f;
+	struct s15_buf b;
+	unsigned at = 0;
+
+	if (v->nrows >= UI_VIEW_ROWS)
+		return;
+	for (unsigned i = 0; i < v->nrows; i++)
+		if (v->row[i].kind == UI_ROW_TEXT && v->row[i].style == S15_ST_KV)
+			at = i + 1u;
+	s15_menu_frame(v->menu, &f);
+	s15_buf_init(&b);
+	s15_buf_str(&b, "Running\t");
+	if (f.slot == S15_SLOT_UNKNOWN) {
+		s15_buf_str(&b, "Unknown");
+	} else {
+		s15_buf_str(&b, "Slot ");
+		s15_buf_dec(&b, s15_slot_number(f.slot));
+	}
+	s15_buf_str(&b, (f.status & S15_STATUS_USB) != 0u ? "\tUSB\tDrive shared" : "\tUSB\tOff");
+	for (unsigned i = v->nrows; i > at; i--)
+		v->row[i] = v->row[i - 1u];
+	v->nrows++;
+	wb_fill((uint8_t *)&v->row[at], 0, sizeof v->row[at]);
+	v->row[at].kind = UI_ROW_TEXT;
+	v->row[at].style = S15_ST_KV;
+	v->row[at].icon = UI_NO_ICON;
+	copy(v->row[at].text, sizeof v->row[at].text, b.s, b.n);
+}
+
+/* The Developer screen's line on the motion's frames. */
+static void motion_row(struct ui_view *v)
+{
+	char line[S15_LINE + 1u];
+	struct ui_row *r;
+
+	ui_view_motion_line(v, line, sizeof line);
+	if (line[0] == '\0')
+		return;
+	r = new_row(v, UI_ROW_TEXT, S15_ST_DIM);
+	if (r != NULL)
+		copy(r->text, sizeof r->text, line, wb_strlen(line));
 }
 
 /* The model again from the menu's rows, for page under tab. */
@@ -795,8 +787,6 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 {
 	const struct s15_menu *m = v->menu;
 	const bool new_page = !v->built_once || page != v->page;
-	const enum ui_tab old_tab = v->tab;
-	char was[8][24];
 	uint8_t holds = 0;
 	struct ui_soft act[4];
 	unsigned nact = 0;
@@ -804,17 +794,6 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 	if (tab != v->tab) {
 		retarget(&v->t_tab, (int32_t)tab * 120, v->now, MOVE_MS, v->motion);
 		v->tab = tab;
-	}
-	/* the values before, for the flash of one that changed */
-	for (unsigned d = 0; d < 8u; d++)
-		was[d][0] = '\0';
-	for (unsigned i = 0; !new_page && i < v->nitems; i++) {
-		const struct ui_row *r = &v->row[v->item[i]];
-		const size_t at = part(r->text, wb_strlen(r->text), 0);
-
-		if (r->digit >= 1u && r->digit <= 8u && r->text[at] == '\t')
-			copy(was[r->digit - 1u], sizeof was[0], r->text + at + 1,
-			     wb_strlen(r->text + at + 1));
 	}
 	/* while a hold runs the menu answers no hold: keep the items' chips */
 	if (!new_page && armed_now(v)) {
@@ -846,6 +825,10 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 				v->row[w++] = v->row[i];
 		v->nrows = w;
 	}
+	if (page == S15_SCR_FACTORY)
+		motion_row(v);
+	if (page == S15_SCR_INFO)
+		slot_row(v);
 	sections(v);
 	for (unsigned i = 0; i < v->nrows; i++)
 		if (v->row[i].kind == UI_ROW_ITEM)
@@ -868,8 +851,7 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 			sel = v->nitems != 0u ? v->nitems - 1u : 0u;
 		if (new_page) {
 			v->sel = sel;
-			v->sel_from = sel;
-			tween(&v->t_sel, FULL, FULL, v->now, 0, false);
+			tween(&v->t_sel, (int32_t)sel * FULL, (int32_t)sel * FULL, v->now, 0, false);
 		} else if (sel != v->sel) {
 			v->page = page;
 			set_sel(v, sel);
@@ -878,33 +860,13 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 		if (v->nitems != 0u)
 			v->sel_digit[page % UI_VIEW_SCREENS] = (uint8_t)ui_view_selected(v);
 	}
-	/* a value that changed flashes */
-	for (unsigned i = 0; !new_page && i < v->nitems; i++) {
-		const struct ui_row *r = &v->row[v->item[i]];
-		const size_t at = part(r->text, wb_strlen(r->text), 0);
-		const char *now = r->text[at] == '\t' ? r->text + at + 1 : "";
-
-		if (r->digit >= 1u && r->digit <= 8u && was[r->digit - 1u][0] != '\0' &&
-		    !same(now, wb_strlen(now), was[r->digit - 1u])) {
-			v->flash_digit = r->digit;
-			tween(&v->t_flash, FULL, 0, v->now, FLASH_MS, v->motion);
-		}
-	}
 	if (new_page) {
-		int dir = 1;
-
-		if (v->built_once && depth(page) != depth(v->page))
-			dir = depth(page) > depth(v->page) ? 1 : -1;
-		else if (v->built_once && tab != old_tab)
-			dir = (unsigned)tab > (unsigned)old_tab ? 1 : -1;
-		tween(&v->t_slide, SLIDE_PX * dir, 0, v->now, SLIDE_MS, v->motion && v->built_once);
 		v->scroll_to = -1;
-		v->flash_digit = 0;
 		close_sheet(v);
 	}
 	v->page = page;
 	v->built_once = true;
-	v->changes++;
+	touch(v);
 }
 
 /* The model as the next frame shows it; the sheet closes as its hold ends
@@ -978,13 +940,13 @@ void ui_view_set_look(struct ui_view *v, enum ui_scheme scheme, enum ui_font fon
 	v->look_scheme = v->menu->scheme;
 	v->look_font = v->menu->font;
 	v->scroll_to = -1;
-	v->changes++;
+	touch(v);
 }
 
 void ui_view_set_motion(struct ui_view *v, bool on)
 {
 	v->motion = on;
-	v->changes++;
+	touch(v);
 }
 
 void ui_view_set_emit(struct ui_view *v, ui_view_emit_fn fn, void *ctx)
@@ -998,7 +960,7 @@ void ui_view_set_select(struct ui_view *v, const struct s15_select *s)
 	if (s != v->select)
 		v->dirty = true;
 	v->select = s;
-	v->changes++;
+	touch(v);
 }
 
 bool ui_view_takes(const struct ui_view *v, unsigned key)
@@ -1032,7 +994,7 @@ static void tab_to(struct ui_view *v, enum ui_tab t)
 		return;
 	retarget(&v->t_tab, (int32_t)t * 120, v->now, MOVE_MS, v->motion);
 	v->tab = t;
-	v->changes++;
+	touch(v);
 	ui_view_sync(v);
 }
 
@@ -1057,7 +1019,7 @@ static void open_sheet(struct ui_view *v, const struct ui_row *r)
 	v->sheet = r->digit;
 	v->sheet_armed = false;
 	retarget(&v->t_sheet, FULL, v->now, SHEET_MS, v->motion);
-	v->changes++;
+	touch(v);
 }
 
 /* The selected item: a hold opens its sheet, any other is its digit pressed
@@ -1104,7 +1066,7 @@ static void m_down(struct ui_view *v, unsigned i)
 	const struct ui_soft *k = &v->soft[i];
 
 	v->pressed[i] = true;
-	v->changes++;
+	touch(v);
 	if (v->no_keys)
 		return;
 	/* any other key down cancels a hold under way, and does nothing else */
@@ -1155,7 +1117,7 @@ static void m_down(struct ui_view *v, unsigned i)
 static void m_up(struct ui_view *v, unsigned i)
 {
 	v->pressed[i] = false;
-	v->changes++;
+	touch(v);
 	if (v->held_key != WB_KEY_NONE && v->held_m == i) {
 		const unsigned k = v->held_key;
 
@@ -1260,8 +1222,7 @@ bool ui_view_animating(const struct ui_view *v)
 	const uint32_t t = v->now;
 
 	return !tween_done(&v->t_sel, t) || !tween_done(&v->t_scroll, t) ||
-	       !tween_done(&v->t_slide, t) || !tween_done(&v->t_tab, t) ||
-	       !tween_done(&v->t_sheet, t) || !tween_done(&v->t_flash, t);
+	       !tween_done(&v->t_tab, t) || !tween_done(&v->t_sheet, t);
 }
 
 void ui_view_tick(struct ui_view *v, uint32_t now_ms)
@@ -1277,9 +1238,33 @@ void ui_view_tick(struct ui_view *v, uint32_t now_ms)
 		v->changes++;	/* the fill follows the time */
 }
 
+void ui_view_repaint(struct ui_view *v)
+{
+	v->repaint = true;
+	v->drawn_once = false;
+}
+
 uint32_t ui_view_changes(const struct ui_view *v)
 {
 	return v->changes + s15_menu_changes(v->menu);
+}
+
+void ui_view_motion_line(const struct ui_view *v, char *out, size_t cap)
+{
+	struct s15_buf b;
+
+	if (cap == 0u)
+		return;
+	out[0] = '\0';
+	if (v->last_frames < 2u)
+		return;
+	s15_buf_init(&b);
+	s15_buf_str(&b, "Motion: ");
+	s15_buf_dec(&b, v->last_frames);
+	s15_buf_str(&b, " frames, ");
+	s15_buf_dec(&b, v->last_ms / (v->last_frames - 1u));
+	s15_buf_str(&b, " ms each");
+	copy(out, cap, b.s, b.n);
 }
 
 /* ---- for view_draw.c ---- */
@@ -1294,4 +1279,30 @@ int32_t ui_view_scroll(struct ui_view *v, int target)
 		v->scroll_to = target;
 	}
 	return ui_tween_at(&v->t_scroll, v->now);
+}
+
+/* A motion's frames: the first at its start, the last once it is done
+ * (the frame that shows it at rest). The Developer screen shows them. */
+void ui_view_drawn(struct ui_view *v)
+{
+	if (ui_view_animating(v)) {
+		if (!v->anim) {
+			v->anim = true;
+			v->anim_n = 0;
+			v->anim_t0 = v->now;
+		}
+		if (v->anim_n < 0xFFFFu)
+			v->anim_n++;
+		v->anim_t1 = v->now;
+	} else if (v->anim) {
+		v->anim = false;
+		v->last_frames = (uint16_t)(v->anim_n < 0xFFFFu ? v->anim_n + 1u : v->anim_n);
+		v->last_ms = v->now - v->anim_t0;
+		if (v->page == S15_SCR_FACTORY)
+			v->dirty = true;	/* its line again */
+	}
+	v->drawn_at = v->now;
+	v->drawn_menu = s15_menu_changes(v->menu);
+	v->drawn_once = true;
+	v->repaint = false;
 }

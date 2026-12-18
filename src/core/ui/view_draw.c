@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * The boot menu's view, drawn (waffle/ui/view.h): the header, the rows,
- * the tab bar or the soft keys, and a hold's sheet, through the drawing
- * layer (waffle/ui/gfx.h).
+ * The boot menu's view, drawn (waffle/ui/view.h): the protected-writes
+ * notice and a lower screen's title, the rows, the tab bar or the soft
+ * keys, and a hold's sheet, through the drawing layer (waffle/ui/gfx.h).
  */
 #include "waffle/ui/view.h"
 
@@ -10,38 +10,39 @@
 
 #define FULL 1024
 
-#define HEAD_H 24
-#define Y0 28			/* the rows' top */
 #define BAR_Y 198		/* the tab bar's or the soft keys' top */
-#define Y1 196			/* the rows' bottom over a bar */
-#define Y1_BARE 218		/* and with none */
+#define TOP_PAD 4		/* over a tab page's rows */
 #define XR 462			/* a row's right edge: values end here */
 #define X_TEXT 22		/* content rows and headings */
 #define X_ICON 26
 #define X_LABEL 46
 #define X_STATUS 200		/* a step's bar or result */
-#define MARKS_X 392		/* the header's four squares */
-#define MARK 14
-#define MARK_GAP 22
-#define STATUS_R 382		/* the header's small text ends here */
 
-/* Row heights: Spleen's on its 19-pixel grid. */
+/* Heights, from the faces: Spleen on its 19-pixel pitch, the smooth faces
+ * with room for their descenders. */
 struct metrics {
-	int row;		/* an item, closed */
-	int line;		/* a help line's pitch */
-	int pad;		/* under an open item's help */
-	int help0;		/* the first help line's middle, from the row's top */
-	int sec;		/* a section heading */
+	int row;		/* an item */
 	int text;		/* a content row */
+	int sec;		/* a section heading, and a lower screen's title */
 	int gap;		/* a blank row */
+	int chip;		/* a value's chip or switch */
+	int line;		/* a sheet's help lines' pitch */
+	int notice;		/* the protected-writes notice */
 };
 
-static const struct metrics smooth_m = { 24, 15, 7, 34, 20, 18, 6 };
-static const struct metrics spleen_m = { 19, 19, 0, 28, 19, 19, 6 };
-
-static const struct metrics *metrics_of(enum ui_font f)
+static void metrics_of(const struct ui_gfx *g, struct metrics *m)
 {
-	return f == UI_FONT_SMOOTH ? &smooth_m : &spleen_m;
+	const bool sm = g->font == UI_FONT_SMOOTH;
+	const int body = ui_face_height(g, UI_FACE_BODY);
+	const int small = ui_face_height(g, UI_FACE_SMALL_BOLD);
+
+	m->row = body + (sm ? 5 : 3);
+	m->text = body + (sm ? 1 : 3);
+	m->sec = small + (sm ? 5 : 3);
+	m->gap = 6;
+	m->chip = sm ? 18 : 16;
+	m->line = ui_face_height(g, UI_FACE_SMALL) + 1;
+	m->notice = small + 7;
 }
 
 /* ---- text ---- */
@@ -184,20 +185,27 @@ static uint16_t ink_on(uint16_t c)
 
 /* ---- the layout ---- */
 
-/* How many help lines an item shows open, 0 to 2. */
-static unsigned help_lines(const struct ui_gfx *g, const struct ui_row *r)
+/* Whether the screen has a bar under its rows: the tabs or a soft key. */
+static bool has_bar(const struct ui_view *v)
 {
-	size_t cut[4];
-	const size_t n = wb_strlen(r->help);
-
-	return n == 0u ? 0u : wrap(g, UI_FACE_SMALL, r->help, n, XR - X_LABEL, cut, 2);
+	if (v->top)
+		return true;
+	for (unsigned i = 0; !v->no_keys && i < 4u; i++)
+		if (v->soft[i].kind != UI_SOFT_NONE)
+			return true;
+	return false;
 }
 
-static int open_h(const struct ui_gfx *g, const struct metrics *mt, const struct ui_row *r)
+/* Where the rows begin: under the notice and a lower screen's title. */
+static int rows_top(const struct ui_view *v, const struct metrics *mt, const struct s15_frame *f)
 {
-	const unsigned k = help_lines(g, r);
+	return (f->option_on ? mt->notice : 0) + (v->top ? TOP_PAD : mt->sec);
+}
 
-	return k == 0u ? mt->row : mt->row + (int)k * mt->line + mt->pad;
+/* And where they end. */
+static int rows_bottom(const struct ui_view *v, const struct ui_gfx *g)
+{
+	return has_bar(v) ? BAR_Y - 2 : g->height - 4;
 }
 
 static int row_h(const struct metrics *mt, const struct ui_row *r)
@@ -210,12 +218,11 @@ static int row_h(const struct metrics *mt, const struct ui_row *r)
 }
 
 /* Each row's top (from the list's top, a heading over it included in the
- * one before) and height; u: the selection's motion, 0 to FULL. Returns
+ * one before) and height, and each item's top with its heading. Returns
  * the list's height. */
-static int layout(const struct ui_view *v, const struct ui_gfx *g, unsigned u, int top[],
-		  int h[], int item_top[])
+static int layout(const struct ui_view *v, const struct metrics *mt, int top[], int h[],
+		  int item_top[])
 {
-	const struct metrics *mt = metrics_of(g->font);
 	int y = 0;
 	unsigned j = 0;
 
@@ -226,17 +233,8 @@ static int layout(const struct ui_view *v, const struct ui_gfx *g, unsigned u, i
 			y += mt->sec;
 		top[i] = y;
 		h[i] = row_h(mt, r);
-		if (r->kind == UI_ROW_ITEM) {
-			const int d = open_h(g, mt, r) - mt->row;
-
-			if (item_top != NULL)
-				item_top[j] = y - (r->section != NULL ? mt->sec : 0);
-			if (!v->no_keys && j == v->sel)
-				h[i] += d * (int)u / FULL;
-			else if (!v->no_keys && j == v->sel_from)
-				h[i] += d - d * (int)u / FULL;
-			j++;
-		}
+		if (r->kind == UI_ROW_ITEM)
+			item_top[j++] = y - (r->section != NULL ? mt->sec : 0);
 		y += h[i];
 	}
 	return y;
@@ -244,107 +242,61 @@ static int layout(const struct ui_view *v, const struct ui_gfx *g, unsigned u, i
 
 /* ---- the parts ---- */
 
-static void header(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
-		   const struct s15_frame *f)
+/* While protected writes is on, on every screen. */
+static void notice(struct ui_gfx *g, const struct ui_palette *p, const struct metrics *mt)
 {
-	const uint16_t bar = f->option_on ? p->danger : p->acc;
-	const uint16_t ink = f->option_on ? ink_on(bar) : p->ink;
-	const uint16_t soft = ui_mix(bar, ink, 190);
-	const char *title = v->top ? ui_tab_names[v->tab] : f->title != NULL ? f->title : "";
-	char words[3][24];
-	size_t nw = 0;
-	int end, x;
+	static const char s[] = "Protected writes on";
+	const int cy = mt->notice / 2;
+	const uint16_t ink = ink_on(p->danger);
 
-	ui_fill(g, 0, 0, g->width, HEAD_H, bar);
-	end = text_at(g, 10, 12, UI_FACE_TITLE, title, wb_strlen(title), ink);
-	for (int i = 0; i < 4; i++) {
-		const int mx = MARKS_X + MARK_GAP * i;
-		const uint16_t c = ui_mix(bar, ink, 150);
-
-		if (i == (int)v->tab)
-			ui_fill(g, mx, 5, MARK, MARK, c);
-		else
-			ui_frame(g, mx, 5, MARK, MARK, 2, 0, c);
-	}
-	/* the running slot, USB and the version; with protected writes on, that
-	 * alone; what does not fit beside the title is left out */
-	if (f->option_on) {
-		wb_copy((uint8_t *)words[nw++], (const uint8_t *)"Protected writes on", 20);
-	} else {
-		const char *ver = f->version != NULL ? f->version : "";
-		size_t n = wb_strlen(ver);
-
-		if (f->slot == S15_SLOT_UNKNOWN) {
-			wb_copy((uint8_t *)words[nw++], (const uint8_t *)"SLOT", 5);
-		} else {
-			wb_copy((uint8_t *)words[nw], (const uint8_t *)"SLOT1", 6);
-			words[nw++][4] = (char)('0' + s15_slot_number(f->slot) % 10u);
-		}
-		if ((f->status & S15_STATUS_USB) != 0u)
-			wb_copy((uint8_t *)words[nw++], (const uint8_t *)"USB", 4);
-		if (n > sizeof words[0] - 2u)
-			n = sizeof words[0] - 2u;
-		words[nw][0] = 'v';
-		wb_copy((uint8_t *)words[nw] + 1, (const uint8_t *)ver, n);
-		words[nw++][n + 1u] = '\0';
-	}
-	while (nw > 0u) {
-		int w = 0;
-
-		for (size_t i = 0; i < nw; i++)
-			w += ui_text_width(g, UI_FACE_SMALL_BOLD, words[i], wb_strlen(words[i])) +
-			     (i != 0u ? 10 : 0);
-		if (STATUS_R - w >= end + 12)
-			break;
-		/* the version goes first, then USB */
-		nw = nw >= 2u ? nw - 1u : 0u;
-		if (nw == 1u && f->option_on)
-			nw = 0;
-	}
-	x = STATUS_R;
-	for (size_t i = nw; i > 0u; i--) {
-		x = text_right(g, x, 12, UI_FACE_SMALL_BOLD, words[i - 1u],
-			       wb_strlen(words[i - 1u]), soft) - 10;
-	}
+	ui_box(g, 8, 2, 464, mt->notice - 4, 2, p->danger);
+	ui_icon(g, UI_ICON_LOCK, 16, cy - 6, ink);
+	(void)text_at(g, 34, cy, UI_FACE_SMALL_BOLD, s, sizeof s - 1u, ink);
 }
 
 /* The switch, its knob at the right while on. */
-static void toggle(struct ui_gfx *g, const struct ui_palette *p, int xr, int cy, bool on,
-		   bool care)
+static void toggle(struct ui_gfx *g, const struct ui_palette *p, const struct metrics *mt, int xr,
+		   int cy, bool on, bool care)
 {
-	ui_box(g, xr - 30, cy - 8, 30, 16, 2, on ? (care ? p->danger : p->acc) : p->faint);
-	ui_box(g, xr - 27 + (on ? 14 : 0), cy - 5, 10, 10, 1, p->bg);
+	const int h = mt->chip, w = 2 * h - 2, k = h - 6;
+
+	ui_box(g, xr - w, cy - h / 2, w, h, 2, on ? (care ? p->danger : p->acc) : p->faint);
+	ui_box(g, xr - w + 3 + (on ? w - k - 6 : 0), cy - k / 2, k, k, 1, p->bg);
+}
+
+/* A chip's width for s: at least min. */
+static int chip_w(const struct ui_gfx *g, const char *s, size_t n, int min)
+{
+	const int w = ui_text_width(g, UI_FACE_SMALL_BOLD, s, n) + 16;
+
+	return w > min ? w : min;
 }
 
 /* An item's value at its right; returns where it begins. */
-static int value(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
+static int value(struct ui_gfx *g, const struct ui_palette *p, const struct metrics *mt,
 		 const struct ui_row *r, int xr, int cy)
 {
 	const size_t n = wb_strlen(r->text), ln = part(r->text, n, 0);
 	const char *hint = ln < n ? r->text + ln + 1u : "";
 	const size_t hn = ln < n ? n - ln - 1u : 0u;
-	uint16_t c = r->care ? p->danger : p->dim;
+	const uint16_t c = r->care ? p->danger : p->dim;
+	const int ch = mt->chip;
 
-	if (r->digit == v->flash_digit) {
-		const int32_t e = ui_tween_at(&v->t_flash, v->now);
-
-		if (e > 0)
-			c = ui_mix(c, p->acc, (unsigned)(e * 255 / FULL));
-	}
 	switch (r->value) {
 	case UI_VAL_SWITCH:
-		toggle(g, p, xr, cy, r->on, r->care);
-		return text_right(g, xr - 38, cy, UI_FACE_SMALL_BOLD, hint, hn, c);
+		toggle(g, p, mt, xr, cy, r->on, r->care);
+		return text_right(g, xr - 2 * ch - 6, cy, UI_FACE_SMALL_BOLD, hint, hn, c);
 	case UI_VAL_HOLD: {
 		const bool held = r->style == S15_ST_ARMED;
+		const int w = chip_w(g, "Hold", 4, 46);
 
 		if (held)
-			ui_box(g, xr - 46, cy - 8, 46, 16, 2, p->danger);
+			ui_box(g, xr - w, cy - ch / 2, w, ch, 2, p->danger);
 		else
-			ui_frame(g, xr - 46, cy - 8, 46, 16, 1, 2, p->danger);
-		text_center(g, xr - 46, xr, cy, UI_FACE_SMALL_BOLD, "Hold", 4,
+			ui_frame(g, xr - w, cy - ch / 2, w, ch, 1, 2, p->danger);
+		text_center(g, xr - w, xr, cy, UI_FACE_SMALL_BOLD, "Hold", 4,
 			    held ? ink_on(p->danger) : p->danger);
-		return xr - 46;
+		return xr - w;
 	}
 	case UI_VAL_NEXT:
 		ui_icon(g, UI_ICON_NEXT, xr - 10, cy - 6, p->dim);
@@ -353,13 +305,13 @@ static int value(const struct ui_view *v, struct ui_gfx *g, const struct ui_pale
 	case UI_VAL_TEXT:
 		return text_right(g, xr, cy, UI_FACE_SMALL_BOLD, hint, hn, c);
 	case UI_VAL_PICK: {
-		const int x = xr - 36;
+		const int w = chip_w(g, "Yes", 3, 36), x = xr - w;
 
 		if (r->on) {
-			ui_box(g, x, cy - 8, 36, 16, 2, p->acc);
+			ui_box(g, x, cy - ch / 2, w, ch, 2, p->acc);
 			text_center(g, x, xr, cy, UI_FACE_SMALL_BOLD, "Yes", 3, p->ink);
 		} else {
-			ui_frame(g, x, cy - 8, 36, 16, 1, 2, p->faint);
+			ui_frame(g, x, cy - ch / 2, w, ch, 1, 2, p->faint);
 			text_center(g, x, xr, cy, UI_FACE_SMALL_BOLD, "No", 2, p->dim);
 		}
 		return hn != 0u ? text_right(g, x - 10, cy, UI_FACE_SMALL, hint, hn, p->dim) : x;
@@ -369,8 +321,8 @@ static int value(const struct ui_view *v, struct ui_gfx *g, const struct ui_pale
 	}
 }
 
-static void heading(struct ui_gfx *g, const struct ui_palette *p, const char *s, int y, int ox,
-		    int h)
+/* A section's heading, and a lower screen's title: capitals, a rule after. */
+static void heading(struct ui_gfx *g, const struct ui_palette *p, const char *s, int y, int h)
 {
 	char up[32];
 	size_t n = wb_strlen(s);
@@ -380,14 +332,13 @@ static void heading(struct ui_gfx *g, const struct ui_palette *p, const char *s,
 		n = sizeof up;
 	for (size_t i = 0; i < n; i++)
 		up[i] = s[i] >= 'a' && s[i] <= 'z' ? (char)(s[i] - 'a' + 'A') : s[i];
-	end = text_at(g, X_TEXT + ox, cy, UI_FACE_SMALL_BOLD, up, n, p->dim);
-	ui_fill(g, end + 8, cy, XR + ox - end - 8, 1, p->line);
+	end = text_at(g, X_TEXT, cy, UI_FACE_SMALL_BOLD, up, n, p->dim);
+	ui_fill(g, end + 8, cy, XR - end - 8, 1, p->line);
 }
 
-static void item(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
-		 const struct ui_row *r, int y, int h, bool sel, int ox)
+static void item(struct ui_gfx *g, const struct ui_palette *p, const struct metrics *mt,
+		 const struct ui_row *r, int y, bool sel)
 {
-	const struct metrics *mt = metrics_of(g->font);
 	const int cy = y + mt->row / 2;
 	const enum ui_face face = sel ? UI_FACE_BODY_BOLD : UI_FACE_BODY;
 	const size_t ln = part(r->text, wb_strlen(r->text), 0);
@@ -395,25 +346,12 @@ static void item(const struct ui_view *v, struct ui_gfx *g, const struct ui_pale
 	struct ui_rect was;
 
 	if (r->icon != UI_NO_ICON)
-		ui_icon(g, (enum ui_icon)r->icon, X_ICON + ox, cy - 6,
+		ui_icon(g, (enum ui_icon)r->icon, X_ICON, cy - 6,
 			r->icon == UI_ICON_WARNING ? p->danger : sel ? p->acc : p->dim);
-	left = value(v, g, p, r, XR + ox, cy);
+	left = value(g, p, mt, r, XR, cy);
 	was = clip_in(g, 0, y, left - 8, mt->row);
-	(void)text_at(g, X_LABEL + ox, cy, face, r->text, ln, p->text);
+	(void)text_at(g, X_LABEL, cy, face, r->text, ln, p->text);
 	g->clip = was;
-	/* the help, while the row is open far enough */
-	if (h > mt->row + mt->line / 2 && r->help[0] != '\0') {
-		size_t cut[4];
-		const size_t n = wb_strlen(r->help);
-		const unsigned k = wrap(g, UI_FACE_SMALL, r->help, n, XR - X_LABEL, cut, 2);
-
-		was = clip_in(g, 0, y + mt->row, XR + ox, h - mt->row);
-		for (unsigned i = 0; i < k; i++)
-			(void)text_at(g, X_LABEL + ox, y + mt->help0 + (int)i * mt->line,
-				      UI_FACE_SMALL, r->help + cut[i], line_len(r->help, cut, i),
-				      p->dim);
-		g->clip = was;
-	}
 }
 
 /* "<p>%" with p 0..100. */
@@ -433,7 +371,7 @@ static bool percent(const char *s, size_t n, unsigned *p)
 }
 
 static void step(struct ui_gfx *g, const struct ui_palette *p, const struct ui_row *r, int cy,
-		 int ox)
+		 int h)
 {
 	const char *s = r->text;
 	const size_t n = wb_strlen(s), l0 = part(s, n, 0);
@@ -446,24 +384,24 @@ static void step(struct ui_gfx *g, const struct ui_palette *p, const struct ui_r
 
 	switch (r->style) {
 	case S15_ST_STEP_OK:
-		ui_icon(g, UI_ICON_CHECK, X_TEXT + ox, cy - 6, p->ok);
+		ui_icon(g, UI_ICON_CHECK, X_TEXT, cy - 6, p->ok);
 		c = p->ok;
 		break;
 	case S15_ST_STEP_FAIL:
-		ui_icon(g, UI_ICON_CROSS, X_TEXT + ox, cy - 6, p->danger);
+		ui_icon(g, UI_ICON_CROSS, X_TEXT, cy - 6, p->danger);
 		c = p->danger;
 		break;
 	case S15_ST_STEP_SKIP:
-		ui_fill(g, X_TEXT + 2 + ox, cy, 8, 2, p->dim);
+		ui_fill(g, X_TEXT + 2, cy, 8, 2, p->dim);
 		c = p->dim;
 		break;
 	default:
-		ui_box(g, X_TEXT + 3 + ox, cy - 3, 6, 6, 1, p->acc);
+		ui_box(g, X_TEXT + 3, cy - 3, 6, 6, 1, p->acc);
 		c = p->acc;
 		break;
 	}
-	was = clip_in(g, 0, cy - 10, X_STATUS - 6 + ox, 20);
-	(void)text_at(g, X_TEXT + 18 + ox, cy, UI_FACE_BODY, s, l0,
+	was = clip_in(g, 0, cy - h / 2, X_STATUS - 6, h);
+	(void)text_at(g, X_TEXT + 18, cy, UI_FACE_BODY, s, l0,
 		      r->style == S15_ST_STEP_SKIP ? p->dim : p->text);
 	g->clip = was;
 	if (sn == 0u)
@@ -473,17 +411,16 @@ static void step(struct ui_gfx *g, const struct ui_palette *p, const struct ui_r
 		const char *t = ex != NULL ? ex : st;
 		const size_t tn = ex != NULL ? wb_strlen(ex) : sn;
 
-		ui_box(g, X_STATUS + ox, cy - 4, w, 8, 1, p->faint);
+		ui_box(g, X_STATUS, cy - 4, w, 8, 1, p->faint);
 		if (pc != 0u)
-			ui_box(g, X_STATUS + ox, cy - 4, w * (int)pc / 100, 8, 1, p->acc);
-		(void)text_right(g, XR + ox, cy, UI_FACE_SMALL_BOLD, t, tn, p->acc);
+			ui_box(g, X_STATUS, cy - 4, w * (int)pc / 100, 8, 1, p->acc);
+		(void)text_right(g, XR, cy, UI_FACE_SMALL_BOLD, t, tn, p->acc);
 		return;
 	}
-	(void)text_at(g, X_STATUS + ox, cy, UI_FACE_BODY, st, n - l0 - 1u, c);
+	(void)text_at(g, X_STATUS, cy, UI_FACE_BODY, st, n - l0 - 1u, c);
 }
 
-static void kv(struct ui_gfx *g, const struct ui_palette *p, const struct ui_row *r, int cy,
-	       int ox)
+static void kv(struct ui_gfx *g, const struct ui_palette *p, const struct ui_row *r, int cy, int h)
 {
 	static const int col[5] = { X_TEXT, X_TEXT + 112, X_TEXT + 256, X_TEXT + 344, XR + 10 };
 	const char *s = r->text;
@@ -498,9 +435,9 @@ static void kv(struct ui_gfx *g, const struct ui_palette *p, const struct ui_row
 		const size_t pn = part(s, n, at);
 		/* a value alone on its row runs to the right edge */
 		const int right = k == 1u && parts <= 2u ? col[4] : col[k + 1u] - 8;
-		const struct ui_rect was = clip_in(g, col[k] + ox, cy - 10, right - col[k], 20);
+		const struct ui_rect was = clip_in(g, col[k], cy - h / 2, right - col[k], h);
 
-		(void)text_at(g, col[k] + ox, cy, k % 2u == 0u ? UI_FACE_SMALL : UI_FACE_BODY,
+		(void)text_at(g, col[k], cy, k % 2u == 0u ? UI_FACE_SMALL : UI_FACE_BODY,
 			      s + at, pn, k % 2u == 0u ? p->dim : p->text);
 		g->clip = was;
 		at += pn + 1u;
@@ -509,7 +446,7 @@ static void kv(struct ui_gfx *g, const struct ui_palette *p, const struct ui_row
 }
 
 static void content(struct ui_gfx *g, const struct ui_palette *p, const struct ui_row *r, int y,
-		    int h, int ox)
+		    int h)
 {
 	const int cy = y + h / 2;
 	const char *s = r->text;
@@ -521,78 +458,79 @@ static void content(struct ui_gfx *g, const struct ui_palette *p, const struct u
 			s++;
 			n--;
 		}
-		(void)text_at(g, X_TEXT + ox, cy, UI_FACE_SMALL, s, n, p->dim);
+		(void)text_at(g, X_TEXT, cy, UI_FACE_SMALL, s, n, p->dim);
 		break;
 	case S15_ST_HEAD:
-		(void)text_at(g, X_TEXT + ox, cy, UI_FACE_BODY_BOLD, s, n, p->text);
+		(void)text_at(g, X_TEXT, cy, UI_FACE_BODY_BOLD, s, n, p->text);
 		break;
 	case S15_ST_OK:
-		ui_icon(g, UI_ICON_CHECK, X_TEXT + ox, cy - 6, p->ok);
-		(void)text_at(g, X_TEXT + 18 + ox, cy, UI_FACE_BODY, s, n, p->ok);
+		ui_icon(g, UI_ICON_CHECK, X_TEXT, cy - 6, p->ok);
+		(void)text_at(g, X_TEXT + 18, cy, UI_FACE_BODY, s, n, p->ok);
 		break;
 	case S15_ST_WARN:
-		ui_icon(g, UI_ICON_WARNING, X_TEXT + ox, cy - 6, p->acc);
-		(void)text_at(g, X_TEXT + 18 + ox, cy, UI_FACE_BODY, s, n, p->acc);
+		ui_icon(g, UI_ICON_WARNING, X_TEXT, cy - 6, p->acc);
+		(void)text_at(g, X_TEXT + 18, cy, UI_FACE_BODY, s, n, p->acc);
 		break;
 	case S15_ST_ERROR:
-		ui_icon(g, UI_ICON_WARNING, X_TEXT + ox, cy - 6, p->danger);
-		(void)text_at(g, X_TEXT + 18 + ox, cy, UI_FACE_BODY, s, n, p->danger);
+		ui_icon(g, UI_ICON_WARNING, X_TEXT, cy - 6, p->danger);
+		(void)text_at(g, X_TEXT + 18, cy, UI_FACE_BODY, s, n, p->danger);
 		break;
 	case S15_ST_KV:
-		kv(g, p, r, cy, ox);
+		kv(g, p, r, cy, h);
 		break;
 	case S15_ST_STEP_RUN:
 	case S15_ST_STEP_OK:
 	case S15_ST_STEP_SKIP:
 	case S15_ST_STEP_FAIL:
-		step(g, p, r, cy, ox);
+		step(g, p, r, cy, h);
 		break;
 	case S15_ST_PICK_OFF: {
 		const size_t l0 = part(s, n, 0);
 
-		(void)text_at(g, X_LABEL + ox, cy, UI_FACE_BODY, s, l0, p->dim);
+		(void)text_at(g, X_LABEL, cy, UI_FACE_BODY, s, l0, p->dim);
 		if (l0 < n)
-			(void)text_right(g, XR + ox, cy, UI_FACE_SMALL, s + l0 + 1u, n - l0 - 1u,
+			(void)text_right(g, XR, cy, UI_FACE_SMALL, s + l0 + 1u, n - l0 - 1u,
 					 p->dim);
 		break;
 	}
 	default:
-		(void)text_at(g, X_TEXT + ox, cy, UI_FACE_BODY, s, n, p->text);
+		(void)text_at(g, X_TEXT, cy, UI_FACE_BODY, s, n, p->text);
 		break;
 	}
 }
 
-/* Whether the screen has a bar under its rows: the tabs or a soft key. */
-static bool has_bar(const struct ui_view *v)
+/* The highlight's top in the list: between two items' tops while it glides. */
+static int highlight_y(const struct ui_view *v, const int top[], int t)
 {
-	if (v->top)
-		return true;
-	for (unsigned i = 0; !v->no_keys && i < 4u; i++)
-		if (v->soft[i].kind != UI_SOFT_NONE)
-			return true;
-	return false;
+	unsigned i = t > 0 ? (unsigned)(t / FULL) : 0u;
+	int fr = t > 0 ? t % FULL : 0;
+
+	if (i + 1u >= v->nitems) {
+		i = v->nitems - 1u;
+		fr = 0;
+	}
+	if (fr == 0)
+		return top[v->item[i]];
+	return top[v->item[i]] + (top[v->item[i + 1u]] - top[v->item[i]]) * fr / FULL;
 }
 
-/* The rows under the header: the highlight, then each row; a thin bar at
+/* The rows between y0 and y1: the highlight, then each row; a thin bar at
  * the right when they do not fit. */
-static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p)
+static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
+		 const struct metrics *mt, int y0, int y1)
 {
-	const struct metrics *mt = metrics_of(g->font);
-	const int y1 = has_bar(v) ? Y1 : Y1_BARE, view = y1 - Y0;
-	const int u = ui_tween_at(&v->t_sel, v->now);
-	const int ox = ui_tween_at(&v->t_slide, v->now);
-	int top[UI_VIEW_ROWS], h[UI_VIEW_ROWS], ftop[UI_VIEW_ROWS], fh[UI_VIEW_ROWS];
-	int itop[UI_VIEW_ROWS];
+	const int view = y1 - y0;
+	int top[UI_VIEW_ROWS], h[UI_VIEW_ROWS], itop[UI_VIEW_ROWS];
 	int total, target, scroll, base;
 	struct ui_rect was;
 
 	/* where the scroll goes: the selection whole in view; content alone
 	 * shows its newest rows on the screens that add them as they go */
-	total = layout(v, g, FULL, ftop, fh, itop);
+	total = layout(v, mt, top, h, itop);
 	target = v->scroll_to > 0 ? v->scroll_to : 0;
 	if (v->nitems != 0u && !v->no_keys) {
 		const unsigned r = v->item[v->sel];
-		const int a = itop[v->sel], b = ftop[r] + fh[r];
+		const int a = itop[v->sel], b = top[r] + h[r];
 
 		if (a < target)
 			target = a;
@@ -600,9 +538,8 @@ static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p
 			target = b - view;
 			/* a whole row at the top */
 			for (unsigned i = 0; i < v->nrows; i++) {
-				const int t = ftop[i] - (v->row[i].kind == UI_ROW_ITEM &&
-							 v->row[i].section != NULL ?
-							 metrics_of(g->font)->sec : 0);
+				const int t = top[i] - (v->row[i].kind == UI_ROW_ITEM &&
+							v->row[i].section != NULL ? mt->sec : 0);
 
 				if (t >= target) {
 					if (t <= a)
@@ -620,53 +557,60 @@ static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p
 	if (target < 0)
 		target = 0;
 	scroll = ui_view_scroll(v, target);
-	(void)layout(v, g, (unsigned)u, top, h, NULL);
-	base = Y0 - scroll;
+	base = y0 - scroll;
+	/* a list longer than the room ends at the last row whole there at
+	 * rest: no row shows cut against the bar */
+	if (total > view) {
+		int cut = 0;
 
-	was = clip_in(g, 0, Y0, g->width, view);
+		for (unsigned i = 0; i < v->nrows; i++)
+			if (top[i] + h[i] - target <= view && top[i] + h[i] > cut)
+				cut = top[i] + h[i];
+		y1 = y0 + cut - target;
+	}
+
+	was = clip_in(g, 0, y0, g->width, y1 - y0);
 	if (v->nitems != 0u && !v->no_keys) {
-		const unsigned a = v->item[v->sel_from < v->nitems ? v->sel_from : v->sel];
-		const unsigned b = v->item[v->sel];
-		const int hy = base + top[a] + (top[b] - top[a]) * u / FULL;
-		const int hh = h[a] + (h[b] - h[a]) * u / FULL;
+		const int hy = base + highlight_y(v, top, ui_tween_at(&v->t_sel, v->now));
 
-		ui_box(g, 8 + ox, hy + 1, 464, hh - 2, 2, p->panel);
-		ui_box(g, 8 + ox, hy + 5, 3, hh - 10, 1, p->acc);
+		ui_box(g, 8, hy + 1, 464, mt->row - 2, 2, p->panel);
+		ui_box(g, 8, hy + 5, 3, mt->row - 10, 1, p->acc);
 	}
 	for (unsigned i = 0, j = 0; i < v->nrows; i++) {
 		const struct ui_row *r = &v->row[i];
 		const int y = base + top[i];
 
-		if (y > y1 || y + h[i] < Y0 - mt->sec) {
+		if (y > y1 || y + h[i] < y0 - mt->sec) {
 			if (r->kind == UI_ROW_ITEM)
 				j++;
 			continue;
 		}
 		if (r->kind == UI_ROW_ITEM) {
 			if (r->section != NULL)
-				heading(g, p, r->section, y - mt->sec, ox, mt->sec);
-			item(v, g, p, r, y, h[i], j == v->sel && !v->no_keys, ox);
+				heading(g, p, r->section, y - mt->sec, mt->sec);
+			item(g, p, mt, r, y, j == v->sel && !v->no_keys);
 			j++;
 		} else if (r->kind == UI_ROW_TEXT) {
-			content(g, p, r, y, h[i], ox);
+			content(g, p, r, y, h[i]);
 		}
 	}
 	g->clip = was;
 	if (total > view) {
 		const int bh = view * view / total, room = view - 4;
 
-		ui_fill(g, 475, Y0 + 2, 2, room, p->line);
-		ui_fill(g, 475, Y0 + 2 + (room - bh) * scroll / (total - view), 2, bh, p->dim);
+		ui_fill(g, 475, y0 + 2, 2, room, p->line);
+		ui_fill(g, 475, y0 + 2 + (room - bh) * scroll / (total - view), 2, bh, p->dim);
 	}
 }
 
 static void tab_bar(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p)
 {
 	const int x = ui_tween_at(&v->t_tab, v->now);
+	const int cy = BAR_Y + (g->height - BAR_Y) / 2 + 1;
 
 	ui_fill(g, 0, BAR_Y, g->width, g->height - BAR_Y, p->panel);
 	for (int i = 0; i < UI_TAB_COUNT; i++)
-		text_center(g, 120 * i, 120 * i + 120, BAR_Y + 13, UI_FACE_SMALL_BOLD,
+		text_center(g, 120 * i, 120 * i + 120, cy, UI_FACE_SMALL_BOLD,
 			    ui_tab_names[i], wb_strlen(ui_tab_names[i]),
 			    i == (int)v->tab ? p->acc : p->dim);
 	ui_fill(g, x + 28, BAR_Y, 64, 3, p->acc);
@@ -677,6 +621,7 @@ static void soft_bar(struct ui_view *v, struct ui_gfx *g, const struct ui_palett
 		     const struct ui_soft k[4])
 {
 	const unsigned fill = ui_view_hold_fill(v);
+	const int cy = BAR_Y + (g->height - BAR_Y) / 2 + 1;
 
 	ui_fill(g, 0, BAR_Y, g->width, g->height - BAR_Y, p->panel);
 	for (int i = 0; i < 4; i++) {
@@ -688,17 +633,17 @@ static void soft_bar(struct ui_view *v, struct ui_gfx *g, const struct ui_palett
 		uint16_t c = hold ? p->danger : v->pressed[i] ? p->acc : p->text;
 
 		if (i != 0)
-			ui_fill(g, x, BAR_Y + 5, 1, 14, p->line);
+			ui_fill(g, x, BAR_Y + 5, 1, g->height - BAR_Y - 10, p->line);
 		if (k[i].kind == UI_SOFT_NONE)
 			continue;
-		text_center(g, x, x + 120, BAR_Y + 13, UI_FACE_SMALL_BOLD, s, wb_strlen(s), c);
+		text_center(g, x, x + 120, cy, UI_FACE_SMALL_BOLD, s, wb_strlen(s), c);
 		if (running) {
 			/* the filled part, its text over it in the ink that reads */
 			const int w = 119 * (int)fill / 100;
 			const struct ui_rect was = clip_in(g, x + 1, BAR_Y, w, g->height - BAR_Y);
 
 			ui_fill(g, x + 1, BAR_Y, w, g->height - BAR_Y, p->danger);
-			text_center(g, x, x + 120, BAR_Y + 13, UI_FACE_SMALL_BOLD, s, wb_strlen(s),
+			text_center(g, x, x + 120, cy, UI_FACE_SMALL_BOLD, s, wb_strlen(s),
 				    ink_on(p->danger));
 			g->clip = was;
 		}
@@ -708,9 +653,9 @@ static void soft_bar(struct ui_view *v, struct ui_gfx *g, const struct ui_palett
 #define SHEET_H 128
 #define SHEET_Y (BAR_Y - 6 - SHEET_H)
 
-static void sheet(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p, int e)
+static void sheet(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
+		  const struct metrics *mt, int e)
 {
-	const struct metrics *mt = metrics_of(g->font);
 	const int y = BAR_Y + (SHEET_Y - BAR_Y) * e / FULL;
 	const unsigned fill = v->sheet != 0u ? ui_view_hold_fill(v) : 0u;
 	const char *t = fill > 0u ? "Keep holding. Release to cancel." :
@@ -729,13 +674,50 @@ static void sheet(const struct ui_view *v, struct ui_gfx *g, const struct ui_pal
 		      p->text);
 	g->clip = w2;
 	for (unsigned i = 0; i < k; i++)
-		(void)text_at(g, 62, y + 46 + (int)i * (mt->line + 1), UI_FACE_SMALL,
+		(void)text_at(g, 62, y + 47 + (int)i * mt->line, UI_FACE_SMALL,
 			      v->sheet_help + cut[i], line_len(v->sheet_help, cut, i), p->dim);
-	ui_box(g, 40, y + 84, 400, 10, 2, p->faint);
+	ui_box(g, 40, y + 86, 400, 10, 2, p->faint);
 	if (fill != 0u)
-		ui_box(g, 40, y + 84, 4 * (int)fill, 10, 2, p->danger);
-	text_center(g, 20, 460, y + 108, UI_FACE_SMALL_BOLD, t, wb_strlen(t), p->dim);
+		ui_box(g, 40, y + 86, 4 * (int)fill, 10, 2, p->danger);
+	text_center(g, 20, 460, y + 110, UI_FACE_SMALL_BOLD, t, wb_strlen(t), p->dim);
 	g->clip = was;
+}
+
+/* Whether a motion still moved after the frame at `since`. */
+static bool moved(const struct ui_tween *t, uint32_t since)
+{
+	return t->dur != 0u && (int32_t)(t->t0 + t->dur - since) > 0;
+}
+
+/*
+ * The band [*y0, *y1) a frame must draw again, or false for the whole
+ * frame: only a motion changed since the frame last drawn, which the frame
+ * buffer still holds, so what lies outside every moving part is as it was.
+ */
+static bool band(const struct ui_view *v, const struct ui_gfx *g, int *y0, int *y1)
+{
+	const uint32_t t = v->drawn_at;
+	int a = g->height, b = 0;
+
+	if (v->repaint || !v->drawn_once || v->drawn_menu != s15_menu_changes(v->menu) ||
+	    moved(&v->t_sheet, t))
+		return false;
+	if (moved(&v->t_sel, t) || moved(&v->t_scroll, t)) {
+		a = 0;
+		b = has_bar(v) ? BAR_Y : g->height;
+	}
+	if (moved(&v->t_tab, t)) {
+		a = a < BAR_Y ? a : BAR_Y;
+		b = g->height;
+	}
+	if (v->sheet != 0u) {
+		/* the hold's fill, on the sheet and in M4's cell */
+		a = a < SHEET_Y ? a : SHEET_Y;
+		b = g->height;
+	}
+	*y0 = a;
+	*y1 = b;
+	return a < b;
 }
 
 void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
@@ -744,11 +726,13 @@ void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 	struct ui_gfx g;
 	struct s15_frame f;
 	struct ui_palette p, pd;
-	int e;
+	struct metrics mt;
+	int e, y0, y1;
 
 	ui_view_sync(v);
 	if (v->passthrough) {
 		s15_menu_render(v->menu, g15, ops->base);
+		ui_view_repaint(v);
 		return;
 	}
 	s15_menu_frame(v->menu, &f);
@@ -760,9 +744,15 @@ void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 	if (e > 0)
 		pal_map(&pd, darker, (unsigned)(150 * e / FULL));
 	ui_gfx_init(&g, ops, v->font, g15->width, g15->height);
+	metrics_of(&g, &mt);
+	if (band(v, &g, &y0, &y1))
+		ui_clip(&g, 0, y0, g.width, y1 - y0);
 	ui_fill(&g, 0, 0, g.width, g.height, pd.bg);
-	rows(v, &g, &pd);
-	header(v, &g, &pd, &f);
+	rows(v, &g, &pd, &mt, rows_top(v, &mt, &f), rows_bottom(v, &g));
+	if (!v->top)
+		heading(&g, &pd, f.title != NULL ? f.title : "", f.option_on ? mt.notice : 0, mt.sec);
+	if (f.option_on)
+		notice(&g, &pd, &mt);
 	if (e > 0) {
 		struct ui_soft k[4];
 
@@ -772,10 +762,11 @@ void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 		k[3].kind = UI_SOFT_HOLD;
 		wb_copy((uint8_t *)k[3].label, (const uint8_t *)"Hold 5 s", 9);
 		soft_bar(v, &g, &p, k);
-		sheet(v, &g, &p, e);
+		sheet(v, &g, &p, &mt, e);
 	} else if (v->top) {
 		tab_bar(v, &g, &p);
 	} else if (has_bar(v)) {
 		soft_bar(v, &g, &p, v->soft);
 	}
+	ui_view_drawn(v);
 }

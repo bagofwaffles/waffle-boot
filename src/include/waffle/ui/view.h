@@ -11,9 +11,11 @@
  * number keys. It never acts on its own: every action, and every hold, is
  * the menu's. Keys it does not take go to s15_menu_event() unchanged.
  *
- * Time comes from ui_view_tick() (ms, any fixed point); motion is eased
- * and short, and a frame rendered with every motion done is the same
- * screen. ui_view_changes() changes whenever a new frame would differ.
+ * Time comes from ui_view_tick() (ms, any fixed point); each motion is a
+ * function of that time alone, eased out, so a late frame shows it further
+ * on and never slows it, and a frame rendered with every motion done is the
+ * same screen. ui_view_changes() changes whenever a new frame would differ.
+ * A frame that only a motion changes redraws the band it moves in.
  */
 #ifndef WAFFLE_UI_VIEW_H
 #define WAFFLE_UI_VIEW_H
@@ -71,7 +73,7 @@ struct ui_row {
 	/* an item: label, tab, hint (no digit, no hold suffix); content:
 	 * the console row's text, a keys row's spans taken out */
 	char text[S15_LINE + 1u];
-	char help[UI_VIEW_HELP];
+	char help[UI_VIEW_HELP];	/* a hold's: its sheet's line */
 };
 
 /* What M1 to M4 do below the top level and on a sheet. */
@@ -146,16 +148,25 @@ struct ui_view {
 	bool pressed[4];		/* M1 to M4, for the soft keys' look */
 
 	/* motion */
-	struct ui_tween t_sel;		/* 0 to 1024 from row sel_from to sel */
-	unsigned sel_from;
+	struct ui_tween t_sel;		/* the highlight: 1024 an item, sel * 1024 at rest */
 	struct ui_tween t_scroll;	/* pixels */
-	struct ui_tween t_slide;	/* the content's x offset */
 	struct ui_tween t_tab;		/* the tab line's x */
 	struct ui_tween t_sheet;	/* 0 to 1024 */
-	struct ui_tween t_flash;	/* 1024 to 0 */
-	uint8_t flash_digit;
 	int scroll_to;			/* the scroll the selection wants */
 	uint32_t changes;
+
+	/* the frame last rendered: what a motion's frame need not draw again */
+	bool repaint;			/* a change besides the motions: the whole frame */
+	bool drawn_once;		/* the frame buffer holds the view's last frame */
+	uint32_t drawn_menu;		/* the menu's changes it showed */
+	uint32_t drawn_at;		/* its time */
+
+	/* the frames of the motion under way, and of the last one */
+	bool anim;
+	uint16_t anim_n;
+	uint32_t anim_t0, anim_t1;
+	uint16_t last_frames;		/* frames the last motion drew, 0 for none yet */
+	uint32_t last_ms;		/* from its first frame to its last */
 };
 
 /* menu and dev: held mode's. Motion is on. The look follows the menu's
@@ -191,6 +202,8 @@ bool ui_view_takes(const struct ui_view *v, unsigned key);
 void ui_view_turn(struct ui_view *v, unsigned knob, int steps);
 /* The time, before each key event and on every pass, as the menu's. */
 void ui_view_tick(struct ui_view *v, uint32_t now_ms);
+/* The next frame is drawn whole: something else drew on the frame buffer. */
+void ui_view_repaint(struct ui_view *v);
 
 /* Whether a motion is under way: frames are still needed. */
 bool ui_view_animating(const struct ui_view *v);
@@ -215,6 +228,9 @@ unsigned ui_view_selected(const struct ui_view *v);
 enum ui_tab ui_view_tab(const struct ui_view *v);
 /* The sheet's digit, 0 for none. */
 unsigned ui_view_sheet(const struct ui_view *v);
+/* The Developer screen's line on the last motion's frames ("Motion: 9
+ * frames, 33 ms each") into out, or "" while none has ended. */
+void ui_view_motion_line(const struct ui_view *v, char *out, size_t cap);
 extern const char *const ui_tab_names[UI_TAB_COUNT];
 
 /* ---- shared by the view's sources (view.c, view_draw.c) ---- */
@@ -225,5 +241,7 @@ int32_t ui_tween_at(const struct ui_tween *t, uint32_t now);
 unsigned ui_view_hold_fill(const struct ui_view *v);
 /* The scroll the frame draws, eased toward target (pixels). */
 int32_t ui_view_scroll(struct ui_view *v, int target);
+/* A frame drawn at the view's time: the motion's frames counted. */
+void ui_view_drawn(struct ui_view *v);
 
 #endif /* WAFFLE_UI_VIEW_H */

@@ -802,7 +802,6 @@ void opxy_services_start(struct opxy_master *m)
 	sv->view_on = OPXY_TESTOS_OR(false, true);
 	sv->view_still = false;
 	sv->view_shown = ui_view_changes(&sv->view);
-	sv->view_ms = (uint32_t)wb_time_ms(&m->hw.time);
 	sv->provisioned = opxy_otp_provisioned(opxy_otp_get);
 	/* S-12.052: the mount's result says whether the volume is refused.
 	 * S-09.018: the slave mounts only now, on this 0x08, within its
@@ -861,27 +860,26 @@ static void view_motion(struct opxy_master *m)
 	}
 }
 
-/* S-15.217: the shortest time between two frames of the view's own (a
- * motion, a hold's fill, the selection moved): the loop serves USB, the
- * PSoC and the bridge between them. */
-#define OPXY_VIEW_FRAME_MS 20u
-
-/* Whether the view has a frame to draw now. A change of the menu's is drawn
- * at once, as before the view; the view's own changes at most once a frame
- * time, and only once the last frame has gone out, so no pass waits for
- * the panel. */
+/*
+ * Whether the view has a frame to draw now (S-15.217). A change of the
+ * menu's is drawn at once, as before the view; the view's own changes (a
+ * motion, a hold's fill, the selection moved) once the panel has taken the
+ * last frame, so no pass waits for the panel's transfer. With one frame
+ * buffer the drawing waits for the transfer (about 15 ms) and the frame
+ * then for a TE edge (S-13c.017), so a motion gets a frame each second TE
+ * period unless it is drawn in the rest of one; its time, not its frames,
+ * moves it.
+ */
 static bool view_due(struct opxy_master *m)
 {
 	struct opxy_services *sv = &m->sv;
-	const uint32_t now = (uint32_t)wb_time_ms(&m->hw.time);
 
 	view_motion(m);
 	if (s15_menu_changes(&sv->menu) != sv->menu_shown)
 		return true;
 	if (ui_view_changes(&sv->view) == sv->view_shown)
 		return false;
-	return now - sv->view_ms >= OPXY_VIEW_FRAME_MS &&
-	       (sv->panel_busy == NULL || !sv->panel_busy());
+	return sv->panel_busy == NULL || !sv->panel_busy();
 }
 
 void opxy_menu_render(struct opxy_master *m, const struct s15_geometry *g)
@@ -892,7 +890,6 @@ void opxy_menu_render(struct opxy_master *m, const struct s15_geometry *g)
 	if (sv->view_on && sv->menu.screen != S15_SCR_NONE) {
 		ui_view_render(&sv->view, &sv->gfx, g);
 		sv->view_shown = ui_view_changes(&sv->view);
-		sv->view_ms = (uint32_t)wb_time_ms(&m->hw.time);
 	} else {
 		s15_menu_render(&sv->menu, g, &sv->draw);
 	}

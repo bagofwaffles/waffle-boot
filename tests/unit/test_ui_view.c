@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "waffle/boot/device.h"
+#include "waffle/display/display.h"
 #include "waffle/ui/menu.h"
 #include "waffle/ui/view.h"
 #include "s14_check.h"
@@ -911,6 +912,7 @@ static void test_motion(void)
 {
 	static struct unit u;
 	uint32_t c;
+	int32_t at;
 
 	setup(&u, 0);
 	start(&u);
@@ -921,11 +923,161 @@ static void test_motion(void)
 	c = ui_view_changes(&u.v);
 	later(&u, 1000);
 	CHECK(ui_view_changes(&u.v) == c, "no change at rest");
+	CHECK(to(&u, 3) && ui_view_tab(&u.v) == UI_TAB_SETTINGS, "Display, the first item");
+	later(&u, 1000);
 	ui_view_turn(&u.v, 1, 1);
 	CHECK(ui_view_changes(&u.v) != c && ui_view_animating(&u.v), "a turn moves");
+	/* a turn during the glide goes on from where the highlight is */
+	later(&u, 40);
+	at = ui_tween_at(&u.v.t_sel, u.now);
+	CHECK(at > 0 && at < 1024, "under way: %d", (int)at);
+	ui_view_turn(&u.v, 1, 1);
+	CHECK(ui_tween_at(&u.v.t_sel, u.now) == at && u.v.t_sel.to == 2 * 1024,
+	      "retargeted from %d", (int)at);
+	/* time moves it, however few the frames */
+	later(&u, 1000);
+	CHECK(ui_tween_at(&u.v.t_sel, u.now) == 2 * 1024 && !ui_view_animating(&u.v), "there");
 	ui_view_set_motion(&u.v, false);
 	ui_view_turn(&u.v, 1, 1);
 	CHECK(!ui_view_animating(&u.v), "no motion");
+}
+
+/* ---- frames --------------------------------------------------------- */
+
+static uint8_t fb_a[S13C_FRAME_BYTES], fb_b[S13C_FRAME_BYTES];
+static struct wb_display disp_a, disp_b;
+
+static void render(struct unit *u, struct wb_display *d)
+{
+	ui_view_render(&u->v, wb_display_gfx(d), &wb_display_geometry);
+}
+
+/* Screen pixel (x, y) of a frame buffer. */
+static uint16_t pixel(const uint8_t *fb, unsigned x, unsigned y)
+{
+	const uint8_t *p = &fb[2u * ((WB_DISPLAY_W - 1u - x) * S13C_FRAME_W + y)];
+
+	return (uint16_t)(p[0] << 8 | p[1]);
+}
+
+/* A frame that only a motion changed draws its band alone, and the frames
+ * end as one drawn whole would; the Developer screen counts them. */
+static void test_frames(void)
+{
+	static struct unit u;
+	unsigned frames = 0;
+	char line[64];
+
+	wb_display_init(&disp_a, fb_a);
+	wb_display_init(&disp_b, fb_b);
+	for (unsigned font = 0; font < UI_FONT_COUNT; font++) {
+		setup(&u, 0);
+		u.boot.settings.font = (uint8_t)font;
+		start(&u);
+		render(&u, &disp_a);
+		press(&u, M3);		/* the tab line slides */
+		render(&u, &disp_a);
+		for (unsigned i = 0; i < 6u; i++) {
+			later(&u, 33);
+			ui_view_turn(&u.v, 1, i < 3u ? 1 : -1);
+			render(&u, &disp_a);
+			later(&u, 33);
+			render(&u, &disp_a);
+		}
+		later(&u, 1000);
+		render(&u, &disp_a);
+		CHECK(!u.v.repaint && u.v.drawn_once, "drawn");
+		ui_view_repaint(&u.v);
+		render(&u, &disp_b);
+		CHECK(memcmp(fb_a, fb_b, sizeof fb_a) == 0, "font %u: the bands drew the frame",
+		      font);
+	}
+
+	/* the Developer screen: the last motion's frames */
+	setup(&u, 0);
+	start(&u);
+	CHECK(to(&u, 3), "Developer menu");
+	press(&u, K1);
+	CHECK(u.m.screen == S15_SCR_FACTORY, "Developer");
+	ui_view_motion_line(&u.v, line, sizeof line);
+	CHECK(line[0] == '\0', "no motion yet");
+	later(&u, 1000);
+	render(&u, &disp_a);
+	ui_view_turn(&u.v, 1, 1);
+	while (ui_view_animating(&u.v) || frames == 0u) {
+		render(&u, &disp_a);
+		frames++;
+		later(&u, 30);
+	}
+	render(&u, &disp_a);
+	frames++;
+	ui_view_motion_line(&u.v, line, sizeof line);
+	CHECK(u.v.last_frames == frames, "%u frames counted, %u drawn", u.v.last_frames, frames);
+	CHECK(strstr(line, "frames, 30 ms each") != NULL, "\"%s\"", line);
+	ui_view_sync(&u.v);
+	CHECK(u.v.nrows > 0u && strcmp(u.v.row[u.v.nrows - 1u].text, line) == 0 &&
+	      u.v.row[u.v.nrows - 1u].style == S15_ST_DIM, "the screen's last row says it");
+}
+
+/* No header: a tab's page starts its rows at the top; protected writes on
+ * shows its notice at the top of every screen, in the danger color. */
+static void test_top(void)
+{
+	static struct unit u;
+	const struct ui_palette *p;
+
+	wb_display_init(&disp_a, fb_a);
+	setup(&u, 0);
+	u.boot.settings.scheme = UI_SCHEME_AMBER;
+	start(&u);
+	p = ui_palette(UI_SCHEME_AMBER);
+	render(&u, &disp_a);
+	CHECK(pixel(fb_a, 300, 3) == p->bg, "no header on Boot");
+	press(&u, M3);
+	CHECK(to(&u, 2), "Protected writes");
+	press(&u, K1);
+	sheet_hold(&u, 2, S15_HOLD_MS, true);
+	later(&u, 1000);
+	CHECK(u.r.option_on == 1u, "on");
+	render(&u, &disp_a);
+	CHECK(pixel(fb_a, 300, 4) == p->danger, "the notice");
+	if (u.m.screen != S15_SCR_SETTINGS)
+		press(&u, M1);
+	CHECK(u.m.screen == S15_SCR_SETTINGS, "Settings");
+	later(&u, 1000);
+	render(&u, &disp_a);
+	CHECK(pixel(fb_a, 300, 4) == p->danger, "the notice on Settings");
+	/* every item one row: a dim line the menu writes under one is a row */
+	CHECK(to(&u, 4), "Power");
+	press(&u, K1);
+	CHECK(u.m.screen == S15_SCR_POWER, "Power");
+	{
+		bool dim = false;
+
+		for (unsigned i = 0; i < u.v.nrows; i++)
+			dim |= u.v.row[i].kind == UI_ROW_TEXT && u.v.row[i].style == S15_ST_DIM;
+		CHECK(dim, "the dim lines are rows");
+	}
+	/* a hold's sheet keeps its line */
+	press(&u, M1);
+	press(&u, M4);
+	CHECK(to(&u, 7), "factory reset");
+	press(&u, K1);
+	CHECK(ui_view_sheet(&u.v) == 7u && u.v.sheet_help[0] != '\0', "the sheet's line");
+	/* Device Info names the running slot, which no header shows */
+	press(&u, M1);
+	press(&u, M1);
+	CHECK(to(&u, 4), "Device info");
+	press(&u, K1);
+	CHECK(u.m.screen == S15_SCR_INFO, "Device Info");
+	{
+		bool slot = false;
+
+		for (unsigned i = 0; i < u.v.nrows; i++)
+			slot |= u.v.row[i].kind == UI_ROW_TEXT &&
+				strncmp(u.v.row[i].text, "Running\tSlot ", 13) == 0;
+		CHECK(slot, "the running slot");
+	}
 }
 
 int main(void)
@@ -946,5 +1098,7 @@ int main(void)
 	test_passthrough();
 	test_stale();
 	test_motion();
+	test_frames();
+	test_top();
 	return check_done("test_ui_view");
 }

@@ -134,7 +134,6 @@ struct opxy_services {
 	bool view_on;
 	bool view_still;			/* its motion off for a long call */
 	uint32_t view_shown;			/* ui_view_changes() last drawn */
-	uint32_t view_ms;			/* when a frame of it was last drawn */
 	bool (*panel_busy)(void);		/* the last frame still going out; NULL: no panel */
 	struct s15_env_ops env;
 	bool option;				/* S-02.055, for this session */

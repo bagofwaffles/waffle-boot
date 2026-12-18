@@ -458,7 +458,7 @@ static int view_shots(const char *d)
 	vto(7);
 	bad |= vshot(d, "view-system-spleen");
 
-	/* protected writes on: the header's bar; Settings' Display and Power */
+	/* protected writes on: the notice; Settings' Display and Power */
 	setup(); vstart(A, S);
 	vpress(0x08);
 	vto(2);

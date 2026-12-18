@@ -67,6 +67,7 @@ static void d_fill(void *ctx, uint16_t x, uint16_t y, uint16_t w,
 {
 	struct wb_display *d = ctx;
 	unsigned x1 = (unsigned)x + w, y1 = (unsigned)y + h, i, j;
+	uint8_t run[2u * WB_DISPLAY_H];
 
 	if (!settle(d))
 		return;
@@ -75,9 +76,16 @@ static void d_fill(void *ctx, uint16_t x, uint16_t y, uint16_t w,
 		x1 = WB_DISPLAY_W;
 	if (y1 > WB_DISPLAY_H)
 		y1 = WB_DISPLAY_H;
+	if (y >= y1)
+		return;
+	/* a screen column is a run of bytes in the buffer: one run built,
+	 * then copied into each column */
+	for (j = 0; j < y1 - (unsigned)y; j++) {
+		run[2u * j] = (uint8_t)(rgb565 >> 8);	/* S-13c.015: high byte first */
+		run[2u * j + 1u] = (uint8_t)rgb565;
+	}
 	for (i = (unsigned)x; i < x1; i++)
-		for (j = (unsigned)y; j < y1; j++)
-			put(d, i, j, rgb565);
+		memcpy(pixel(d, i, y), run, 2u * (y1 - (unsigned)y));
 }
 
 /* n glyphs from (x, y) in fg; with clear, the pixels between the strokes

@@ -649,6 +649,11 @@ static void time_ahead(uint32_t ms)
  * or a long call holds the keys, on again after; a change of the menu's
  * drawn at once, the view's own at most once a frame time.
  */
+static bool panel_taking(void)
+{
+	return true;
+}
+
 static void test_view_show(void)
 {
 	static const struct s15_geometry frame = { 480, 222, 8, 16, 27, 19, 8, 16,
@@ -679,14 +684,15 @@ static void test_view_show(void)
 	opxy_menu_show(&m);
 	CHECK(m.sv.view.motion);
 
-	/* the view's own change: not within a frame time of the last frame */
+	/* the view's own change: not while the panel takes the last frame,
+	 * then at once */
 	opxy_menu_tick(&m);
 	ui_view_turn(&m.sv.view, 1, 1);
 	blends = m.sv.drawn.blends;
+	m.sv.panel_busy = panel_taking;
 	opxy_menu_show(&m);
 	CHECK(m.sv.drawn.blends == blends);
-	time_ahead(20u);
-	opxy_menu_tick(&m);
+	m.sv.panel_busy = NULL;
 	opxy_menu_show(&m);
 	CHECK(m.sv.drawn.blends > blends);
 	/* a change of the menu's: at once */
