@@ -38,7 +38,8 @@ const struct s15_geometry wb_display_geometry = {
  */
 static bool settle(struct wb_display *d)
 {
-	if (!s13c_frame_busy(&d->panel) ||
+	/* with two buffers the frame in flight may be the other one */
+	if (d->fb != d->sent || !s13c_frame_busy(&d->panel) ||
 	    s13c_frame_wait(&d->panel) == S13C_OK)
 		return true;
 	return s13c_frame_stop(&d->panel);
@@ -190,6 +191,8 @@ void wb_display_init(struct wb_display *d, uint8_t *fb)
 	memset(d, 0, sizeof *d);
 	d->panel.state = S13C_IDLE;
 	d->fb = fb;
+	d->buf[0] = fb;
+	d->sent = fb;
 	d->draw.fill = d_fill;
 	d->draw.text = d_text;
 	d->draw.ink = d_ink;
@@ -233,10 +236,16 @@ int wb_display_start(struct wb_display *d, bool gamma)
 
 int wb_display_flush(struct wb_display *d)
 {
+	int rc;
+
 	if (d->stopped)
 		return S13C_ERR_STATE;
 	d->dirty = false;
-	return s13c_frame(&d->panel, d->fb, true);
+	d->waiting = false;
+	rc = s13c_frame(&d->panel, d->fb, true);
+	if (rc == S13C_OK)
+		d->sent = d->fb;
+	return rc;
 }
 
 int wb_display_flush_fatal(struct wb_display *d)
@@ -247,9 +256,11 @@ int wb_display_flush_fatal(struct wb_display *d)
 		return S13C_ERR_STATE;
 	d->stopped = true;
 	d->dirty = false;
+	d->waiting = false;
 	rc = s13c_frame(&d->panel, d->fb, false);
 	if (rc != S13C_OK)
 		return rc;
+	d->sent = d->fb;
 	return s13c_frame_wait(&d->panel);
 }
 
@@ -265,9 +276,115 @@ int wb_display_wait(struct wb_display *d)
 
 int wb_display_update(struct wb_display *d)
 {
-	if (!d->dirty || d->panel.state != S13C_ON)
+	if ((!d->dirty && !d->waiting) || d->panel.state != S13C_ON)
 		return S13C_OK;
 	return wb_display_flush(d);
+}
+
+/* ---- two frame buffers ---- */
+
+void wb_display_second(struct wb_display *d, uint8_t *fb2)
+{
+	d->buf[1] = fb2;
+	memset(fb2, 0, S13C_FRAME_BYTES);
+}
+
+bool wb_display_twin(struct wb_display *d, bool on)
+{
+	if (on) {
+		d->twin = d->buf[1] != NULL;
+		return d->twin;
+	}
+	if (d->waiting || (d->dirty && d->fb != d->sent))
+		(void)wb_display_flush(d);
+	d->twin = false;
+	d->fb = d->sent;
+	return false;
+}
+
+void wb_display_drop(struct wb_display *d)
+{
+	d->waiting = false;
+	d->twin = false;
+	d->fb = d->sent;
+}
+
+int wb_display_present(struct wb_display *d)
+{
+	if (!d->twin)
+		return wb_display_update(d);
+	if (d->dirty) {
+		d->dirty = false;
+		d->waiting = true;
+	}
+	return wb_display_pump(d);
+}
+
+int wb_display_pump(struct wb_display *d)
+{
+	int rc;
+
+	if (!d->waiting)
+		return S13C_OK;
+	if (d->stopped) {
+		d->waiting = false;
+		return S13C_ERR_STATE;
+	}
+	rc = s13c_frame_edge(&d->panel, d->fb);
+	if (rc == S13C_LATER)
+		return rc;
+	d->waiting = false;
+	if (rc != S13C_OK)
+		return rc;
+	d->sent = d->fb;
+	if (d->twin)
+		d->fb = d->fb == d->buf[0] ? d->buf[1] : d->buf[0];
+	return S13C_OK;
+}
+
+bool wb_display_waiting(const struct wb_display *d)
+{
+	return d->waiting;
+}
+
+unsigned wb_display_target(const struct wb_display *d)
+{
+	return d->buf[1] != NULL && d->fb == d->buf[1] ? 1u : 0u;
+}
+
+const uint8_t *wb_display_shown(const struct wb_display *d)
+{
+	return d->sent;
+}
+
+/* The peak falls by a sixteenth a frame, so one slow frame is not
+ * planned for long. */
+void wb_display_drew(struct wb_display *d, uint32_t us)
+{
+	const uint32_t decayed = d->draw_us - d->draw_us / 16u;
+
+	d->draw_us = us > decayed ? us : decayed;
+	if (d->draw_us > 2u * S13C_TE_PERIOD_MAX_US)
+		d->draw_us = 2u * S13C_TE_PERIOD_MAX_US;
+}
+
+uint32_t wb_display_lead(struct wb_display *d)
+{
+	const struct s13c_bus *b = d->panel.bus;
+	const uint32_t latest = d->draw_us + WB_DISPLAY_DRAW_MIN_US;
+	const uint32_t want = d->draw_us + WB_DISPLAY_DRAW_MARGIN_US;
+	uint64_t now, next;
+
+	if (!d->twin || d->waiting || b == NULL)
+		return 0;
+	now = b->now_us(b->ctx);
+	next = s13c_te_next(&d->panel, now);
+	if (next == 0u)
+		return 0;
+	/* the first edge a drawing started now still makes */
+	while (next - now < latest)
+		next += d->panel.te.period_us;
+	return next - now <= want ? 0u : (uint32_t)(next - now - want);
 }
 
 /* ---- S-15.132: the hand-over frame ---- */

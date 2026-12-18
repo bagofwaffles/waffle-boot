@@ -5,7 +5,9 @@
  * wb_display_* on the BF70x panel bus. Strong definitions of the board's
  * weak ones; the image links libwaffle whole.
  *
- * The frame buffer is the first frame of OPXY_FRAMES_START. The PSoC's
+ * The frame buffer is the first frame of OPXY_FRAMES_START; the boot menu's
+ * view alternates it with a second, OPXY_FRAME2_START, while its motion is
+ * on (opxy_display_twin()). The PSoC's
  * messages around the display (S-13c.019) stay the board's: the start-up
  * report before held mode's start, {3C 80 32} after the boot logo, and
  * {00 00 02} after the power-off's last frame has ended
@@ -29,17 +31,27 @@
 
 #if defined(__bfin__)
 #define FB       ((uint8_t *)(uintptr_t)OPXY_FRAMES_START)
+#define FB2      ((uint8_t *)(uintptr_t)OPXY_FRAME2_START)
 #define RECORD   ((uint8_t *)(uintptr_t)S01_DISPLAY_RECORD_START)
 #define OS_FRAME ((uint32_t *)(uintptr_t)OPXY_OS_FRAME_START)
 #else
 /* the host's tests: no DDR there */
 static uint8_t host_fb[S13C_FRAME_BYTES];
+static uint8_t host_fb2[S13C_FRAME_BYTES];
 static uint8_t host_record[S13C_RECORD_SIZE];
 static uint32_t host_os_frame[OS_FRAME_BYTES / 4u];
 #define FB       host_fb
+#define FB2      host_fb2
 #define RECORD   host_record
 #define OS_FRAME host_os_frame
 #endif
+
+/* Both frames inside the frame buffers' range, apart, and the front's
+ * frame (S-01.023) the first. */
+_Static_assert(OPXY_FRAME2_START >= OPXY_FRAMES_START + S13C_FRAME_BYTES &&
+	       OPXY_FRAME2_START + S13C_FRAME_BYTES <= OPXY_FRAMES_END &&
+	       OPXY_FRAME2_START % 32u == 0u,
+	       "the second frame buffer lies in the frame buffers' range");
 
 /* Staging (S-01.014) is read after this is written, so they must not meet. */
 _Static_assert(OPXY_OS_FRAME_START >= S01_STAGING_END ||
@@ -125,13 +137,53 @@ const struct s15_geometry *opxy_display_geometry(void)
  */
 void opxy_display_send(void)
 {
-	if (up)
+	if (!up)
+		return;
+	if (disp.twin)
+		(void)wb_display_present(&disp);
+	else
 		(void)OPXY_DISPLAY_UPDATE(&disp);
 }
 
 const uint8_t *opxy_display_fb(void)
 {
-	return up ? FB : NULL;
+	return up ? wb_display_shown(&disp) : NULL;
+}
+
+/*
+ * Two frame buffers while the view's motion is on (S-15.217): the second is
+ * tied in at its first use, after held mode's start. Off sends a frame
+ * drawn and not started, and leaves the drawing on the frame the panel
+ * shows, so every other path draws with one buffer as before.
+ */
+bool opxy_display_twin(bool on)
+{
+	if (!up)
+		return false;
+	if (on && disp.buf[1] == NULL && disp.panel.state == S13C_ON)
+		wb_display_second(&disp, FB2);
+	return wb_display_twin(&disp, on && disp.panel.state == S13C_ON);
+}
+
+bool opxy_display_waiting(void)
+{
+	return up && wb_display_waiting(&disp);
+}
+
+uint32_t opxy_display_lead_us(void)
+{
+	return up ? wb_display_lead(&disp) : 0u;
+}
+
+unsigned opxy_display_target(void)
+{
+	return up ? wb_display_target(&disp) : 0u;
+}
+
+void opxy_display_drew(uint32_t us)
+{
+	if (up)
+		wb_display_drew(&disp, us);
 }
 
 void opxy_display_draw_ops(struct opxy_master *m, struct s15_draw_ops *ops)
@@ -178,6 +230,7 @@ void opxy_display_show(void)
 {
 	if (!up)
 		return;
+	(void)wb_display_twin(&disp, false);
 	(void)wb_display_update(&disp);
 	while (wb_display_busy(&disp))
 		;
@@ -189,6 +242,7 @@ void opxy_display_settle(void)
 {
 	if (!up)
 		return;
+	(void)wb_display_twin(&disp, false);
 	(void)wb_display_update(&disp);
 	(void)wb_display_wait(&disp);
 }
@@ -216,6 +270,8 @@ static const struct wb_display_image *boot_image(void)
 /* S-15.132: the boot logo's frame, sent at once and ended. */
 static bool logo_frame(void)
 {
+	if (up)
+		wb_display_drop(&disp);	/* no view frame after the logo */
 	if (!up || wb_display_boot_logo(&disp, boot_image()) != S13C_OK)
 		return false;
 	adopted = false;	/* this build's image on the panel now */

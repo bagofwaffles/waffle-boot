@@ -56,6 +56,18 @@
  * ends before the next TE edge (S-13c.018), at most 20 ms apart. */
 #define S13C_POWEROFF_FRAME_US 60000u
 
+/* S-13c.018's TE period, 15.4 ms to 20 ms, with a margin each way, and the
+ * nominal one, taken until two edges a period apart have been seen. */
+#define S13C_TE_PERIOD_MIN_US 15000u
+#define S13C_TE_PERIOD_MAX_US 21000u
+#define S13C_TE_PERIOD_NOM_US 16667u
+/* s13c_frame_edge(): its wait for a predicted edge starts at most EARLY
+ * before it and ends LATE after it; the edges' phase is trusted KEEP after
+ * the last edge seen. */
+#define S13C_TE_EARLY_US 1500u
+#define S13C_TE_LATE_US  500u
+#define S13C_TE_KEEP_US  500000u
+
 /* S-01.006: the first stage's handshake value in DMA9_XMOD. */
 #define S13C_HANDSHAKE_MAGIC  0x12345678u
 
@@ -116,6 +128,15 @@ enum s13c_state {
 	S13C_OFF,	/* powered off: nothing more is sent (S-13c.022) */
 };
 
+/* The TE rising edges paced frames waited for: the last one's time and the
+ * period between them, so a frame can start at a predicted edge with a
+ * short wait (s13c_frame_edge()). */
+struct s13c_te {
+	uint64_t edge_us;	/* the last edge seen */
+	uint32_t period_us;	/* measured; 0 until two edges were seen */
+	bool seen;		/* edge_us holds an edge whose phase still counts */
+};
+
 struct s13c_panel {
 	const struct s13c_bus *bus;
 	enum s13c_state state;
@@ -133,11 +154,14 @@ struct s13c_panel {
 	bool id_valid;
 	uint8_t rddid[3], rdid4[3];
 	unsigned te_misses;	/* paced frames sent after a TE timeout */
+	uint64_t frame_us;	/* when the last frame started */
+	struct s13c_te te;
 };
 
 #define S13C_OK         0
 #define S13C_ERR_STATE (-1)
 #define S13C_ERR_BUS   (-2)
+#define S13C_LATER      1	/* s13c_frame_edge(): not now, try again */
 
 /* S-13c.020, S-13c.026: the gamma the hand-over needs: the digital
  * gamma on, or none on a device without digital-gamma. */
@@ -189,6 +213,21 @@ int s13c_gamma(struct s13c_panel *p, bool on);
  * until s13c_frame_busy() is false.
  */
 int s13c_frame(struct s13c_panel *p, const uint8_t *buf, bool paced);
+/*
+ * S-13c.017 without the long wait: the frame of buf, paced, started at the
+ * next TE rising edge when that edge is due within S13C_TE_EARLY_US (a
+ * short wait for it), else S13C_LATER and nothing sent. S13C_LATER too
+ * while the previous frame is going out; one that has not ended within
+ * S13C_FRAME_TIMEOUT_US is stopped (S-13c.024). With no phase known (no
+ * edge seen within S13C_TE_KEEP_US, or the period not yet measured) it
+ * waits as s13c_frame() does, at most S13C_TE_TIMEOUT_US, and sends without
+ * TE after that; a predicted edge that does not come makes the phase
+ * unknown and returns S13C_LATER.
+ */
+int s13c_frame_edge(struct s13c_panel *p, const uint8_t *buf);
+/* The next TE rising edge after now (us on the bus's time), predicted from
+ * the edges seen; 0 when no phase is known. */
+uint64_t s13c_te_next(const struct s13c_panel *p, uint64_t now);
 bool s13c_frame_busy(struct s13c_panel *p);
 int s13c_frame_wait(struct s13c_panel *p);
 /* S-13c.024: a frame in flight given up, its transfer stopped (a frame

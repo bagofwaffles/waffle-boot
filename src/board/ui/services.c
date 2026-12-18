@@ -861,25 +861,42 @@ static void view_motion(struct opxy_master *m)
 }
 
 /*
- * Whether the view has a frame to draw now (S-15.217). A change of the
- * menu's is drawn at once, as before the view; the view's own changes (a
- * motion, a hold's fill, the selection moved) once the panel has taken the
- * last frame, so no pass waits for the panel's transfer. With one frame
- * buffer the drawing waits for the transfer (about 15 ms) and the frame
- * then for a TE edge (S-13c.017), so a motion gets a frame each second TE
- * period unless it is drawn in the rest of one; its time, not its frames,
- * moves it.
+ * The view's frames alternate two buffers while its motion is on and it
+ * draws the screen itself (S-15.217); everything else (a long call, a scan,
+ * an install, the host held, the screens the menu draws, the console look)
+ * draws on one buffer, the frame the panel shows, as before.
  */
-static bool view_due(struct opxy_master *m)
+static bool view_twin(struct opxy_master *m)
 {
 	struct opxy_services *sv = &m->sv;
+	bool want;
 
-	view_motion(m);
-	if (s15_menu_changes(&sv->menu) != sv->menu_shown)
-		return true;
-	if (ui_view_changes(&sv->view) == sv->view_shown)
+	ui_view_sync(&sv->view);
+	want = sv->menu.screen != S15_SCR_NONE && !sv->view_still && !sv->view.passthrough;
+	sv->view_twin = opxy_display_twin(want);
+	return sv->view_twin;
+}
+
+/*
+ * Whether the view has a frame to draw now (S-15.217). With two buffers a
+ * frame is drawn into the one not going out, once no frame waits for its
+ * TE edge, and as late as lets it be done before the first edge it can
+ * make, so the knobs' latest turns are in it; it starts at that edge. With
+ * one: a change of the menu's is drawn at once, as before the view; the
+ * view's own changes (a motion, a hold's fill, the selection moved) once
+ * the panel has taken the last frame, so no pass waits for the panel's
+ * transfer. Its time, not its frames, moves a motion.
+ */
+static bool view_due(struct opxy_master *m, bool twin)
+{
+	struct opxy_services *sv = &m->sv;
+	const bool menu = s15_menu_changes(&sv->menu) != sv->menu_shown;
+
+	if (!menu && ui_view_changes(&sv->view) == sv->view_shown)
 		return false;
-	return sv->panel_busy == NULL || !sv->panel_busy();
+	if (twin)
+		return !opxy_display_waiting() && opxy_display_lead_us() == 0u;
+	return menu || sv->panel_busy == NULL || !sv->panel_busy();
 }
 
 void opxy_menu_render(struct opxy_master *m, const struct s15_geometry *g)
@@ -888,6 +905,7 @@ void opxy_menu_render(struct opxy_master *m, const struct s15_geometry *g)
 
 	sv->menu_shown = s15_menu_changes(&sv->menu);
 	if (sv->view_on && sv->menu.screen != S15_SCR_NONE) {
+		ui_view_set_target(&sv->view, opxy_display_target());
 		ui_view_render(&sv->view, &sv->gfx, g);
 		sv->view_shown = ui_view_changes(&sv->view);
 	} else {
@@ -895,16 +913,29 @@ void opxy_menu_render(struct opxy_master *m, const struct s15_geometry *g)
 	}
 }
 
-/* Rendered, then sent: what was drawn reaches the panel on this call. */
+/* Rendered, then sent: what was drawn reaches the panel on this call, or
+ * with two buffers at its TE edge, on this pass or a later one. */
 void opxy_menu_show(struct opxy_master *m)
 {
 	struct opxy_services *sv = &m->sv;
 	const struct s15_geometry *g = opxy_display_geometry();
 
 	/* cppcheck-suppress knownConditionTrueFalse ; a weak default */
-	if (g != NULL && (sv->view_on ? view_due(m) :
-			  s15_menu_changes(&sv->menu) != sv->menu_shown))
+	if (g != NULL && sv->view_on) {
+		bool twin;
+
+		view_motion(m);
+		twin = view_twin(m);
+		if (view_due(m, twin)) {
+			const uint64_t t0 = wb_time_us(&m->hw.time);
+
+			opxy_menu_render(m, g);
+			if (twin)
+				opxy_display_drew((uint32_t)(wb_time_us(&m->hw.time) - t0));
+		}
+	} else if (g != NULL && s15_menu_changes(&sv->menu) != sv->menu_shown) {
 		opxy_menu_render(m, g);
+	}
 	opxy_display_send();
 }
 
@@ -1889,6 +1920,32 @@ __attribute__((weak)) void opxy_display_send(void)
 
 __attribute__((weak)) void opxy_display_settle(void)
 {
+}
+
+__attribute__((weak)) bool opxy_display_twin(bool on)
+{
+	(void)on;
+	return false;
+}
+
+__attribute__((weak)) bool opxy_display_waiting(void)
+{
+	return false;
+}
+
+__attribute__((weak)) uint32_t opxy_display_lead_us(void)
+{
+	return 0;
+}
+
+__attribute__((weak)) unsigned opxy_display_target(void)
+{
+	return 0;
+}
+
+__attribute__((weak)) void opxy_display_drew(uint32_t us)
+{
+	(void)us;
 }
 
 __attribute__((weak)) void opxy_display_held_start(struct opxy_master *m)

@@ -135,6 +135,7 @@ struct opxy_services {
 	bool view_still;			/* its motion off for a long call */
 	uint32_t view_shown;			/* ui_view_changes() last drawn */
 	bool (*panel_busy)(void);		/* the last frame still going out; NULL: no panel */
+	bool view_twin;				/* its frames alternate two buffers */
 	struct s15_env_ops env;
 	bool option;				/* S-02.055, for this session */
 	bool provisioned;			/* S-16: OTP GP1 */
@@ -544,8 +545,20 @@ const uint8_t *opxy_display_fb(void);
 const uint8_t *opxy_display_os_frame(void);
 /* The frame drawn since the last one sent now, and ended on the return. */
 void opxy_display_show(void);
-/* The frame drawn since the last one sent now, not waited for. */
+/* The frame drawn since the last one sent now, not waited for; with two
+ * buffers, at its TE edge (a frame waiting starts when its edge is due). */
 void opxy_display_send(void);
+/* Two frame buffers on or off (wb_display_twin()); true when on. */
+bool opxy_display_twin(bool on);
+/* With two buffers: a frame drawn waits for its TE edge. */
+bool opxy_display_waiting(void);
+/* With two buffers: how long to wait before drawing the next frame
+ * (wb_display_lead()); 0 to draw now. */
+uint32_t opxy_display_lead_us(void);
+/* The buffer the next frame is drawn into, 0 or 1. */
+unsigned opxy_display_target(void);
+/* A frame's drawing took us. */
+void opxy_display_drew(uint32_t us);
 /* The frame drawn last on the panel, waiting no longer than one frame's
  * timeout (S-13c.016). */
 void opxy_display_settle(void);

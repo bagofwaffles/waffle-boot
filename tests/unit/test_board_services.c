@@ -628,6 +628,42 @@ const struct s15_geometry *opxy_display_geometry(void)
 	return display_geometry;
 }
 
+/* Two frame buffers, as the board's display offers them: off unless a test
+ * turns them on. */
+static struct {
+	bool have, on, waiting;
+	uint32_t lead, drew;
+	unsigned target, asks, drawn_count;
+} twin;
+
+bool opxy_display_twin(bool on)
+{
+	twin.asks++;
+	twin.on = on && twin.have;
+	return twin.on;
+}
+
+bool opxy_display_waiting(void)
+{
+	return twin.waiting;
+}
+
+uint32_t opxy_display_lead_us(void)
+{
+	return twin.lead;
+}
+
+unsigned opxy_display_target(void)
+{
+	return twin.target;
+}
+
+void opxy_display_drew(uint32_t us)
+{
+	twin.drew = us;
+	twin.drawn_count++;
+}
+
 /* Held mode: the services, then the first screen for the boot h gives. */
 static void held_setup(void)
 {
@@ -709,6 +745,44 @@ static void test_view_show(void)
 	opxy_menu_tick(&m);
 	opxy_menu_show(&m);
 	CHECK(m.sv.drawn.blends == blends);
+
+	/* two buffers while the motion is on: a frame waits while one waits
+	 * for its edge and until the lead is up, then goes into the target
+	 * buffer; a long call's frames are on one buffer */
+	memset(&twin, 0, sizeof twin);
+	twin.have = true;
+	opxy_menu_show(&m);
+	CHECK(twin.on && m.sv.view_twin);
+	opxy_menu_tick(&m);
+	ui_view_turn(&m.sv.view, 1, 1);
+	blends = m.sv.drawn.blends;
+	twin.waiting = true;
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends == blends);
+	twin.waiting = false;
+	twin.lead = 5000;
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends == blends);
+	twin.lead = 0;
+	twin.target = 1;
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends > blends && m.sv.view.target == 1u && twin.drawn_count == 1u);
+	/* the panel's busy hook plays no part with two buffers */
+	opxy_menu_tick(&m);
+	ui_view_turn(&m.sv.view, 1, 1);
+	blends = m.sv.drawn.blends;
+	m.sv.panel_busy = panel_taking;
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends > blends);
+	m.sv.panel_busy = NULL;
+	m.sv.working = true;
+	opxy_menu_show(&m);
+	CHECK(!twin.on && !m.sv.view_twin && !m.sv.view.motion);
+	m.sv.working = false;
+	opxy_menu_show(&m);
+	CHECK(twin.on);
+	memset(&twin, 0, sizeof twin);
+	opxy_menu_show(&m);
 	display_geometry = NULL;
 }
 
