@@ -942,6 +942,92 @@ static void test_motion(void)
 	CHECK(!ui_view_animating(&u.v), "no motion");
 }
 
+/* The highlight follows the selection critically damped: from rest a soft
+ * start with no overshoot, about a quarter of the way after one TE period,
+ * over half after two, nearly there at 80 ms and at rest by 130 ms;
+ * retargeted, it goes on from where it is with its velocity. */
+static void test_follow(void)
+{
+	static struct unit u;
+	int32_t last = 0, at, before, after;
+
+	setup(&u, 0);
+	start(&u);
+	press(&u, M3);
+	later(&u, 1000);
+	CHECK(ui_view_selected(&u.v) != 0u && u.v.sel == 0u, "Settings, the first item");
+	ui_view_turn(&u.v, 1, 1);
+	for (uint32_t ms = 1; ms <= 200u; ms++) {
+		later(&u, 1);
+		at = ui_tween_at(&u.v.t_sel, u.now);
+		CHECK(at >= last && at <= 1024, "%u ms: %d after %d", ms, (int)at, (int)last);
+		last = at;
+		if (ms == 17u)
+			CHECK(at > 220 && at < 320, "one period: %d", (int)at);
+		if (ms == 33u)
+			CHECK(at > 560 && at < 660, "two: %d", (int)at);
+		if (ms == 80u)
+			CHECK(at > 950, "80 ms: %d", (int)at);
+		if (ms == 130u)
+			CHECK(at == 1024 && !ui_view_animating(&u.v), "at rest");
+	}
+	/* a second turn mid-way: no jump, and still moving forward */
+	ui_view_turn(&u.v, 1, 1);
+	later(&u, 20);
+	before = ui_tween_at(&u.v.t_sel, u.now);
+	ui_view_turn(&u.v, 1, 1);
+	CHECK(ui_tween_at(&u.v.t_sel, u.now) == before, "retargeted where it is");
+	later(&u, 1);
+	after = ui_tween_at(&u.v.t_sel, u.now);
+	CHECK(after > before + 10, "its velocity kept: %d to %d", (int)before, (int)after);
+	/* a fast spin, a step each 12 ms: the highlight keeps up, within two
+	 * items, and ends on the item */
+	for (unsigned i = 0; i < 5u; i++) {
+		ui_view_turn(&u.v, 1, i % 2u == 0u ? -1 : -1);
+		later(&u, 12);
+		at = ui_tween_at(&u.v.t_sel, u.now);
+		CHECK(at - (int32_t)u.v.sel * 1024 < 2 * 1024 && at >= (int32_t)u.v.sel * 1024 - 1024,
+		      "spin %u: %d for %u", i, (int)at, u.v.sel);
+	}
+	later(&u, 300);
+	CHECK(ui_tween_at(&u.v.t_sel, u.now) == (int32_t)u.v.sel * 1024 && !ui_view_animating(&u.v),
+	      "on the item");
+	/* motion off: at once */
+	ui_view_set_motion(&u.v, false);
+	ui_view_turn(&u.v, 1, 1);
+	CHECK(ui_tween_at(&u.v.t_sel, u.now) == (int32_t)u.v.sel * 1024, "no motion");
+}
+
+/* Several steps in one turn move the selection by all of them, held at the
+ * list's ends; none lost, none doubled, no wrap. */
+static void test_turn_steps(void)
+{
+	static struct unit u;
+	unsigned n;
+
+	setup(&u, 0);
+	start(&u);
+	press(&u, M3);
+	later(&u, 1000);
+	n = u.v.nitems;
+	CHECK(n >= 5u, "Settings has %u items", n);
+	ui_view_turn(&u.v, 1, 3);
+	CHECK(u.v.sel == 3u, "three steps: %u", u.v.sel);
+	ui_view_turn(&u.v, 3, -2);
+	CHECK(u.v.sel == 1u, "two back: %u", u.v.sel);
+	ui_view_turn(&u.v, 4, 100);
+	CHECK(u.v.sel == n - 1u, "held at the end: %u", u.v.sel);
+	ui_view_turn(&u.v, 1, 1);
+	CHECK(u.v.sel == n - 1u, "no wrap");
+	ui_view_turn(&u.v, 1, -100);
+	CHECK(u.v.sel == 0u, "held at the start");
+	ui_view_turn(&u.v, 1, -1);
+	CHECK(u.v.sel == 0u, "no wrap back");
+	for (unsigned i = 0; i < n - 1u; i++)
+		ui_view_turn(&u.v, 1, 1);
+	CHECK(u.v.sel == n - 1u, "one at a time: %u", u.v.sel);
+}
+
 /* ---- frames --------------------------------------------------------- */
 
 static uint8_t fb_a[S13C_FRAME_BYTES], fb_b[S13C_FRAME_BYTES];
@@ -986,7 +1072,7 @@ static void test_frames(void)
 		}
 		later(&u, 1000);
 		render(&u, &disp_a);
-		CHECK(!u.v.repaint && u.v.drawn_once, "drawn");
+		CHECK(u.v.held[0].ok && u.v.held[0].epoch == u.v.epoch, "drawn");
 		ui_view_repaint(&u.v);
 		render(&u, &disp_b);
 		CHECK(memcmp(fb_a, fb_b, sizeof fb_a) == 0, "font %u: the bands drew the frame",
@@ -1013,10 +1099,101 @@ static void test_frames(void)
 	frames++;
 	ui_view_motion_line(&u.v, line, sizeof line);
 	CHECK(u.v.last_frames == frames, "%u frames counted, %u drawn", u.v.last_frames, frames);
-	CHECK(strstr(line, "frames, 30 ms each") != NULL, "\"%s\"", line);
+	CHECK(strstr(line, "frames, 30 ms each, worst 30 ms") != NULL, "\"%s\"", line);
 	ui_view_sync(&u.v);
 	CHECK(u.v.nrows > 0u && strcmp(u.v.row[u.v.nrows - 1u].text, line) == 0 &&
 	      u.v.row[u.v.nrows - 1u].style == S15_ST_DIM, "the screen's last row says it");
+	/* one late frame: the worst */
+	later(&u, 1000);
+	render(&u, &disp_a);
+	ui_view_turn(&u.v, 1, 1);
+	render(&u, &disp_a);
+	later(&u, 17);
+	render(&u, &disp_a);
+	later(&u, 34);
+	render(&u, &disp_a);
+	while (ui_view_animating(&u.v)) {
+		later(&u, 17);
+		render(&u, &disp_a);
+	}
+	ui_view_motion_line(&u.v, line, sizeof line);
+	CHECK(u.v.last_worst == 34u && strstr(line, ", worst 34 ms") != NULL, "\"%s\"", line);
+}
+
+/*
+ * Two frame buffers: each frame drawn into the buffer that holds the frame
+ * before the last, its band covering what moved since that frame, ends as
+ * one drawn whole would, through turns, glides, the scroll of a long list,
+ * a tab's slide and a sheet.
+ */
+static uint8_t fb_c[S13C_FRAME_BYTES];
+static struct wb_display disp_c;
+
+static unsigned bands;
+
+static void twin_frame(struct unit *u, unsigned *k, unsigned *checked)
+{
+	struct unit c;
+	struct wb_display *d = *k == 0u ? &disp_a : &disp_b;
+	const uint8_t *fb = *k == 0u ? fb_a : fb_b;
+	const struct ui_view_held *h = &u->v.held[*k];
+
+	bands += h->ok && h->epoch == u->v.epoch && h->menu == s15_menu_changes(&u->m);
+
+	ui_view_set_target(&u->v, *k);
+	render(u, d);
+	c = *u;
+	wire(&c);
+	ui_view_repaint(&c.v);
+	ui_view_set_target(&c.v, 0);
+	render(&c, &disp_c);
+	CHECK(memcmp(fb, fb_c, sizeof fb_c) == 0, "frame %u in buffer %u: not as drawn whole",
+	      *checked, *k);
+	(*checked)++;
+	*k ^= 1u;
+}
+
+static void test_twin_bands(void)
+{
+	static struct unit u;
+	unsigned k = 0, checked = 0;
+
+	bands = 0;
+	wb_display_init(&disp_a, fb_a);
+	wb_display_init(&disp_b, fb_b);
+	wb_display_init(&disp_c, fb_c);
+	setup(&u, 6);
+	start(&u);
+	twin_frame(&u, &k, &checked);
+	twin_frame(&u, &k, &checked);
+	press(&u, M4);			/* System: its slide */
+	for (unsigned i = 0; i < 4u; i++) {
+		later(&u, 17);
+		twin_frame(&u, &k, &checked);
+	}
+	/* turns while the highlight glides, a frame each period */
+	for (unsigned i = 0; i < 12u; i++) {
+		if (i % 3u == 0u)
+			ui_view_turn(&u.v, 1, i < 6u ? 1 : -1);
+		later(&u, 17);
+		twin_frame(&u, &k, &checked);
+	}
+	/* a long list: the packs, scrolled */
+	CHECK(to(&u, 5), "packs");
+	press(&u, K1);
+	later(&u, 300);
+	twin_frame(&u, &k, &checked);
+	twin_frame(&u, &k, &checked);
+	for (unsigned i = 0; i < 16u; i++) {
+		if (i < 8u)
+			ui_view_turn(&u.v, 1, 1);
+		later(&u, 17);
+		twin_frame(&u, &k, &checked);
+	}
+	later(&u, 500);
+	twin_frame(&u, &k, &checked);
+	twin_frame(&u, &k, &checked);
+	CHECK(checked == 38u && bands >= 20u, "%u frames, %u bands", checked, bands);
 }
 
 /* No header: a tab's page starts its rows at the top; protected writes on
@@ -1098,7 +1275,10 @@ int main(void)
 	test_passthrough();
 	test_stale();
 	test_motion();
+	test_follow();
+	test_turn_steps();
 	test_frames();
+	test_twin_bands();
 	test_top();
 	return check_done("test_ui_view");
 }

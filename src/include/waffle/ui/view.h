@@ -12,10 +12,14 @@
  * the menu's. Keys it does not take go to s15_menu_event() unchanged.
  *
  * Time comes from ui_view_tick() (ms, any fixed point); each motion is a
- * function of that time alone, eased out, so a late frame shows it further
- * on and never slows it, and a frame rendered with every motion done is the
- * same screen. ui_view_changes() changes whenever a new frame would differ.
- * A frame that only a motion changes redraws the band it moves in.
+ * function of that time alone, so a late frame shows it further on and
+ * never slows it, and a frame rendered with every motion done is the same
+ * screen. The highlight and the list's scroll follow their targets as a
+ * critically damped spring that keeps its velocity when the target moves;
+ * the tab line and a sheet ease out. ui_view_changes() changes whenever a
+ * new frame would differ. A frame that only a motion changed since the
+ * frame its buffer holds redraws the band it moves in; with two frame
+ * buffers that frame is the one before the last (ui_view_set_target()).
  */
 #ifndef WAFFLE_UI_VIEW_H
 #define WAFFLE_UI_VIEW_H
@@ -92,11 +96,25 @@ struct ui_soft {
 	char label[UI_VIEW_SOFT_TEXT];
 };
 
-/* An eased value: from to `to` over dur ms from t0. */
+/*
+ * A moving value. An ease: from `from` to `to` over dur ms from t0, a cubic
+ * ease-out. A spring: at t0 it stood at `from` with velocity vel (units per
+ * ms, times 65536) and follows `to` critically damped; dur is when it is
+ * within its tolerance for good. dur 0: at `to`.
+ */
 struct ui_tween {
 	int32_t from, to;
+	int32_t vel;
 	uint32_t t0;
 	uint16_t dur;
+	bool spring;
+};
+
+/* What a frame buffer holds of the view: the frame drawn at `at`, the
+ * menu's changes and the view's touches then. */
+struct ui_view_held {
+	bool ok;
+	uint32_t at, menu, epoch;
 };
 
 /* Where the view's keys go: s15_menu_event() on its menu unless set. */
@@ -149,24 +167,26 @@ struct ui_view {
 
 	/* motion */
 	struct ui_tween t_sel;		/* the highlight: 1024 an item, sel * 1024 at rest */
-	struct ui_tween t_scroll;	/* pixels */
+	struct ui_tween t_scroll;	/* sixteenths of a pixel */
 	struct ui_tween t_tab;		/* the tab line's x */
 	struct ui_tween t_sheet;	/* 0 to 1024 */
 	int scroll_to;			/* the scroll the selection wants */
 	uint32_t changes;
 
-	/* the frame last rendered: what a motion's frame need not draw again */
-	bool repaint;			/* a change besides the motions: the whole frame */
-	bool drawn_once;		/* the frame buffer holds the view's last frame */
-	uint32_t drawn_menu;		/* the menu's changes it showed */
-	uint32_t drawn_at;		/* its time */
+	/* what each frame buffer holds: what a motion's frame need not draw
+	 * again there */
+	uint32_t epoch;			/* changes besides the motions */
+	unsigned target;		/* the buffer the next frame is drawn into */
+	struct ui_view_held held[2];
 
 	/* the frames of the motion under way, and of the last one */
 	bool anim;
 	uint16_t anim_n;
 	uint32_t anim_t0, anim_t1;
+	uint32_t anim_worst;		/* the longest time between two of its frames */
 	uint16_t last_frames;		/* frames the last motion drew, 0 for none yet */
 	uint32_t last_ms;		/* from its first frame to its last */
+	uint32_t last_worst;		/* the longest time between two of them */
 };
 
 /* menu and dev: held mode's. Motion is on. The look follows the menu's
@@ -202,8 +222,10 @@ bool ui_view_takes(const struct ui_view *v, unsigned key);
 void ui_view_turn(struct ui_view *v, unsigned knob, int steps);
 /* The time, before each key event and on every pass, as the menu's. */
 void ui_view_tick(struct ui_view *v, uint32_t now_ms);
-/* The next frame is drawn whole: something else drew on the frame buffer. */
+/* The next frame is drawn whole: something else drew on the frame buffers. */
 void ui_view_repaint(struct ui_view *v);
+/* The frame buffer the next frame is drawn into, 0 or 1 (0 with one). */
+void ui_view_set_target(struct ui_view *v, unsigned buf);
 
 /* Whether a motion is under way: frames are still needed. */
 bool ui_view_animating(const struct ui_view *v);
@@ -229,7 +251,7 @@ enum ui_tab ui_view_tab(const struct ui_view *v);
 /* The sheet's digit, 0 for none. */
 unsigned ui_view_sheet(const struct ui_view *v);
 /* The Developer screen's line on the last motion's frames ("Motion: 9
- * frames, 33 ms each") into out, or "" while none has ended. */
+ * frames, 17 ms each, worst 18") into out, or "" while none has ended. */
 void ui_view_motion_line(const struct ui_view *v, char *out, size_t cap);
 extern const char *const ui_tab_names[UI_TAB_COUNT];
 
@@ -239,7 +261,7 @@ extern const char *const ui_tab_names[UI_TAB_COUNT];
 int32_t ui_tween_at(const struct ui_tween *t, uint32_t now);
 /* The hold's bar under way, 0 to 100. */
 unsigned ui_view_hold_fill(const struct ui_view *v);
-/* The scroll the frame draws, eased toward target (pixels). */
+/* The scroll the frame draws, following target (pixels). */
 int32_t ui_view_scroll(struct ui_view *v, int target);
 /* A frame drawn at the view's time: the motion's frames counted. */
 void ui_view_drawn(struct ui_view *v);

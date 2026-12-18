@@ -557,7 +557,12 @@ static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p
 		target = total - view;
 	if (target < 0)
 		target = 0;
+	/* a spring may pass its target a little: never past either end */
 	scroll = ui_view_scroll(v, target);
+	if (scroll > total - view)
+		scroll = total - view;
+	if (scroll < 0)
+		scroll = 0;
 	base = y0 - scroll;
 	/* a list longer than the room ends at the last row whole there at
 	 * rest: no row shows cut against the bar */
@@ -692,15 +697,17 @@ static bool moved(const struct ui_tween *t, uint32_t since)
 
 /*
  * The band [*y0, *y1) a frame must draw again, or false for the whole
- * frame: only a motion changed since the frame last drawn, which the frame
- * buffer still holds, so what lies outside every moving part is as it was.
+ * frame: only a motion changed since the frame the target buffer holds (the
+ * last one drawn with one buffer, the one before it with two), so what lies
+ * outside every part that moved since is as it was there.
  */
 static bool band(const struct ui_view *v, const struct ui_gfx *g, int *y0, int *y1)
 {
-	const uint32_t t = v->drawn_at;
+	const struct ui_view_held *h = &v->held[v->target & 1u];
+	const uint32_t t = h->at;
 	int a = g->height, b = 0;
 
-	if (v->repaint || !v->drawn_once || v->drawn_menu != s15_menu_changes(v->menu) ||
+	if (!h->ok || h->epoch != v->epoch || h->menu != s15_menu_changes(v->menu) ||
 	    moved(&v->t_sheet, t))
 		return false;
 	if (moved(&v->t_sel, t) || moved(&v->t_scroll, t)) {

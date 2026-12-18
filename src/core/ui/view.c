@@ -17,11 +17,23 @@ const char *const ui_tab_names[UI_TAB_COUNT] = { "Boot", "Install", "Settings", 
 _Static_assert(S15_SCR_POWER < PAGE_INSTALL && S15_SCR_NONE < PAGE_INSTALL,
 	       "a screen's page is the Install page's");
 
-/* Each long enough for 8 frames at the panel's pace of one frame each two
- * TE periods (about 33 ms); a motion is retargeted from where it is. */
-#define MOVE_MS 270u		/* the highlight, the rows, the tab line */
-#define SHEET_MS 300u
+/* The tab line's slide and a sheet's rise, eased out; about 11 and 12
+ * frames at one each TE period. */
+#define MOVE_MS 180u
+#define SHEET_MS 200u
 #define FULL 1024
+/* The highlight and the scroll follow their targets critically damped, at
+ * omega 0.06 per ms: from rest about 26 % of the way after one TE period,
+ * 59 % after two, 95 % at 80 ms. They are at rest once within their
+ * tolerance: SEL_EPS of 1024 an item (well under a pixel of a row), and
+ * half a pixel of the scroll. */
+#define SPRING_W16 3932			/* omega times 65536 */
+#define SPRING_Q30 1011211968u		/* exp(-omega * 1 ms) times 2^30 */
+#define SPRING_MIN_MS 17u		/* 1 / omega: the envelope falls from here */
+#define SPRING_MAX_MS 1000u
+#define SEL_EPS 16
+#define SCROLL_SUB 16			/* t_scroll's units a pixel */
+#define SCROLL_EPS 8
 
 /* ---- what the view adds to the menu's items ---- */
 
@@ -194,13 +206,80 @@ static void tween(struct ui_tween *t, int32_t from, int32_t to, uint32_t now, un
 {
 	t->from = motion ? from : to;
 	t->to = to;
+	t->vel = 0;
 	t->t0 = now;
 	t->dur = (uint16_t)(motion ? ms : 0u);
+	t->spring = false;
 }
 
 static bool tween_done(const struct ui_tween *t, uint32_t now)
 {
 	return t->dur == 0u || now - t->t0 >= t->dur;
+}
+
+/* x shifted right by k, toward zero. */
+static int64_t shr(int64_t x, unsigned k)
+{
+	return x >= 0 ? (int64_t)((uint64_t)x >> k) : -(int64_t)((uint64_t)-x >> k);
+}
+
+/* x / 16 to the nearest, halves up. */
+static int32_t round16(int64_t x)
+{
+	const int64_t y = x + 8;
+
+	return (int32_t)(y >= 0 ? (int64_t)((uint64_t)y >> 4) : -(int64_t)(((uint64_t)-y + 15u) >> 4));
+}
+
+/* exp(-omega * ms) times 2^30. */
+static uint64_t decay(uint32_t ms)
+{
+	uint64_t r = 1u << 30, b = SPRING_Q30;
+
+	if (ms > 4u * SPRING_MAX_MS)
+		return 0;
+	while (ms != 0u) {
+		if ((ms & 1u) != 0u)
+			r = r * b >> 30;
+		b = b * b >> 30;
+		ms >>= 1;
+	}
+	return r;
+}
+
+/*
+ * A spring's offset from `to` and its velocity, ms after t0: x(t) = (a +
+ * b t) e^(-omega t), a = from - to, b = vel + omega a. pos and vel times 16
+ * and 65536.
+ */
+static void spring_at(const struct ui_tween *t, uint32_t ms, int64_t *pos16, int64_t *vel16)
+{
+	const int64_t a = (int64_t)t->from - t->to;
+	const int64_t b = (int64_t)t->vel + SPRING_W16 * a;	/* units a ms, times 65536 */
+	const int64_t e = (int64_t)decay(ms);
+	const int64_t p = a * 65536 + b * ms;			/* a + b t, times 65536 */
+
+	*pos16 = shr(shr(p, 12) * e, 30);
+	*vel16 = shr(shr(b - SPRING_W16 * shr(p, 16), 4) * e, 26);
+}
+
+/* When a spring from offset a with velocity vel (times 65536) stays within
+ * eps of its target: its envelope (|a| + |b| t) e^(-omega t), falling from
+ * 1 / omega on. */
+static uint16_t spring_dur(int64_t a, int64_t vel, int32_t eps)
+{
+	const int64_t b = vel + SPRING_W16 * a;
+	const uint64_t ua = (uint64_t)(a < 0 ? -a : a), ub = (uint64_t)(b < 0 ? -b : b);
+	uint64_t e = 1u << 30;
+
+	for (uint32_t ms = 0; ms < SPRING_MAX_MS; ms++) {
+		const uint64_t env = ((ua * 65536u + ub * ms) >> 12) * e >> 30;	/* times 16 */
+
+		if (ms >= SPRING_MIN_MS && env < (uint64_t)eps * 16u)
+			return (uint16_t)ms;
+		e = e * SPRING_Q30 >> 30;
+	}
+	return (uint16_t)SPRING_MAX_MS;
 }
 
 int32_t ui_tween_at(const struct ui_tween *t, uint32_t now)
@@ -209,6 +288,12 @@ int32_t ui_tween_at(const struct ui_tween *t, uint32_t now)
 
 	if (tween_done(t, now))
 		return t->to;
+	if (t->spring) {
+		int64_t pos16, vel16;
+
+		spring_at(t, now - t->t0, &pos16, &vel16);
+		return t->to + round16(pos16);
+	}
 	/* a cubic ease out: 1 - (1 - p)^3 */
 	p = (int64_t)(now - t->t0) * FULL / t->dur;
 	q = FULL - p;
@@ -224,11 +309,37 @@ static void retarget(struct ui_tween *t, int32_t to, uint32_t now, unsigned ms, 
 	tween(t, ui_tween_at(t, now), to, now, ms, motion);
 }
 
-/* A change besides the motions: the next frame is drawn whole. */
+/* The spring toward to from where it is now, its velocity kept. */
+static void follow(struct ui_tween *t, int32_t to, uint32_t now, int32_t eps, bool motion)
+{
+	int64_t pos16 = 0, vel16 = 0;
+	int32_t from;
+
+	if (t->to == to)
+		return;
+	if (!motion) {
+		tween(t, to, to, now, 0, false);
+		return;
+	}
+	from = ui_tween_at(t, now);
+	if (t->spring && !tween_done(t, now)) {
+		spring_at(t, now - t->t0, &pos16, &vel16);
+		from = t->to + round16(pos16);
+	}
+	t->from = from;
+	t->vel = (int32_t)vel16;
+	t->to = to;
+	t->t0 = now;
+	t->spring = true;
+	t->dur = spring_dur((int64_t)from - to, vel16, eps);
+}
+
+/* A change besides the motions: the next frame in each buffer is drawn
+ * whole. */
 static void touch(struct ui_view *v)
 {
 	v->changes++;
-	v->repaint = true;
+	v->epoch++;
 }
 
 /* ---- keys ---- */
@@ -727,7 +838,7 @@ static void set_sel(struct ui_view *v, unsigned sel)
 		return;
 	if (sel != v->sel) {
 		v->sel = sel;
-		retarget(&v->t_sel, (int32_t)sel * FULL, v->now, MOVE_MS, v->motion);
+		follow(&v->t_sel, (int32_t)sel * FULL, v->now, SEL_EPS, v->motion);
 		touch(v);
 	}
 	v->sel_digit[v->page % UI_VIEW_SCREENS] = (uint8_t)ui_view_selected(v);
@@ -1240,8 +1351,14 @@ void ui_view_tick(struct ui_view *v, uint32_t now_ms)
 
 void ui_view_repaint(struct ui_view *v)
 {
-	v->repaint = true;
-	v->drawn_once = false;
+	v->epoch++;
+	v->held[0].ok = false;
+	v->held[1].ok = false;
+}
+
+void ui_view_set_target(struct ui_view *v, unsigned buf)
+{
+	v->target = buf & 1u;
 }
 
 uint32_t ui_view_changes(const struct ui_view *v)
@@ -1263,7 +1380,9 @@ void ui_view_motion_line(const struct ui_view *v, char *out, size_t cap)
 	s15_buf_dec(&b, v->last_frames);
 	s15_buf_str(&b, " frames, ");
 	s15_buf_dec(&b, v->last_ms / (v->last_frames - 1u));
-	s15_buf_str(&b, " ms each");
+	s15_buf_str(&b, " ms each, worst ");
+	s15_buf_dec(&b, v->last_worst);
+	s15_buf_str(&b, " ms");
 	copy(out, cap, b.s, b.n);
 }
 
@@ -1271,25 +1390,35 @@ void ui_view_motion_line(const struct ui_view *v, char *out, size_t cap)
 
 int32_t ui_view_scroll(struct ui_view *v, int target)
 {
+	int32_t at;
+
 	if (target != v->scroll_to) {
+		const int32_t to = (int32_t)target * SCROLL_SUB;
+
 		if (v->scroll_to < 0)
-			tween(&v->t_scroll, target, target, v->now, 0, false);
+			tween(&v->t_scroll, to, to, v->now, 0, false);
 		else
-			retarget(&v->t_scroll, target, v->now, MOVE_MS, v->motion);
+			follow(&v->t_scroll, to, v->now, SCROLL_EPS, v->motion);
 		v->scroll_to = target;
 	}
-	return ui_tween_at(&v->t_scroll, v->now);
+	at = ui_tween_at(&v->t_scroll, v->now);
+	return at >= 0 ? (at + SCROLL_SUB / 2) / SCROLL_SUB : -((SCROLL_SUB / 2 - at) / SCROLL_SUB);
 }
 
 /* A motion's frames: the first at its start, the last once it is done
  * (the frame that shows it at rest). The Developer screen shows them. */
 void ui_view_drawn(struct ui_view *v)
 {
+	struct ui_view_held *h = &v->held[v->target & 1u];
+
+	if (v->anim && v->now - v->anim_t1 > v->anim_worst)
+		v->anim_worst = v->now - v->anim_t1;
 	if (ui_view_animating(v)) {
 		if (!v->anim) {
 			v->anim = true;
 			v->anim_n = 0;
 			v->anim_t0 = v->now;
+			v->anim_worst = 0;
 		}
 		if (v->anim_n < 0xFFFFu)
 			v->anim_n++;
@@ -1298,11 +1427,12 @@ void ui_view_drawn(struct ui_view *v)
 		v->anim = false;
 		v->last_frames = (uint16_t)(v->anim_n < 0xFFFFu ? v->anim_n + 1u : v->anim_n);
 		v->last_ms = v->now - v->anim_t0;
+		v->last_worst = v->anim_worst;
 		if (v->page == S15_SCR_FACTORY)
 			v->dirty = true;	/* its line again */
 	}
-	v->drawn_at = v->now;
-	v->drawn_menu = s15_menu_changes(v->menu);
-	v->drawn_once = true;
-	v->repaint = false;
+	h->ok = true;
+	h->at = v->now;
+	h->menu = s15_menu_changes(v->menu);
+	h->epoch = v->epoch;
 }
