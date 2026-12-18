@@ -67,8 +67,11 @@ static void test_limit(void)
 		t_rig_from_psoc(rig.sim.now, 0x41, 0x45, down, sizeof down);
 		CHECK_EQ(s07_poll(&rig.psoc), S07_OK);
 	}
-	CHECK_EQ(s07_knob_take(&rig.psoc, 1), -S07_KNOB_LIMIT);
+	/* whole steps of the device's counts, the rest kept */
+	CHECK_EQ(s07_knob_take(&rig.psoc, 1),
+		 -S07_KNOB_LIMIT / (int)rig.psoc.dev->knobs.counts_per_step);
 	CHECK_EQ(s07_knob_take(&rig.psoc, 1), 0);
+	CHECK_EQ(rig.psoc.knob[0], -S07_KNOB_LIMIT % (int)rig.psoc.dev->knobs.counts_per_step);
 }
 
 int main(void)
