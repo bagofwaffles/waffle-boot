@@ -453,6 +453,7 @@ struct s15_menu {
 	struct s15_os_files osf;
 	bool osf_read;             /* the list was read */
 	unsigned osf_at;           /* the file shown, its place */
+	bool osf_main;             /* opened from the main screen: 8 goes back there */
 	char osf_path[sizeof S15_OS_DIR + S15_OS_NAME_MAX];
 
 	/* developer menu */
@@ -620,6 +621,21 @@ bool s15_menu_goto(struct s15_menu *m, enum s15_screen s);
  * keys not held); false, and nothing changed, otherwise.
  */
 bool s15_menu_step(struct s15_menu *m, unsigned digit, int dir);
+/*
+ * S-15.203 for the view's main screen: the OS files read into m->osf (and
+ * m->osf_read set) as the OS Files screen reads them, with the main screen
+ * left as it is. Only on the main screen where its keys would act now and
+ * the board lists OS files; false, and nothing read, otherwise.
+ */
+bool s15_menu_os_files_scan(struct s15_menu *m);
+/*
+ * S-15.204 from the main screen: the OS File screen of the file at list
+ * place `place` (from 0) of the last scan, as the OS Files screen's digit
+ * opens it, with 8 and the results of its actions going back to the main
+ * screen. Only on the main screen where its keys would act now, with the
+ * list read and place in it; false, and nothing changed, otherwise.
+ */
+bool s15_menu_os_file(struct s15_menu *m, unsigned place);
 
 /* ---- S-15.190, S-05.033: continue to the OS, at a host's request -- */
 

@@ -56,7 +56,7 @@ struct entry {
 static const struct entry table[] = {
 	/* Boot: the main screen */
 	{ S15_SCR_MAIN, 7, UI_ICON_PLAY, 0, 0, "Start", NULL, NULL },
-	{ S15_SCR_MAIN, 6, UI_ICON_LIST, E_NEXT, 1, "Device", NULL, NULL },
+	{ S15_SCR_MAIN, 6, UI_ICON_LIST, E_HIDE, 9, NULL, NULL, NULL },	/* its section below */
 	{ S15_SCR_MAIN, 4, UI_ICON_INFO, E_NEXT, 2, "Device", NULL, NULL },
 	{ S15_SCR_MAIN, 3, UI_ICON_CHIP, E_NEXT, 3, "Device", NULL, NULL },
 	{ S15_SCR_MAIN, 1, UI_ICON_INSTALL, E_HIDE, 9, NULL, NULL, NULL },
@@ -892,6 +892,70 @@ static void motion_row(struct ui_view *v)
 		copy(r->text, sizeof r->text, line, wb_strlen(line));
 }
 
+/* The main screen's OS files (S-15.203): read once a frame of the screen
+ * went out, so that the read never holds back its first frame, and again
+ * when the screen comes back from one below it. */
+enum { OSF_WANT, OSF_SHOWN, OSF_READ };
+
+static const char osf_section[] = "OS files";
+
+static struct ui_row *osf_text(struct ui_view *v, enum s15_style st, const char *s, size_t n)
+{
+	struct ui_row *r = new_row(v, UI_ROW_TEXT, st);
+
+	if (r != NULL)
+		copy(r->text, sizeof r->text, s, n);
+	return r;
+}
+
+/* The section at the bottom of the main screen: a row a file, as the OS
+ * Files screen lists them, or what that screen says in their place. */
+static void osf_rows(struct ui_view *v)
+{
+	const struct s15_menu *m = v->menu;
+	const struct s15_os_files *l = &m->osf;
+	const unsigned first = v->nrows;
+	struct s15_buf b, name, size;
+
+	if (m->env->os_files == NULL || m->env->os_file == NULL)
+		return;
+	if (!v->osf_known) {
+		(void)osf_text(v, S15_ST_DIM, "Reading /os...", 14);
+	} else if (!m->osf_read) {
+		(void)osf_text(v, S15_ST_ERROR, s15_os_files_unread, wb_strlen(s15_os_files_unread));
+	} else if (l->n == 0u) {
+		(void)osf_text(v, S15_ST_TEXT, s15_os_files_none, wb_strlen(s15_os_files_none));
+		(void)osf_text(v, S15_ST_DIM, s15_os_files_how, wb_strlen(s15_os_files_how));
+	} else {
+		for (unsigned i = 0; i < l->n; i++) {
+			struct ui_row *r = new_row(v, UI_ROW_ITEM, S15_ST_ITEM);
+
+			if (r == NULL)
+				break;
+			s15_name_text(&name, l->name[i], 36u);
+			s15_size_text(&size, l->size[i]);
+			s15_buf_init(&b);
+			s15_buf_str(&b, name.s);
+			s15_buf_str(&b, "\t");
+			s15_buf_str(&b, size.s);
+			copy(r->text, sizeof r->text, b.s, b.n);
+			r->digit = (uint8_t)(UI_VIEW_FILE + i);
+			r->icon = UI_ICON_FILE;
+			r->value = UI_VAL_NEXT;
+		}
+		if (l->more != 0u) {
+			s15_buf_init(&b);
+			s15_buf_str(&b, "/os: the first ");
+			s15_buf_dec(&b, l->n);
+			s15_buf_str(&b, " of ");
+			s15_buf_dec(&b, l->n + l->more);
+			(void)osf_text(v, S15_ST_DIM, b.s, b.n);
+		}
+	}
+	if (v->nrows > first)
+		v->row[first].section = osf_section;
+}
+
 /* The model again from the menu's rows, for page under tab. */
 static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 {
@@ -934,6 +998,11 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 			if (v->row[i].kind == UI_ROW_TEXT)
 				v->row[w++] = v->row[i];
 		v->nrows = w;
+	}
+	if (page == S15_SCR_MAIN && !v->no_keys) {
+		if (new_page && v->built_once && !top_page(v->page))
+			v->osf_scan = OSF_WANT;	/* back from a screen below it */
+		osf_rows(v);
 	}
 	if (page == S15_SCR_FACTORY)
 		motion_row(v);
@@ -1137,6 +1206,12 @@ static void choose(struct ui_view *v)
 	if (v->nitems == 0u || v->sel >= v->nitems)
 		return;
 	r = &v->row[v->item[v->sel]];
+	if (r->digit >= UI_VIEW_FILE) {
+		/* an OS file: its screen, as the OS Files screen opens it */
+		if (s15_menu_os_file(v->menu, r->digit - UI_VIEW_FILE))
+			ui_view_sync(v);
+		return;
+	}
 	if (r->value == UI_VAL_HOLD || hold_digit(v, r->digit))
 		open_sheet(v, r);
 	else
@@ -1337,6 +1412,16 @@ void ui_view_tick(struct ui_view *v, uint32_t now_ms)
 
 	v->now = now_ms;
 	ui_view_sync(v);
+	/* the main screen's OS files, once a frame of it went out */
+	if (v->osf_scan == OSF_SHOWN && v->page == S15_SCR_MAIN && !v->passthrough &&
+	    v->sheet == 0u && !armed_now(v) && !s15_menu_held(v->menu)) {
+		if (s15_menu_os_files_scan(v->menu)) {
+			v->osf_scan = OSF_READ;
+			v->osf_known = true;
+			v->dirty = true;
+			ui_view_sync(v);
+		}
+	}
 	/* a frame for each tick of a motion, and one as it ends */
 	if (was || ui_view_animating(v))
 		v->changes++;
@@ -1430,4 +1515,6 @@ void ui_view_drawn(struct ui_view *v)
 	h->at = v->now;
 	h->menu = s15_menu_changes(v->menu);
 	h->epoch = v->epoch;
+	if (v->osf_scan == OSF_WANT && v->page == S15_SCR_MAIN && v->built_once)
+		v->osf_scan = OSF_SHOWN;
 }

@@ -37,6 +37,8 @@ struct rec {
 	unsigned usb[32], n_usb;
 	unsigned format, osw, clears, option_on, option_off, removes, os_file, saves, volcal;
 	unsigned leds;
+	unsigned lists;		/* the OS files read */
+	bool no_files;
 	struct s15_settings saved;
 	unsigned npacks;
 };
@@ -130,7 +132,9 @@ static enum s15_store_save e_saved(void *c) { (void)c; return S15_STORE_SAVED; }
 
 static bool e_os_files(void *c, struct s15_os_files *out)
 {
-	(void)c;
+	R(c)->lists++;
+	if (R(c)->no_files)
+		return true;
 	s15_os_files_offer(out, "op-xy-1.2.0.ldr");
 	s15_os_files_offer(out, "op-xy-1.1.4.ldr");
 	for (unsigned i = 0; i < out->n; i++)
@@ -314,7 +318,8 @@ static void check_model(struct unit *u)
 		      "screen %d: \"%s\"", (int)m->screen, t);
 	}
 	for (unsigned d = 1; d <= 8u; d++) {
-		const bool hidden = m->screen == S15_SCR_MAIN && (d == 1u || d == 2u || d == 5u);
+		const bool hidden = m->screen == S15_SCR_MAIN &&
+				    (d == 1u || d == 2u || d == 5u || d == 6u);
 		const enum s15_arm arm = s15_menu_arm_of(m, d);
 		struct unit c;
 
@@ -640,32 +645,97 @@ static void test_protected_writes(void)
 	CHECK(u.r.option_on == 1u, "on: %u", u.r.option_on);
 }
 
+/* A row of the view whose text starts with t, or NULL. */
+static const struct ui_row *row_of(const struct ui_view *v, const char *t)
+{
+	for (unsigned i = 0; i < v->nrows; i++)
+		if (strncmp(v->row[i].text, t, strlen(t)) == 0)
+			return &v->row[i];
+	return NULL;
+}
+
+/* A frame of the screen went out, and the time moved on. */
+static void shown(struct unit *u)
+{
+	ui_view_drawn(&u->v);
+	later(u, 1);
+}
+
+/* S-15.203 - S-15.205 in the view: the main screen's last section lists the
+ * OS files, read only once a frame of the screen went out; a file's row
+ * opens its screen, whose holds confirm on a sheet as everywhere, and whose
+ * 8 goes back to the main screen. The menu's OS Files item is not shown. */
 static void test_os_file(void)
 {
 	static struct unit u;
+	const struct ui_row *r;
 
 	setup(&u, 0);
 	start(&u);
-	CHECK(to(&u, 6), "OS files");
+	CHECK(item(&u.v, 6) == NULL, "no OS files item");
+	r = row_of(&u.v, "Reading /os");
+	CHECK(r != NULL && r->section != NULL && strcmp(r->section, "OS files") == 0 &&
+	      u.r.lists == 0u && item(&u.v, UI_VIEW_FILE) == NULL, "not read before a frame");
+	later(&u, 100);
+	CHECK(u.r.lists == 0u, "still not read");
+	shown(&u);
+	CHECK(u.r.lists == 1u && u.m.screen == S15_SCR_MAIN, "read once, the screen kept");
+	r = item(&u.v, UI_VIEW_FILE);
+	CHECK(r != NULL && strcmp(r->text, "op-xy-1.1.4.ldr\t4.8 MiB") == 0 &&
+	      r->value == UI_VAL_NEXT && r->section != NULL, "the first file: \"%s\"",
+	      r != NULL ? r->text : "");
+	CHECK(item(&u.v, UI_VIEW_FILE + 1u) != NULL && row_of(&u.v, "Reading") == NULL,
+	      "the second");
+	shown(&u);
+	later(&u, 1000);
+	CHECK(u.r.lists == 1u, "not read again on the screen");
+	/* Settings and back: not read again */
+	press(&u, M3);
+	press(&u, M1);
+	shown(&u);
+	CHECK(u.m.screen == S15_SCR_MAIN && u.r.lists == 1u, "a tab and back: kept");
+	/* a file's screen and back */
+	CHECK(to(&u, UI_VIEW_FILE + 1u), "the second file");
 	press(&u, K1);
-	CHECK(u.m.screen == S15_SCR_OS_FILES && u.v.nitems == 2u, "two files: %u", u.v.nitems);
-	press(&u, M4);
+	CHECK(u.m.screen == S15_SCR_OS_FILE && u.m.osf_at == 1u && u.r.lists == 1u,
+	      "its screen, the list as read");
+	press(&u, M1);
+	CHECK(u.m.screen == S15_SCR_MAIN, "back on the main screen");
+	CHECK(ui_view_selected(&u.v) == UI_VIEW_FILE + 1u, "on its row again");
+	shown(&u);
+	CHECK(u.r.lists == 2u, "read again after a screen below");
+	/* install: early release, then the whole hold; back to the main screen */
+	press(&u, K1);
 	CHECK(u.m.screen == S15_SCR_OS_FILE, "a file");
 	sheet_hold(&u, 1, 4000, true);
 	CHECK(u.r.osw == 0u, "install: early");
 	sheet_hold(&u, 1, S15_HOLD_MS, true);
 	CHECK(u.r.osw == 1u, "install: %u", u.r.osw);
-
-	setup(&u, 0);
-	start(&u);
-	CHECK(to(&u, 6), "OS files");
+	press(&u, M1);
+	CHECK(u.m.screen == S15_SCR_MAIN, "the result's back: the main screen");
+	/* a knob turn or click starts no hold; remove, then back */
+	shown(&u);
+	CHECK(to(&u, UI_VIEW_FILE), "the first file");
 	press(&u, K1);
-	press(&u, K1);
-	CHECK(u.m.screen == S15_SCR_OS_FILE, "a file");
+	CHECK(to(&u, 5), "Remove");
+	ui_view_turn(&u.v, 2, 1);
+	CHECK(u.m.armed == S15_ARM_NONE && ui_view_sheet(&u.v) == 0u, "a turn: nothing");
 	sheet_hold(&u, 5, 4999, true);
 	CHECK(u.r.removes == 0u, "remove: early");
 	sheet_hold(&u, 5, S15_HOLD_MS, true);
 	CHECK(u.r.removes == 1u, "remove: %u", u.r.removes);
+	press(&u, M1);
+	CHECK(u.m.screen == S15_SCR_MAIN, "back on the main screen");
+
+	/* none: the screen's words */
+	setup(&u, 0);
+	u.r.no_files = true;
+	start(&u);
+	shown(&u);
+	CHECK(row_of(&u.v, s15_os_files_none) != NULL && row_of(&u.v, s15_os_files_how) != NULL &&
+	      item(&u.v, UI_VIEW_FILE) == NULL, "none");
+	r = row_of(&u.v, s15_os_files_none);
+	CHECK(r != NULL && r->section != NULL, "under the section's heading");
 }
 
 /* The upgrade's selection, keyed through the view as the board routes the

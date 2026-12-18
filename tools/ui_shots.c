@@ -97,7 +97,9 @@ static enum s15_store_save e_settings(void *c, const struct s15_settings *s,
 	return S15_STORE_SAVED;
 }
 
-/* S-15.203: three OS files in /os. */
+static bool os_none;	/* /os holds no OS file */
+
+/* S-15.203: three OS files in /os, or none. */
 static bool e_os_files(void *c, struct s15_os_files *out)
 {
 	static const char *const names[] = { "op-xy-1.2.0.ldr", "op-xy-1.1.4.ldr",
@@ -105,7 +107,7 @@ static bool e_os_files(void *c, struct s15_os_files *out)
 	static const uint32_t sizes[] = { 5452595u, 5390336u, 831488u };
 
 	(void)c;
-	for (unsigned i = 0; i < 3u; i++)
+	for (unsigned i = 0; i < 3u && !os_none; i++)
 		s15_os_files_offer(out, names[i]);
 	for (unsigned i = 0; i < out->n; i++)
 		for (unsigned j = 0; j < 3u; j++)
@@ -224,6 +226,7 @@ static void start_lost(void)
 static void setup(void)
 {
 	memset(&boot, 0, sizeof boot);
+	os_none = false;
 	boot.version = ver;
 	boot.reason = 10;
 	boot.unit_serial = "XY-0000000";
@@ -364,6 +367,9 @@ static void vstart(enum ui_scheme scheme)
 	ui_view_set_emit(&view, view_emit, NULL);
 	view_sel = NULL;
 	ui_view_tick(&view, now_ms);
+	/* a first frame, after which the main screen reads its OS files */
+	ui_view_render(&view, wb_display_gfx(&disp), &wb_display_geometry);
+	ui_view_tick(&view, now_ms);
 }
 
 static void vtime(uint32_t ms)
@@ -482,12 +488,12 @@ static int view_shots(const char *d)
 	vpress(0x0A);
 	bad |= vshot(d, "view-info");
 	setup(); vstart(A);
-	vto(6);
-	vpress(0x0A);
+	vto(UI_VIEW_FILE + 1u);
 	bad |= vshot(d, "view-os-files");
-	vturn(1, 1);
-	vpress(0x09);
+	vpress(0x0A);
 	bad |= vshot(d, "view-os-file");
+	setup(); os_none = true; vstart(A);
+	bad |= vshot(d, "view-os-files-none");
 	setup(); vstart(A);
 	vto(3);
 	vpress(0x0A);

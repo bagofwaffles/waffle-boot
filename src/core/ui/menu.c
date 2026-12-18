@@ -1158,8 +1158,26 @@ static void draw_os_files(struct s15_menu *m)
 
 static void open_os_files(struct s15_menu *m)
 {
+	m->osf_main = false;
 	read_os_files(m);
 	draw_os_files(m);
+}
+
+/* Where an OS file's screens go back to: the list, or the main screen it
+ * was opened from. */
+static void os_files_back(struct s15_menu *m)
+{
+	if (m->osf_main) {
+		m->osf_main = false;
+		open_main(m);
+	} else {
+		open_os_files(m);
+	}
+}
+
+static const char *os_back_row(const struct s15_menu *m)
+{
+	return m->osf_main ? "8 Back to Main Menu" : "8 Back to OS Files";
 }
 
 /* The file shown, its name as a line shows it. */
@@ -1198,7 +1216,7 @@ static void draw_os_file(struct s15_menu *m, unsigned armed, unsigned after)
 		sline(m, S15_ST_ITEM, s15_os_remove_item);
 	if (armed == 0u && after == 0u)
 		sline(m, S15_ST_DIM, s15_hold_line);
-	sline(m, S15_ST_BACK, "8 Back to OS Files");
+	sline(m, S15_ST_BACK, os_back_row(m));
 }
 
 /* S-15.203: a file's digit opens its screen. */
@@ -1223,7 +1241,8 @@ static void os_files_key(struct s15_menu *m, unsigned key)
 static void os_install(struct s15_menu *m)
 {
 	m->env->os_file(m->env->ctx, m->osf_path, m->osf_at);
-	os_write(m, m->osf_path, S15_SCR_OS_FILES);
+	os_write(m, m->osf_path, m->osf_main ? S15_SCR_MAIN : S15_SCR_OS_FILES);
+	m->osf_main = false;
 	m->env->os_file(m->env->ctx, NULL, 0u);
 }
 
@@ -1271,7 +1290,7 @@ static void os_remove(struct s15_menu *m)
 	sline(m, ok ? S15_ST_OK : S15_ST_ERROR, b.s);
 	sline(m, S15_ST_DIM, s15_os_kept);
 	blank(m);
-	sline(m, S15_ST_BACK, "8 Back to OS Files");
+	sline(m, S15_ST_BACK, os_back_row(m));
 }
 
 /* S-15.204: 1 and 5 start their holds, 2 restarts at once, 8 goes back. */
@@ -1280,7 +1299,7 @@ static void os_file_key(struct s15_menu *m, unsigned key)
 	const unsigned d = s15_digit(m->dev, key);
 
 	if (d == 8u) {
-		open_os_files(m);
+		os_files_back(m);
 	} else if (d == 2u) {
 		os_boot_once(m);
 	} else if ((d == 1u || d == 5u) && !knob_click(m, key) && !m->host_event) {
@@ -3107,7 +3126,7 @@ static void key_down(struct s15_menu *m, unsigned key)
 		break;
 	case S15_SCR_OS_DONE:
 		if (s15_digit(m->dev, key) == 8u)   /* S-15.205 */
-			open_os_files(m);
+			os_files_back(m);
 		break;
 	case S15_SCR_KEY:
 		key_screen_key(m, key);             /* S-15.206 */
@@ -3250,6 +3269,8 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->npacks = 0;
 	m->pending = 0;
 	m->refused = false;
+	m->osf_read = false;
+	m->osf_main = false;
 	m->mtp = S15_MTP_OFF;
 	m->busy = false;
 	m->osw = S15_OSW_VIEW_NONE;
@@ -3339,6 +3360,34 @@ bool s15_menu_step(struct s15_menu *m, unsigned digit, int dir)
 	    m->armed != S15_ARM_NONE || dir == 0 || digit != 3u)
 		return false;
 	step_scheme(m, dir);
+	return true;
+}
+
+/* Whether the main screen's keys would act now. */
+static bool main_idle(const struct s15_menu *m)
+{
+	return m->screen == S15_SCR_MAIN && !m->keytest && !m->hold && !m->busy &&
+	       m->armed == S15_ARM_NONE && has_os_files(m);
+}
+
+/* S-15.203 */
+bool s15_menu_os_files_scan(struct s15_menu *m)
+{
+	if (!main_idle(m))
+		return false;
+	read_os_files(m);
+	return true;
+}
+
+/* S-15.204 */
+bool s15_menu_os_file(struct s15_menu *m, unsigned place)
+{
+	if (!main_idle(m) || !m->osf_read || place >= m->osf.n ||
+	    !s15_os_file_path(&m->osf, place, m->osf_path, sizeof m->osf_path))
+		return false;
+	m->osf_at = place;
+	m->osf_main = true;
+	draw_os_file(m, 0u, 0u);
 	return true;
 }
 

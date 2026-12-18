@@ -2166,6 +2166,50 @@ static void test_os_files(void)
 	press(0x12);
 	CHECK(M.screen == S15_SCR_OS_FILE && strcmp(M.osf_path, "/yaffs2/os/d.ldr") == 0,
 	      "S-15.203 digit 5, the fifth in byte order");
+
+	/* the view's hooks: the list read on the main screen, which stays as it
+	 * is; a file's screen opened from there goes back there */
+	reset_fake(); default_boot(); os_files_two(); start();
+	{
+		const uint32_t ch = s15_menu_changes(&M);
+
+		CHECK(!s15_menu_os_file(&M, 0), "S-15.204 no file before a read");
+		CHECK(s15_menu_os_files_scan(&M) && F.osf_reads == 1u && M.osf_read &&
+		      M.osf.n == 2u && M.screen == S15_SCR_MAIN && s15_menu_changes(&M) == ch,
+		      "S-15.203 read on the main screen, nothing drawn");
+	}
+	CHECK(!s15_menu_os_file(&M, 2), "S-15.204 a place past the list");
+	CHECK(s15_menu_os_file(&M, 1) && M.screen == S15_SCR_OS_FILE &&
+	      strcmp(M.osf_path, "/yaffs2/os/op-xy-1.2.0.ldr") == 0 && F.osf_reads == 1u &&
+	      on_screen("back:8 Back to Main Menu"), "S-15.204 the file's screen from the main");
+	CHECK(!s15_menu_os_files_scan(&M) && !s15_menu_os_file(&M, 0) && F.osf_reads == 1u,
+	      "S-15.203 off the main screen: nothing");
+	press(0x15);
+	CHECK(M.screen == S15_SCR_MAIN && F.osf_reads == 1u, "S-15.204 8: the main screen");
+	CHECK(s15_menu_os_file(&M, 0), "again");
+	hold(0x06);
+	CHECK(F.os_write == 1u && M.screen == S15_SCR_FACTORY &&
+	      appended("8 Back to Main Menu"), "S-15.204 Install, back to the main screen");
+	press(0x15);
+	CHECK(M.screen == S15_SCR_MAIN, "S-15.204 8 after the write: the main screen");
+	CHECK(s15_menu_os_files_scan(&M) && s15_menu_os_file(&M, 0), "and again");
+	ev(0x12, true);
+	tick(S15_HOLD_MS);
+	ev(0x12, false);
+	CHECK(F.n_removed == 1u && M.screen == S15_SCR_OS_DONE &&
+	      on_screen("back:8 Back to Main Menu"), "S-15.205 removed, back to the main screen");
+	press(0x15);
+	CHECK(M.screen == S15_SCR_MAIN, "S-15.205 8: the main screen");
+	press(0x13);
+	press(0x06);
+	CHECK(M.screen == S15_SCR_OS_FILE && on_screen("back:8 Back to OS Files"),
+	      "S-15.204 from the list: back to the list");
+	press(0x15);
+	press(0x15);
+	CHECK(M.screen == S15_SCR_MAIN, "the list, then the main screen");
+	press(0x07);
+	CHECK(M.screen == S15_SCR_SETTINGS && !s15_menu_os_files_scan(&M),
+	      "S-15.203 Settings: no read");
 }
 
 /* S-15.203: the list's own parts. */

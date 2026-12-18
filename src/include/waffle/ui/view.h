@@ -58,7 +58,11 @@ enum ui_value {
 	UI_VAL_PICK		/* the selection's Yes or No */
 };
 
-#define UI_VIEW_ROWS (S15_ROWS + 1u)
+/* the main screen's rows and its OS files' section (S-15.213) */
+#define UI_VIEW_ROWS (S15_ROWS + 3u + S15_OS_FILES_MAX)
+/* An OS file's row on the main screen: this and its list place as its
+ * digit, past the keys' 1 to 8. */
+#define UI_VIEW_FILE 9u
 #define UI_VIEW_HELP 112u
 #define UI_VIEW_SOFT_TEXT 24u
 #define UI_VIEW_SCREENS 32u	/* s15_screen values, and the Install page */
@@ -67,7 +71,7 @@ enum ui_value {
 struct ui_row {
 	uint8_t kind;		/* enum ui_row_kind */
 	uint8_t style;		/* enum s15_style of its console row */
-	uint8_t digit;		/* an item's, 1 to 8 */
+	uint8_t digit;		/* an item's, 1 to 8, or UI_VIEW_FILE and its place */
 	uint8_t icon;		/* enum ui_icon, or UI_NO_ICON */
 	uint8_t value;		/* enum ui_value */
 	bool on;		/* a switch on, a pick at Yes */
@@ -186,6 +190,10 @@ struct ui_view {
 	uint16_t last_frames;		/* frames the last motion drew, 0 for none yet */
 	uint32_t last_ms;		/* from its first frame to its last */
 	uint32_t last_worst;		/* the longest time between two of them */
+
+	/* the main screen's OS files: read once a frame of it went out */
+	uint8_t osf_scan;		/* enum in view.c */
+	bool osf_known;			/* read once: the list, or that it could not be */
 };
 
 /* menu and dev: held mode's. Motion is on. The look follows the menu's

@@ -227,7 +227,7 @@ static int layout(const struct ui_view *v, const struct metrics *mt, int top[], 
 	for (unsigned i = 0; i < v->nrows; i++) {
 		const struct ui_row *r = &v->row[i];
 
-		if (r->kind == UI_ROW_ITEM && r->section != NULL)
+		if (r->section != NULL)
 			y += mt->sec;
 		top[i] = y;
 		h[i] = row_h(mt, r);
@@ -528,7 +528,8 @@ static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p
 	target = v->scroll_to > 0 ? v->scroll_to : 0;
 	if (v->nitems != 0u && !v->no_keys) {
 		const unsigned r = v->item[v->sel];
-		const int a = itop[v->sel], b = top[r] + h[r];
+		/* the last item brings what follows it into view as well */
+		const int a = itop[v->sel], b = v->sel + 1u == v->nitems ? total : top[r] + h[r];
 
 		if (a < target)
 			target = a;
@@ -536,8 +537,7 @@ static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p
 			target = b - view;
 			/* a whole row at the top */
 			for (unsigned i = 0; i < v->nrows; i++) {
-				const int t = top[i] - (v->row[i].kind == UI_ROW_ITEM &&
-							v->row[i].section != NULL ? mt->sec : 0);
+				const int t = top[i] - (v->row[i].section != NULL ? mt->sec : 0);
 
 				if (t >= target) {
 					if (t <= a)
@@ -588,9 +588,9 @@ static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p
 				j++;
 			continue;
 		}
+		if (r->section != NULL)
+			heading(g, p, r->section, y - mt->sec, mt->sec);
 		if (r->kind == UI_ROW_ITEM) {
-			if (r->section != NULL)
-				heading(g, p, r->section, y - mt->sec, mt->sec);
 			item(g, p, mt, r, y, j == v->sel && !v->no_keys);
 			j++;
 		} else if (r->kind == UI_ROW_TEXT) {
