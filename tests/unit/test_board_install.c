@@ -1572,6 +1572,14 @@ static uint64_t now_ms(void)
 	return wb_time_ms(&m.hw.time);
 }
 
+/* The menus' key hook as held mode sets it when the view is on: the keys
+ * go to the view (board/ui/held.c). */
+static void view_hook(void *ctx, uint8_t key, bool down)
+{
+	opxy_menu_tick(ctx);
+	opxy_menu_key(ctx, key, down);
+}
+
 static size_t psoc_read(void *ctx, uint8_t *buf, size_t max)
 {
 	const struct kev *e;
@@ -1579,7 +1587,7 @@ static size_t psoc_read(void *ctx, uint8_t *buf, size_t max)
 	size_t n;
 
 	(void)ctx;
-	if (m.psoc_ops.key_event == NULL) {
+	if (m.psoc_ops.key_event == NULL || m.psoc_ops.key_event == view_hook) {
 		if (ks.in_ask) {
 			ks.end_ms[ks.asks - 1u] = now_ms();
 			ks.in_ask = false;
@@ -1817,6 +1825,21 @@ static const struct kev bl_then_8[] = {
 	{ 1000, K_DIGIT8, true }, { 1100, K_DIGIT8, false }, { 0, 0, false },
 };
 
+/* Through the view: the number key 7 as it is, then a knob's click on
+ * Install selected opens its sheet, and M4 held 5 s installs. */
+#define K_M4 0x09u
+#define K_KNOB1 0x0Au
+static const struct kev view_hold_5s[] = {
+	{ 500, K_DIGIT7, true }, { 600, K_DIGIT7, false },
+	{ 800, K_KNOB1, true }, { 900, K_KNOB1, false },
+	{ 1000, K_M4, true }, { 6500, K_M4, false }, { 0, 0, false },
+};
+/* the knob's click alone, then M4 held: no sheet was open for a hold */
+static const struct kev view_click_only[] = {
+	{ 800, K_KNOB1, true }, { 900, K_KNOB1, false },
+	{ 1000, K_M4, true }, { 6500, K_M4, false }, { 0, 0, false },
+};
+
 /* A canceled selection: no run, nothing written, no step reported; back
  * with 8 unless an earlier run in this boot read a zip (S-15.103). */
 static void canceled(const struct s11_install_result *res, bool back)
@@ -1959,6 +1982,50 @@ static void test_whole_release_timeout(void)
 	CHECK(ks.end_ms[0] - ks.start_ms[0] >= 62900u &&
 	      ks.end_ms[0] - ks.start_ms[0] < 64000u);
 	CHECK(cdc_has("install: canceled after 60 s, steps selected 0x04"));
+	canceled(&res, true);
+	whole_end();
+}
+
+/*
+ * The selection through the boot menu's view: the M keys and the knobs'
+ * clicks reach it only as the digits the view sends, the number keys as
+ * they are. A click on Install selected opens its sheet, never a hold;
+ * M4 held 5 s on the sheet installs. With nothing picked, Install selected
+ * holds nothing: M4 sends the selection nothing and it times out.
+ */
+static void test_whole_view(void)
+{
+	struct s11_install_result res;
+
+	t_case = "whole: through the view";
+	whole_setup();
+	m.sv.view_on = true;
+	m.psoc_ops.key_event = view_hook;
+	ks.ev[0] = view_hold_5s;
+	memcpy(flash_before, flash_mem, sizeof flash_before);
+	whole_install(true, false, &res);
+	CHECK(res.reason == S11_REASON_NONE && !res.canceled);
+	CHECK_EQ(ks.asks, 1u);
+	CHECK(res.run.end == S11_RUN_DONE);
+	CHECK_EQ(res.selected, S11_STEP_BIT(S11_STEP_BOOTLOADER));
+	CHECK(ks.end_ms[0] - ks.start_ms[0] >= 6000u &&
+	      ks.end_ms[0] - ks.start_ms[0] < 6500u);
+	CHECK(cdc_has("install: installing by a 5 s hold, steps selected 0x04"));
+	CHECK(m.sv.view.select == NULL && m.sv.view.emit == NULL);
+	CHECK(m.psoc_ops.key_event == view_hook);
+	whole_end();
+
+	t_case = "whole: through the view, nothing picked";
+	whole_setup();
+	m.sv.view_on = true;
+	m.psoc_ops.key_event = view_hook;
+	ks.ev[0] = view_click_only;
+	memcpy(flash_before, flash_mem, sizeof flash_before);
+	whole_install(true, false, &res);
+	/* the 60 s from the click's digit: M4 sent the selection nothing */
+	CHECK(ks.end_ms[0] - ks.start_ms[0] >= 60900u &&
+	      ks.end_ms[0] - ks.start_ms[0] < 66000u);
+	CHECK(cdc_has("install: canceled after 60 s, steps selected 0x00"));
 	canceled(&res, true);
 	whole_end();
 }
@@ -2335,6 +2402,7 @@ int main(void)
 	test_host_hold_through_a_run();
 	test_loop_pass_alone();
 	test_whole_hold();
+	test_whole_view();
 	test_whole_hold_waffle();
 	test_whole_release_timeout();
 	test_whole_key8();

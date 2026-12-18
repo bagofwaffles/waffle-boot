@@ -142,6 +142,19 @@ void opxy_display_draw_ops(struct opxy_master *m, struct s15_draw_ops *ops)
 		opxy_draw_record(&m->sv.drawn, ops);
 }
 
+void opxy_display_gfx_ops(struct opxy_master *m, struct ui_draw_ops *ops)
+{
+	if (up)
+		*ops = *wb_display_gfx(&disp);
+	else
+		opxy_draw_record_gfx(m, ops);
+}
+
+bool opxy_display_busy(void)
+{
+	return up && wb_display_busy(&disp);
+}
+
 /* S-13c.006 - S-13c.013, S-15.021: initialized and on before the first
  * screen; a failed load's held mode finds it on already. */
 void opxy_display_held_start(struct opxy_master *m)

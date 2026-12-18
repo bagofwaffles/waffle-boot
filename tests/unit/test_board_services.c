@@ -204,6 +204,7 @@ static void setup(void)
 	s06_link_init(&m.link[S06_LINK_PSOC], &port, NULL, S06_ADDR_MASTER,
 		      S06_ADDR_PSOC);
 	m.node.link[S06_LINK_PSOC] = &m.link[S06_LINK_PSOC];
+	s07_init(&m.psoc, &wb_device_opxy, &m.node, S06_LINK_PSOC, &m.psoc_ops);
 	opxy_usb_host_ops(&m, &m.sv.host_ops);
 	/* the target's order: the start-up read, then the PSoC link */
 	opxy_startup_read(&m, opxy_otp_get);
@@ -633,6 +634,76 @@ static void held_setup(void)
 	setup();
 	opxy_services_start(&m);
 	host_disk();
+}
+
+/* The time ahead by ms. */
+static void time_ahead(uint32_t ms)
+{
+	fake_core_set_cycles(fake_core_peek_cycles() +
+			     (uint64_t)m.hw.time.cycles_per_us * 1000u * ms);
+}
+
+/*
+ * The boot menu drawn by the view: its frames through the drawing layer's
+ * ops (the recorder's here); its motion off while a scan or an install runs
+ * or a long call holds the keys, on again after; a change of the menu's
+ * drawn at once, the view's own at most once a frame time.
+ */
+static void test_view_show(void)
+{
+	static const struct s15_geometry frame = { 480, 222, 8, 16, 27, 19, 8, 16,
+						   23, 202, 10, 17, 4 };
+	struct boot_held h;
+	uint32_t blends;
+
+	memset(&h, 0, sizeof(h));
+	held_setup();
+	CHECK(m.sv.view_on && m.sv.gfx.base == &m.sv.draw && m.sv.gfx.blend != NULL);
+	display_geometry = &frame;
+	opxy_held_screen(&m, &h);
+	CHECK(m.sv.menu.screen == S15_SCR_MAIN);
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends > 0u && m.sv.view_shown == ui_view_changes(&m.sv.view));
+	CHECK(m.sv.view.motion && !m.sv.view_still);
+	m.sv.working = true;
+	opxy_menu_show(&m);
+	CHECK(!m.sv.view.motion);
+	m.sv.working = false;
+	opxy_menu_show(&m);
+	CHECK(m.sv.view.motion);
+	s15_menu_hold(&m.sv.menu);
+	opxy_menu_show(&m);
+	CHECK(!m.sv.view.motion);
+	s15_menu_release(&m.sv.menu);
+	time_ahead(100u);
+	opxy_menu_show(&m);
+	CHECK(m.sv.view.motion);
+
+	/* the view's own change: not within a frame time of the last frame */
+	opxy_menu_tick(&m);
+	ui_view_turn(&m.sv.view, 1, 1);
+	blends = m.sv.drawn.blends;
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends == blends);
+	time_ahead(20u);
+	opxy_menu_tick(&m);
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends > blends);
+	/* a change of the menu's: at once */
+	blends = m.sv.drawn.blends;
+	s15_console_append(&m.sv.menu.con, "abc");
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends > blends);
+	/* every motion over: no frame */
+	time_ahead(1000u);
+	opxy_menu_tick(&m);
+	opxy_menu_show(&m);
+	blends = m.sv.drawn.blends;
+	time_ahead(1000u);
+	opxy_menu_tick(&m);
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends == blends);
+	display_geometry = NULL;
 }
 
 /* The disk's parts in DDR hold S-12.001's sectors (S-01.016). */
@@ -3088,6 +3159,7 @@ int main(void)
 	test_cdc_closed_drops();
 	test_midi_send_waits();
 	test_held_screen();
+	test_view_show();
 	test_failed_start();
 	test_scan_not_found();
 	test_disk_ddr();

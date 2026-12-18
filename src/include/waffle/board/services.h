@@ -34,6 +34,7 @@
 #include "waffle/log/log.h"
 #include "waffle/ui/console.h"
 #include "waffle/ui/menu.h"
+#include "waffle/ui/view.h"
 #include "waffle/board/values.h"
 #include "waffle/boot/revisions.h"
 #include "waffle/fs/fat.h"
@@ -74,7 +75,7 @@ extern const uint16_t opxy_bl_version[4];
  */
 #define OPXY_DRAW_TEXT_MAX 48u
 struct opxy_draw_rec {
-	uint32_t fills, texts;
+	uint32_t fills, texts, blends;
 	uint16_t x, y, w, h, color;		/* the last call's */
 	uint8_t text_len;
 	char text[OPXY_DRAW_TEXT_MAX];		/* the last text, cut */
@@ -124,7 +125,16 @@ struct opxy_services {
 	bool chip_ok;				/* item 1 read (S-17.015) */
 	struct opxy_draw_rec drawn;
 	struct s15_draw_ops draw;
+	struct ui_draw_ops gfx;			/* the drawing layer's, over draw */
 	uint32_t menu_shown;			/* s15_menu_changes() last drawn */
+	/* The boot menu's view (waffle/ui/view.h): it draws the menu and
+	 * takes the unit's keys and knobs; off in the test OS, whose screens
+	 * keep the console's look. */
+	struct ui_view view;
+	bool view_on;
+	bool view_still;			/* its motion off for a long call */
+	uint32_t view_shown;			/* ui_view_changes() last drawn */
+	uint32_t view_ms;			/* when a frame of it was last drawn */
 	struct s15_env_ops env;
 	bool option;				/* S-02.055, for this session */
 	bool provisioned;			/* S-16: OTP GP1 */
@@ -190,9 +200,20 @@ void opxy_startup_read(struct opxy_master *m, wb_otp_get_fn get);
 void opxy_services_start(struct opxy_master *m);
 /* One pass: USB, the menus' time, the screen when it changed. */
 void opxy_services_poll(struct opxy_master *m);
-/* S-15.015: the menus told the time (s15_menu_tick()); before each key
- * event and on every pass. */
+/* S-15.015: the menus told the time (s15_menu_tick()), and the view;
+ * before each key event and on every pass. */
 void opxy_menu_tick(struct opxy_master *m);
+/* A key event of the unit's (S-07.031): the view's while it is on, else
+ * s15_menu_event()'s. */
+void opxy_menu_key(struct opxy_master *m, unsigned key, bool down);
+/* The keys down before the first screen (S-15.013), the view's or the
+ * menu's. */
+void opxy_menu_keys_down(struct opxy_master *m, const uint8_t *bitmap);
+/* S-07.091: each knob's whole steps since the last take, to the view;
+ * taken and dropped while a long call holds the keys or no view is on. */
+void opxy_menu_knobs(struct opxy_master *m);
+/* The screen as it shows now, drawn with g: the view's, or the menu's. */
+void opxy_menu_render(struct opxy_master *m, const struct s15_geometry *g);
 /* Held mode's screen drawn when it changed, then sent to the panel. */
 void opxy_menu_show(struct opxy_master *m);
 /* The same, with the frame ended on the return: before a long call. */
@@ -258,6 +279,9 @@ _Noreturn void opxy_powered_off(struct opxy_master *m);
 
 /* The draw ops that record (struct opxy_draw_rec). */
 void opxy_draw_record(struct opxy_draw_rec *r, struct s15_draw_ops *ops);
+/* The drawing layer's ops over m->sv.draw, its blends recorded in
+ * m->sv.drawn. */
+void opxy_draw_record_gfx(struct opxy_master *m, struct ui_draw_ops *ops);
 
 /*
  * USB in held mode (src/board/usb/usb.c): U1's device port and S-10a, and
@@ -507,6 +531,11 @@ const struct wb_display_image *opxy_logo_handover(struct opxy_master *m);
 bool opxy_logo_as_front(const struct opxy_master *m, const struct wb_display_image *im);
 const struct s15_geometry *opxy_display_geometry(void);
 void opxy_display_draw_ops(struct opxy_master *m, struct s15_draw_ops *ops);
+/* The drawing layer's ops on the panel (wb_display_gfx()), or the
+ * recorder's (opxy_draw_record_gfx()) while there is none. */
+void opxy_display_gfx_ops(struct opxy_master *m, struct ui_draw_ops *ops);
+/* Whether the frame last sent is still going out. */
+bool opxy_display_busy(void);
 void opxy_display_held_start(struct opxy_master *m);
 /* The set opxy_usb_select() last started; S10A_SET_COUNT before any. */
 enum s10a_set opxy_usb_set(void);

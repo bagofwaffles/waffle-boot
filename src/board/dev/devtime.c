@@ -102,7 +102,7 @@ size_t opxy_dev_bench(struct opxy_master *m, const uint8_t *req, size_t n,
 			ops->aes256_cbc_decrypt(&c, key, iv, piece, piece, len);
 			break;
 		default:	/* one frame drawn, whatever kib is */
-			s15_menu_render(&sv->menu, g, &sv->draw);
+			opxy_menu_render(m, g);
 			bytes = done = S13C_FRAME_BYTES;
 			break;
 		}

@@ -69,6 +69,8 @@ void opxy_log_start(struct opxy_master *m)
 	/* Before any key event (S-15.013): sv->boot is filled and the env
 	 * built when held mode starts, and nothing reads them before. */
 	s15_menu_init(&sv->menu, opxy_dev(m), &sv->boot, &sv->env, &sv->log);
+	ui_view_init(&sv->view, &sv->menu, opxy_dev(m));
+	sv->view_on = false;
 	/* S-07.076, S-10c.045: the common set from the PSoC link's start */
 	host_boot_start(m);
 }
@@ -117,6 +119,27 @@ void opxy_draw_record(struct opxy_draw_rec *r, struct s15_draw_ops *ops)
 	ops->text = rec_text;
 	ops->ink = rec_ink;
 	ops->bold = rec_ink;
+}
+
+static void rec_blend(void *ctx, uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+		      const uint8_t *alpha, uint16_t rgb565)
+{
+	struct opxy_draw_rec *r = ctx;
+
+	(void)alpha;
+	r->blends++;
+	r->x = x;
+	r->y = y;
+	r->w = w;
+	r->h = h;
+	r->color = rgb565;
+}
+
+void opxy_draw_record_gfx(struct opxy_master *m, struct ui_draw_ops *ops)
+{
+	ops->base = &m->sv.draw;
+	ops->blend = rec_blend;
+	ops->ctx = &m->sv.drawn;
 }
 
 /* --- S-17: the info exchange over S-06 --- */
@@ -772,7 +795,13 @@ void opxy_services_start(struct opxy_master *m)
 	m->psoc_ops.shutdown = rb_power_off;
 
 	opxy_display_draw_ops(m, &sv->draw);
+	opxy_display_gfx_ops(m, &sv->gfx);
 	sv->menu_shown = s15_menu_changes(&sv->menu);
+	/* the boot menu in the view's look; the test OS keeps the console's */
+	sv->view_on = OPXY_TESTOS_OR(false, true);
+	sv->view_still = false;
+	sv->view_shown = ui_view_changes(&sv->view);
+	sv->view_ms = (uint32_t)wb_time_ms(&m->hw.time);
 	sv->provisioned = opxy_otp_provisioned(opxy_otp_get);
 	/* S-12.052: the mount's result says whether the volume is refused.
 	 * S-09.018: the slave mounts only now, on this 0x08, within its
@@ -814,6 +843,59 @@ void opxy_services_start(struct opxy_master *m)
 	opxy_usb_start(m); OPXY_TIME(BOOT_TIME_USB);
 }
 
+/*
+ * The view's motion is off while a long call holds the keys, a scan or an
+ * install runs, or the host is held: each of those draws its own screens
+ * between long stretches without a pass of the loop, and a motion would
+ * only be cut short.
+ */
+static void view_motion(struct opxy_master *m)
+{
+	struct opxy_services *sv = &m->sv;
+	const bool still = s15_menu_held(&sv->menu) || sv->working || opxy_host_held();
+
+	if (still != sv->view_still) {
+		sv->view_still = still;
+		ui_view_set_motion(&sv->view, !still);
+	}
+}
+
+/* The shortest time between two frames of the view's own (a motion, a
+ * hold's fill, the selection moved): the loop serves USB, the PSoC and the
+ * bridge between them. */
+#define OPXY_VIEW_FRAME_MS 20u
+
+/* Whether the view has a frame to draw now. A change of the menu's is drawn
+ * at once, as before the view; the view's own changes at most once a frame
+ * time, and only once the last frame has gone out, so no pass waits for
+ * the panel. */
+static bool view_due(struct opxy_master *m)
+{
+	struct opxy_services *sv = &m->sv;
+	const uint32_t now = (uint32_t)wb_time_ms(&m->hw.time);
+
+	view_motion(m);
+	if (s15_menu_changes(&sv->menu) != sv->menu_shown)
+		return true;
+	if (ui_view_changes(&sv->view) == sv->view_shown)
+		return false;
+	return now - sv->view_ms >= OPXY_VIEW_FRAME_MS && !opxy_display_busy();
+}
+
+void opxy_menu_render(struct opxy_master *m, const struct s15_geometry *g)
+{
+	struct opxy_services *sv = &m->sv;
+
+	sv->menu_shown = s15_menu_changes(&sv->menu);
+	if (sv->view_on && sv->menu.screen != S15_SCR_NONE) {
+		ui_view_render(&sv->view, &sv->gfx, g);
+		sv->view_shown = ui_view_changes(&sv->view);
+		sv->view_ms = (uint32_t)wb_time_ms(&m->hw.time);
+	} else {
+		s15_menu_render(&sv->menu, g, &sv->draw);
+	}
+}
+
 /* Rendered, then sent: what was drawn reaches the panel on this call. */
 void opxy_menu_show(struct opxy_master *m)
 {
@@ -821,10 +903,9 @@ void opxy_menu_show(struct opxy_master *m)
 	const struct s15_geometry *g = opxy_display_geometry();
 
 	/* cppcheck-suppress knownConditionTrueFalse ; a weak default */
-	if (g != NULL && s15_menu_changes(&sv->menu) != sv->menu_shown) {
-		sv->menu_shown = s15_menu_changes(&sv->menu);
-		s15_menu_render(&sv->menu, g, &sv->draw);
-	}
+	if (g != NULL && (sv->view_on ? view_due(m) :
+			  s15_menu_changes(&sv->menu) != sv->menu_shown))
+		opxy_menu_render(m, g);
 	opxy_display_send();
 }
 
@@ -837,7 +918,42 @@ void opxy_menu_show_now(struct opxy_master *m)
 
 void opxy_menu_tick(struct opxy_master *m)
 {
-	s15_menu_tick(&m->sv.menu, (uint32_t)wb_time_ms(&m->hw.time));
+	const uint32_t now = (uint32_t)wb_time_ms(&m->hw.time);
+
+	s15_menu_tick(&m->sv.menu, now);
+	if (m->sv.view_on)
+		ui_view_tick(&m->sv.view, now);
+}
+
+void opxy_menu_key(struct opxy_master *m, unsigned key, bool down)
+{
+	if (m->sv.view_on)
+		ui_view_key(&m->sv.view, key, down);
+	else
+		s15_menu_event(&m->sv.menu, key, down);
+}
+
+void opxy_menu_keys_down(struct opxy_master *m, const uint8_t *bitmap)
+{
+	if (m->sv.view_on)
+		ui_view_keys_down(&m->sv.view, bitmap);
+	else
+		s15_menu_keys_down(&m->sv.menu, bitmap);
+}
+
+void opxy_menu_knobs(struct opxy_master *m)
+{
+	struct opxy_services *sv = &m->sv;
+	const struct wb_device *dev = opxy_dev(m);
+
+	if (!sv->view_on)
+		return;
+	for (unsigned k = 1; k <= dev->knobs.count; k++) {
+		const int steps = s07_knob_take(&m->psoc, k);
+
+		if (steps != 0 && sv->menu.screen != S15_SCR_NONE && !s15_menu_held(&sv->menu))
+			ui_view_turn(&sv->view, k, steps);
+	}
 }
 
 void opxy_services_poll(struct opxy_master *m)
@@ -848,6 +964,7 @@ void opxy_services_poll(struct opxy_master *m)
 	/* A developer host's key events (waffle/host/devhost.h). */
 	OPXY_TESTOS_OR((void)0, opxy_dev_keys(m));
 	opxy_menu_tick(m);
+	opxy_menu_knobs(m);
 	/* S-15.105: only differences of the time matter. */
 	s15_up_tick(&sv->menu, (uint32_t)wb_time_ms(&m->hw.time));
 	if (sv->scan_due) {
@@ -1236,6 +1353,8 @@ void opxy_held_screen(struct opxy_master *m, const struct boot_held *h)
 	/* cppcheck-suppress knownConditionTrueFalse ; a weak default */
 	if (opxy_display_geometry() != NULL)
 		s14_log_screen_start(&m->sv.log);
+	/* S-15.013: turns made before the first screen do nothing */
+	opxy_menu_knobs(m);
 	s15_menu_start(&m->sv.menu);
 }
 
@@ -1747,6 +1866,17 @@ __attribute__((weak)) void opxy_display_draw_ops(struct opxy_master *m,
 						 struct s15_draw_ops *ops)
 {
 	opxy_draw_record(&m->sv.drawn, ops);
+}
+
+__attribute__((weak)) void opxy_display_gfx_ops(struct opxy_master *m,
+						struct ui_draw_ops *ops)
+{
+	opxy_draw_record_gfx(m, ops);
+}
+
+__attribute__((weak)) bool opxy_display_busy(void)
+{
+	return false;
 }
 
 __attribute__((weak)) void opxy_display_power_off(struct opxy_master *m)
