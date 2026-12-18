@@ -3262,6 +3262,85 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->transfer_total = 0;
 }
 
+/* ---- the view's queries and its tabs (waffle/ui/view.h) ------------- */
+
+/* Read from the key handlers above: the holds key_down() would begin. */
+enum s15_arm s15_menu_arm_of(const struct s15_menu *m, unsigned digit)
+{
+	if (m->screen == S15_SCR_NONE || m->keytest || m->hold ||
+	    m->armed != S15_ARM_NONE)
+		return S15_ARM_NONE;
+	switch (m->screen) {
+	case S15_SCR_SYSTEM:
+		return digit == 7u ? S15_ARM_RESET : S15_ARM_NONE;
+	case S15_SCR_FORMAT:
+		return digit == 1u ? S15_ARM_FORMAT : S15_ARM_NONE;
+	case S15_SCR_PACKS:
+		return digit >= 1u && digit <= 7u && digit <= m->npacks ?
+		       S15_ARM_PACK : S15_ARM_NONE;
+	case S15_SCR_OPTION:
+		return digit == 2u ? S15_ARM_OPTION : S15_ARM_NONE;
+	case S15_SCR_APPROVE:
+		return digit == 1u ? S15_ARM_APPROVE : S15_ARM_NONE;
+	case S15_SCR_LOGO:
+		return digit == 5u && m->logo.state == S15_LOGO_CUSTOM ?
+		       S15_ARM_LOGO_REMOVE : S15_ARM_NONE;
+	case S15_SCR_LOGO_VIEW:
+		return digit == 1u ? S15_ARM_LOGO_SAVE : S15_ARM_NONE;
+	case S15_SCR_OS_FILE:
+		return digit == 1u ? S15_ARM_OS_INSTALL :
+		       digit == 5u ? S15_ARM_OS_REMOVE : S15_ARM_NONE;
+	case S15_SCR_KEY:
+		if (digit == 1u && m->offer_len != 0u)
+			return S15_ARM_KEY_TRUST;
+		return digit == 5u && m->offer_len == 0u && m->key_set ?
+		       S15_ARM_KEY_FORGET : S15_ARM_NONE;
+	case S15_SCR_MAIN:
+	case S15_SCR_INFO:
+	case S15_SCR_SETTINGS:
+	case S15_SCR_FACTORY:
+	case S15_SCR_UPGRADE:
+	case S15_SCR_RESULT:
+	case S15_SCR_STARTING:
+	case S15_SCR_INFO2:
+	case S15_SCR_LOGO_DONE:
+	case S15_SCR_NONE:
+	case S15_SCR_DISPLAY:
+	case S15_SCR_OS_FILES:
+	case S15_SCR_OS_DONE:
+	case S15_SCR_WARN:
+	case S15_SCR_BRIDGE:
+	case S15_SCR_KEY_DONE:
+	case S15_SCR_BATTERY:
+	case S15_SCR_POWER:
+	default:
+		return S15_ARM_NONE;
+	}
+}
+
+static bool tab_screen(enum s15_screen s)
+{
+	return s == S15_SCR_MAIN || s == S15_SCR_SETTINGS || s == S15_SCR_SYSTEM;
+}
+
+/* The digits' route: 8 back to Main Menu (open_main()), then Main Menu's 2
+ * or 5; Main Menu itself from Settings or System is their 8 alone. */
+bool s15_menu_goto(struct s15_menu *m, enum s15_screen s)
+{
+	if (!tab_screen(m->screen) || !tab_screen(s) || m->keytest || m->hold ||
+	    m->busy || m->armed != S15_ARM_NONE)
+		return false;
+	if (s == m->screen)
+		return true;
+	if (m->screen != S15_SCR_MAIN)
+		open_main(m);
+	if (s == S15_SCR_SETTINGS)
+		draw_settings(m);
+	else if (s == S15_SCR_SYSTEM)
+		open_system(m);
+	return true;
+}
+
 void s15_menu_keys_down(struct s15_menu *m, const uint8_t bitmap[(S15_NKEYS + 7u) / 8u])
 {
 	for (unsigned i = 0; i < sizeof m->down; i++)

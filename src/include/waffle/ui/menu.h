@@ -598,6 +598,21 @@ void s15_menu_frame(const struct s15_menu *m, struct s15_frame *f);
 /* A counter that changes whenever the frame's content changes. */
 uint32_t s15_menu_changes(const struct s15_menu *m);
 
+/* ---- for the view (waffle/ui/view.h) ------------------------------- */
+
+/* What a key down of digit (1 to 8), the unit's own and no knob click,
+ * would arm on the screen shown now; S15_ARM_NONE when it would start no
+ * hold. Nothing changes. */
+enum s15_arm s15_menu_arm_of(const struct s15_menu *m, unsigned digit);
+/*
+ * The view's tabs: between Main Menu, Settings and System alone, and only
+ * when the digit keys could move there now (no hold armed, not busy, no
+ * key test, keys not held). Does what those keys do: from Settings or
+ * System, 8 back to Main Menu first, then Main Menu's 2 or 5. False, and
+ * nothing changed, otherwise; true at once for the screen shown.
+ */
+bool s15_menu_goto(struct s15_menu *m, enum s15_screen s);
+
 /* ---- S-15.190, S-05.033: continue to the OS, at a host's request -- */
 
 enum s15_continue {
