@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The settings sector, S-02.096 - S-02.099, S-02.105, S-02.114, S-02.115
+/* The settings sector, S-02.096 - S-02.099, S-02.105, S-02.114 - S-02.116
  * (waffle/flash/settings.h). */
 #include "waffle/flash/settings.h"
 
@@ -23,6 +23,15 @@ void s02_store_defaults(struct s02_store *s)
 		s->key[i] = 0u;
 	s->power_confirm = false;
 	s->auto_off = 0u;
+	s->scheme = S02_STORE_SCHEME_BY_COLOR;
+	s->spleen = false;
+}
+
+/* S-02.116: a scheme field a record keeps; any other is the color bit's */
+static uint8_t scheme_ok(uint32_t v)
+{
+	return v == S02_STORE_SCHEME_PAPER || v == S02_STORE_SCHEME_NIGHT ?
+	       (uint8_t)v : (uint8_t)S02_STORE_SCHEME_BY_COLOR;
 }
 
 bool s02_store_auto_off_ok(uint32_t m)
@@ -72,12 +81,15 @@ bool s02_store_decode(const uint8_t *p, size_t n, uint32_t stamp, struct s02_sto
 		return false;
 	if (wb_get_le32(p + 8) != stamp)
 		return false;
-	/* payload version 1: byte 0's bits 0 to 3; the rest is ignored */
+	/* payload version 1: byte 0's flags */
 	f = p[S02_STORE_HEADER];
 	out->dev_mode = (f & S02_STORE_FLAG_DEV) != 0u;
 	out->color = (f & S02_STORE_FLAG_COLOR) != 0u;
 	out->mtp_macos = (f & S02_STORE_FLAG_MTP_MACOS) != 0u;
 	out->start_menu = (f & S02_STORE_FLAG_START_MENU) != 0u;
+	/* S-02.116: the look; bit 7 is ignored */
+	out->scheme = scheme_ok(((uint32_t)f & S02_STORE_SCHEME_MASK) >> S02_STORE_SCHEME_SHIFT);
+	out->spleen = (f & S02_STORE_FLAG_SPLEEN) != 0u;
 	if (len >= 2u)
 		out->host_link = (p[S02_STORE_HEADER + 1u] & S02_STORE_FLAG2_HOST_OFF) == 0u;
 	/* S-02.114: byte 2, the key's length, then the key; else no key */
@@ -118,6 +130,9 @@ size_t s02_store_encode(const struct s02_store *s, uint32_t stamp, uint8_t *buf,
 		f |= S02_STORE_FLAG_MTP_MACOS;
 	if (s->start_menu)
 		f |= S02_STORE_FLAG_START_MENU;
+	f |= (uint8_t)(scheme_ok(s->scheme) << S02_STORE_SCHEME_SHIFT);	/* S-02.116 */
+	if (s->spleen)
+		f |= S02_STORE_FLAG_SPLEEN;
 	wb_put_le32(buf, S02_STORE_MAGIC);
 	wb_put_le16(buf + 4, S02_STORE_VERSION);
 	wb_put_le16(buf + 6, (uint16_t)n);
@@ -258,6 +273,7 @@ static bool same(const struct s02_store *a, const struct s02_store *b)
 	       a->host_link == b->host_link && ka == kb &&
 	       (!ka || (a->key_len == b->key_len && wb_equal(a->key, b->key, a->key_len))) &&
 	       a->power_confirm == b->power_confirm &&
+	       scheme_ok(a->scheme) == scheme_ok(b->scheme) && a->spleen == b->spleen &&
 	       (s02_store_auto_off_ok(a->auto_off) ? a->auto_off : 0u) ==
 		       (s02_store_auto_off_ok(b->auto_off) ? b->auto_off : 0u);
 }

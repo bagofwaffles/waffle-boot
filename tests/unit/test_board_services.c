@@ -1398,9 +1398,9 @@ static void test_held_screen(void)
 	CHECK(m.sv.boot.slave == S15_SLAVE_OK);
 	/* S-15.172: no settings read at this start: the defaults, developer
 	 * mode off, and nothing asked of the drive for them */
-	CHECK(!m.sv.boot.settings.dev_mode && !m.sv.boot.settings.color &&
-	      m.sv.boot.settings.mtp_macos);
-	CHECK(!m.sv.menu.dev_mode && !m.sv.menu.color);
+	CHECK(!m.sv.boot.settings.dev_mode && m.sv.boot.settings.scheme == UI_SCHEME_MONO &&
+	      m.sv.boot.settings.font == UI_FONT_SMOOTH && m.sv.boot.settings.mtp_macos);
+	CHECK(!m.sv.menu.dev_mode && m.sv.menu.scheme == UI_SCHEME_MONO);
 	CHECK(!m.sv.files.mount_sent);
 	opxy_usb_stop();
 
@@ -2782,7 +2782,8 @@ static void test_menu_env(void)
 		 * so nothing of the eMMC is read or written */
 		static const uint8_t rec[S02_RECORD_SIZE] = {
 			0x44, 0x33, 0x22, 0x11, 0x00, 0x00, 0x04, 0x00, 0x04, 0xB0, 0x00, 0x00 };
-		struct s15_settings st = { true, false, false, true, true, false, false, 0u }, now, back;
+		struct s15_settings st = { true, UI_SCHEME_MONO, false, true, true, false, false, 0u,
+					   UI_FONT_SMOOTH }, now, back;
 
 		flash_setup();
 		memcpy(flash_mem + S02_RECORD1_OFF, rec, sizeof rec);
@@ -2792,13 +2793,24 @@ static void test_menu_env(void)
 		s02_record_decode(rec, &m.store_slot.rec);
 		m.sv.files.err = 0u;
 		CHECK(e.settings_save(e.ctx, &st, &now) == S15_STORE_SAVED);
-		CHECK(now.dev_mode && !now.color && !now.mtp_macos && now.start_menu);
+		CHECK(now.dev_mode && now.scheme == UI_SCHEME_MONO && !now.mtp_macos && now.start_menu);
 		CHECK(flash_mem[0xFE000u] == 0x57u && flash_mem[0xFE000u + 8u] == 0x44u &&
 		      flash_mem[0xFE000u + 12u] == 0x09u && flash_mem[0x86000u] == 0xFFu);
 		CHECK(m.sv.files.err == 0u && !m.sv.files.mount_sent);
 		CHECK(!s15_menu_held(&m.sv.menu));
 		opxy_settings_read(&m, &back);
-		CHECK(back.dev_mode && !back.color && !back.mtp_macos && back.start_menu);
+		CHECK(back.dev_mode && back.scheme == UI_SCHEME_MONO && !back.mtp_macos &&
+		      back.start_menu && back.font == UI_FONT_SMOOTH);
+		/* S-02.116: Night in Spleen: the color bit, the field 2, bit 6 */
+		st.scheme = UI_SCHEME_NIGHT;
+		st.font = UI_FONT_SPLEEN;
+		CHECK(e.settings_save(e.ctx, &st, &now) == S15_STORE_SAVED);
+		CHECK(now.scheme == UI_SCHEME_NIGHT && now.font == UI_FONT_SPLEEN);
+		CHECK(flash_mem[0xFE100u + 12u] == 0x6Bu);
+		opxy_settings_read(&m, &back);
+		CHECK(back.scheme == UI_SCHEME_NIGHT && back.font == UI_FONT_SPLEEN);
+		st.scheme = UI_SCHEME_MONO;
+		st.font = UI_FONT_SMOOTH;
 		/* S-02.105: the factory reset's clear */
 		wire_n = 0;
 		CHECK(e.settings_clear(e.ctx) == S15_STORE_SAVED && flash_mem[0xFE000u] == 0xFFu);
@@ -2842,7 +2854,8 @@ static void test_menu_env(void)
 		m.store_slot.established = false;
 		wire_n = 0;
 		CHECK(e.settings_save(e.ctx, &st, &now) == S15_STORE_UNUSABLE);
-		CHECK(!now.dev_mode && !now.color && now.mtp_macos && !now.start_menu);
+		CHECK(!now.dev_mode && now.scheme == UI_SCHEME_MONO && now.mtp_macos &&
+		      !now.start_menu && now.font == UI_FONT_SMOOTH);
 		CHECK(wire_has("not saved: this slot keeps no settings") && flash_mem[0xFE000u] == 0xFFu);
 		CHECK(e.settings_clear(e.ctx) == S15_STORE_UNUSABLE);
 		CHECK(wire_has("not cleared: this slot keeps no settings"));

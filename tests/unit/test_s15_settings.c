@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * S-15 settings' defaults and grays.
- * Requirements: S-15.172 (the defaults), S-15.173 (the grays), S-15.210 and
- * S-15.211 (the power settings' defaults).
+ * S-15 settings' defaults, grays and their record's fields.
+ * Requirements: S-15.172 (the defaults), S-15.173 (the scheme and the
+ * grays), S-15.210 and S-15.211 (the power settings' defaults), S-15.212
+ * (the font), S-02.116 (the look in the record).
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -15,22 +16,95 @@
 #include "vectors/s15_vectors.h"
 
 /* S-15.172: the defaults a start without saved settings takes; S-15.173:
- * the color's by device, on for the OP-1F alone */
+ * the scheme's by device, Amber for the OP-1F alone; S-15.212: the smooth
+ * font */
 static void test_defaults(void)
 {
-	struct s15_settings s = { true, true, false, true, false, true, true, 30u };
+	struct s15_settings s = { true, UI_SCHEME_NIGHT, false, true, false, true, true, 30u,
+				  UI_FONT_SPLEEN };
 
 	s15_settings_defaults(&s, &wb_device_opxy);
-	CHECK(!s.dev_mode && !s.color && s.mtp_macos && !s.start_menu && s.host_link,
-	      "S-15.172 defaults");
+	CHECK(!s.dev_mode && s.scheme == UI_SCHEME_MONO && s.mtp_macos && !s.start_menu &&
+	      s.host_link, "S-15.172 defaults");
 	CHECK(!s.power_confirm && s.auto_off == 0u, "S-15.210, S-15.211 defaults: off");
+	CHECK(s.font == UI_FONT_SMOOTH, "S-15.212 default: smooth");
 	s15_settings_defaults(&s, &wb_device_op1f);
-	CHECK(!s.dev_mode && s.color && s.mtp_macos && !s.start_menu && s.host_link,
-	      "S-15.173 the OP-1F's default: color on");
+	CHECK(!s.dev_mode && s.scheme == UI_SCHEME_AMBER && s.mtp_macos && !s.start_menu &&
+	      s.host_link && s.font == UI_FONT_SMOOTH, "S-15.173 the OP-1F's default: Amber");
 	s15_settings_defaults(&s, NULL);
-	CHECK(!s.color, "S-15.173 no device: gray");
+	CHECK(s.scheme == UI_SCHEME_MONO, "S-15.173 no device: Mono");
 	CHECK(!s15_color_default(&wb_device_opxy) && s15_color_default(&wb_device_op1f),
 	      "S-15.173 by device");
+	CHECK(s15_scheme_default(&wb_device_opxy) == UI_SCHEME_MONO &&
+	      s15_scheme_default(&wb_device_op1f) == UI_SCHEME_AMBER, "S-15.173 scheme by device");
+	for (unsigned k = 0; k < 256u; k++)
+		CHECK(s15_scheme_gray(k) == (k == UI_SCHEME_MONO), "S-15.173 gray for Mono alone");
+}
+
+/* S-02.116: a record's color bit and scheme field give the scheme; its
+ * Spleen bit the font. An old record (field 0, no Spleen bit) reads as
+ * Amber with the color bit, Mono without, in the smooth font; every scheme
+ * and font goes into a record and comes back; the color bit a record keeps
+ * is off for Mono alone; out of range is Amber or smooth. */
+static void test_store(void)
+{
+	struct s02_store st;
+	struct s15_settings s, back;
+
+	s02_store_defaults(&st);
+	st.color = false;
+	s15_settings_of_store(&s, &st);
+	CHECK(s.scheme == UI_SCHEME_MONO && s.font == UI_FONT_SMOOTH, "old record, color off");
+	st.color = true;
+	s15_settings_of_store(&s, &st);
+	CHECK(s.scheme == UI_SCHEME_AMBER && s.font == UI_FONT_SMOOTH, "old record, color on");
+	for (unsigned c = 0; c < 2u; c++) {
+		st.color = c != 0u;
+		st.scheme = S02_STORE_SCHEME_PAPER;
+		s15_settings_of_store(&s, &st);
+		CHECK(s.scheme == UI_SCHEME_PAPER, "Paper, whatever the color bit");
+		st.scheme = S02_STORE_SCHEME_NIGHT;
+		s15_settings_of_store(&s, &st);
+		CHECK(s.scheme == UI_SCHEME_NIGHT, "Night, whatever the color bit");
+		st.scheme = 3u;
+		s15_settings_of_store(&s, &st);
+		CHECK(s.scheme == (c != 0u ? UI_SCHEME_AMBER : UI_SCHEME_MONO), "field 3: the bit's");
+	}
+	st.scheme = 0u;
+	st.spleen = true;
+	s15_settings_of_store(&s, &st);
+	CHECK(s.font == UI_FONT_SPLEEN, "the Spleen bit");
+
+	s15_settings_defaults(&s, &wb_device_opxy);
+	s.dev_mode = true;
+	s.auto_off = 15u;
+	for (unsigned k = 0; k < UI_SCHEME_COUNT; k++)
+		for (unsigned f = 0; f < UI_FONT_COUNT; f++) {
+			s02_store_defaults(&st);
+			s.scheme = (uint8_t)k;
+			s.font = (uint8_t)f;
+			s15_settings_to_store(&s, &st);
+			CHECK(st.color == (k != UI_SCHEME_MONO), "color bit %u", k);
+			CHECK(st.spleen == (f == UI_FONT_SPLEEN), "Spleen bit %u", f);
+			s15_settings_of_store(&back, &st);
+			CHECK(back.scheme == k && back.font == f && back.dev_mode && back.auto_off == 15u,
+			      "round trip %u %u", k, f);
+			/* the record's bytes as well */
+			{
+				uint8_t b[S02_PAGE_SIZE];
+				struct s02_store out;
+				const size_t n = s02_store_encode(&st, 5u, b, sizeof b);
+
+				CHECK(n != 0u && s02_store_decode(b, n, 5u, &out), "encoded");
+				s15_settings_of_store(&back, &out);
+				CHECK(back.scheme == k && back.font == f, "through the bytes %u %u", k, f);
+			}
+		}
+	s.scheme = 9u;
+	s.font = 9u;
+	s15_settings_to_store(&s, &st);
+	s15_settings_of_store(&back, &st);
+	CHECK(back.scheme == UI_SCHEME_AMBER && back.font == UI_FONT_SMOOTH, "out of range");
 }
 
 static void test_gray(void)
@@ -51,6 +125,7 @@ static void test_gray(void)
 int main(void)
 {
 	test_defaults();
+	test_store();
 	test_gray();
 	return check_done("test_s15_settings");
 }

@@ -66,7 +66,7 @@ struct ui_row {
 	uint8_t value;		/* enum ui_value */
 	bool on;		/* a switch on, a pick at Yes */
 	bool care;		/* the value in the danger color */
-	bool turn;		/* knob 2 may flip it */
+	bool turn;		/* knob 2 may flip a switch or step a value */
 	const char *section;	/* a heading over it, or NULL */
 	/* an item: label, tab, hint (no digit, no hold suffix); content:
 	 * the console row's text, a keys row's spans taken out */
@@ -108,6 +108,7 @@ struct ui_view {
 	void *emit_ctx;
 	enum ui_scheme scheme;
 	enum ui_font font;
+	uint8_t look_scheme, look_font;	/* the menu's settings the look last took */
 	bool motion;
 	uint32_t now;
 
@@ -157,8 +158,9 @@ struct ui_view {
 	uint32_t changes;
 };
 
-/* menu and dev: held mode's. The look is Amber in the smooth font, with
- * motion, until ui_view_set_look(). */
+/* menu and dev: held mode's. Motion is on. The look follows the menu's
+ * settings (S-15.173, S-15.212): taken at the first sync and again whenever
+ * they change; ui_view_set_look() sets another until they next change. */
 void ui_view_init(struct ui_view *v, struct s15_menu *menu, const struct wb_device *dev);
 void ui_view_set_look(struct ui_view *v, enum ui_scheme scheme, enum ui_font font);
 /* Off: every motion is over as it starts. */
@@ -178,7 +180,12 @@ void ui_view_keys_down(struct ui_view *v, const uint8_t bitmap[(S15_NKEYS + 7u) 
 /* A key event of the unit's (S-07.031): M1 to M4 and the knobs' clicks are
  * the view's, every other key goes to s15_menu_event(). */
 void ui_view_key(struct ui_view *v, unsigned key, bool down);
-/* Whole steps of knob 1 to 4 (s07_knob_take()), clockwise positive. */
+/* Whether key is one of the view's own: M1 to M4 or a knob's click. */
+bool ui_view_takes(const struct ui_view *v, unsigned key);
+/* Whole steps of knob 1 to 4 (s07_knob_take()), clockwise positive. Knob 2
+ * turns a switch toward on (clockwise) or off, or steps the Display
+ * screen's scheme or font (s15_menu_step()), once per call; the others move
+ * the selection. A turn never begins or confirms a hold. */
 void ui_view_turn(struct ui_view *v, unsigned knob, int steps);
 /* The time, before each key event and on every pass, as the menu's. */
 void ui_view_tick(struct ui_view *v, uint32_t now_ms);

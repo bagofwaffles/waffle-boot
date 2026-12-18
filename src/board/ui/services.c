@@ -1623,13 +1623,7 @@ static enum s15_store_save env_settings_save(void *ctx, const struct s15_setting
 	struct s02_store want = m->sv.store, after;
 	enum s15_store_save r;
 
-	want.dev_mode = s->dev_mode;
-	want.color = s->color;
-	want.mtp_macos = s->mtp_macos;
-	want.start_menu = s->start_menu;
-	want.host_link = s->host_link;
-	want.power_confirm = s->power_confirm;		/* S-02.115 */
-	want.auto_off = s->auto_off;
+	s15_settings_to_store(s, &want);	/* S-02.115, S-02.116 */
 	r = opxy_boot_store_save(m, &want, &after);
 	wb_wipe(&want, sizeof want);
 	if (after.key_len != m->sv.store.key_len ||
@@ -1637,14 +1631,7 @@ static enum s15_store_save env_settings_save(void *ctx, const struct s15_setting
 		m->sv.key_gen++;
 	m->sv.store = after;
 	wb_wipe(&after, sizeof after);
-	now->dev_mode = m->sv.store.dev_mode;
-	now->color = m->sv.store.color;
-	now->mtp_macos = m->sv.store.mtp_macos;
-	now->start_menu = m->sv.store.start_menu;
-	now->host_link = m->sv.store.host_link;
-	now->key_set = m->sv.store.key_len != 0u;
-	now->power_confirm = m->sv.store.power_confirm;
-	now->auto_off = m->sv.store.auto_off;
+	s15_settings_of_store(now, &m->sv.store);
 	return r;
 }
 
@@ -1797,14 +1784,8 @@ __attribute__((weak)) const uint8_t *opxy_display_fb(void)
 
 void opxy_settings_read(struct opxy_master *m, struct s15_settings *s)
 {
-	s->dev_mode = m->sv.store.dev_mode;
-	s->color = m->sv.store.color;
-	s->mtp_macos = m->sv.store.mtp_macos;
-	s->start_menu = m->sv.store.start_menu;
-	s->host_link = m->sv.store.host_link;
-	s->key_set = m->sv.store.key_len != 0u;
-	s->power_confirm = m->sv.store.power_confirm;	/* S-15.210, S-15.211 */
-	s->auto_off = m->sv.store.auto_off;
+	/* S-15.172, S-15.210 - S-15.212, S-02.116 */
+	s15_settings_of_store(s, &m->sv.store);
 }
 
 /* S-10c.057, S-16.095: the FSN from the ROM's ADI-area read; a failed read

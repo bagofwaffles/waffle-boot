@@ -647,7 +647,8 @@ static void settings_changed(struct s15_menu *m)
 	enum s15_store_save r = S15_STORE_SAVED;
 
 	s.dev_mode = m->dev_mode;
-	s.color = m->color;
+	s.scheme = m->scheme;
+	s.font = m->font;
 	s.mtp_macos = m->mtp_macos;
 	s.start_menu = m->start_menu;
 	s.host_link = m->host_link;
@@ -725,29 +726,56 @@ static void settings_key(struct s15_menu *m, unsigned key)
 	}
 }
 
-/* ---- the display: the color and the boot logo ---------------------- */
+/* ---- the display: the look and the boot logo ------------------------ */
 
-/* S-15.177: Settings' 3: the color (S-15.173), set here and saved as
- * Settings' items are, and the boot logo's item (S-02.112) on digit 6;
- * 8 back to Settings. */
+/* S-15.177: Settings' 3: the color scheme (S-15.173) on digit 3 and the
+ * font (S-15.212) on digit 5, set here and saved as Settings' items are,
+ * and the boot logo's item (S-02.112) on digit 6; 8 back to Settings. */
 static void open_display(struct s15_menu *m)
 {
+	struct s15_buf b;
+
 	enter(m, S15_SCR_DISPLAY, "Display");
 	blank(m);
-	sline(m, S15_ST_ITEM, m->color ? "3 Color\tOn" :      /* S-15.173 */
-					  "3 Color\tOff");
+	s15_buf_init(&b);
+	s15_buf_str(&b, "3 Color scheme\t");
+	s15_buf_str(&b, ui_scheme_name((enum ui_scheme)m->scheme));
+	sline(m, S15_ST_ITEM, b.s);
+	s15_buf_init(&b);
+	s15_buf_str(&b, "5 Font\t");
+	s15_buf_str(&b, m->font == UI_FONT_SPLEEN ? "Spleen" : "Smooth");
+	sline(m, S15_ST_ITEM, b.s);
 	logo_item(m);
 	blank(m);
 	sline(m, S15_ST_BACK, "8 Back to Settings");
+}
+
+/* S-15.173, S-15.212: the scheme dir steps from the one in force, in the
+ * order Amber, Mono, Paper, Night; the font turns the other way. */
+static void step_scheme(struct s15_menu *m, int dir)
+{
+	const unsigned n = UI_SCHEME_COUNT, at = m->scheme < n ? m->scheme : 0u;
+
+	m->scheme = (uint8_t)((at + (dir < 0 ? n - 1u : 1u)) % n);
+	m->changes++;   /* every pixel changes, not only the lines */
+	settings_changed(m);
+}
+
+static void step_font(struct s15_menu *m)
+{
+	m->font = (uint8_t)(m->font == UI_FONT_SPLEEN ? UI_FONT_SMOOTH : UI_FONT_SPLEEN);
+	m->changes++;
+	settings_changed(m);
 }
 
 static void display_key(struct s15_menu *m, unsigned key)
 {
 	switch (s15_digit(m->dev, key)) {
 	case 3:
-		m->color = !m->color;
-		m->changes++;   /* every pixel changes, not only the lines */
-		settings_changed(m);
+		step_scheme(m, 1);
+		break;
+	case 5:
+		step_font(m);
 		break;
 	case 6:
 		if (m->env->logo_state != NULL && m->logo.state <= S15_LOGO_CUSTOM)
@@ -857,12 +885,13 @@ static void clear_settings(struct s15_menu *m)
 	switch (m->env->settings_clear(m->env->ctx)) {
 	case S15_STORE_SAVED:
 		s15_settings_defaults(&d, m->dev);
-		if (m->color != d.color)
+		if (m->scheme != d.scheme || m->font != d.font)
 			m->changes++;	/* every pixel changes, not only the lines */
 		m->dev_mode = d.dev_mode;
 		m->host_no_hold = false;	/* S-15.202 */
 		m->key_set = false;		/* S-02.114: the record is gone */
-		m->color = d.color;
+		m->scheme = d.scheme;
+		m->font = d.font;
 		m->mtp_macos = d.mtp_macos;
 		m->start_menu = d.start_menu;
 		m->host_link = d.host_link;
@@ -3214,7 +3243,8 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->host_trusted = false;
 	m->offer_len = 0u;
 	wb_fill(m->offer, 0u, sizeof m->offer);
-	m->color = s15_color_default(dev);	/* S-15.173 */
+	m->scheme = (uint8_t)s15_scheme_default(dev);	/* S-15.173 */
+	m->font = UI_FONT_SMOOTH;			/* S-15.212 */
 	m->mtp_macos = true;
 	m->start_menu = false;
 	m->host_link = true;
@@ -3318,6 +3348,20 @@ enum s15_arm s15_menu_arm_of(const struct s15_menu *m, unsigned digit)
 	}
 }
 
+/* Display's scheme (3) and font (5) one step in dir, as their digits'
+ * keys change them, only where those keys would act now. */
+bool s15_menu_step(struct s15_menu *m, unsigned digit, int dir)
+{
+	if (m->screen != S15_SCR_DISPLAY || m->keytest || m->hold || m->busy ||
+	    m->armed != S15_ARM_NONE || dir == 0 || (digit != 3u && digit != 5u))
+		return false;
+	if (digit == 3u)
+		step_scheme(m, dir);
+	else
+		step_font(m);
+	return true;
+}
+
 static bool tab_screen(enum s15_screen s)
 {
 	return s == S15_SCR_MAIN || s == S15_SCR_SETTINGS || s == S15_SCR_SYSTEM;
@@ -3353,7 +3397,8 @@ void s15_menu_start(struct s15_menu *m)
 	/* S-15.172: the settings as this start read them; the board
 	 * fills the boot's values after s15_menu_init(). */
 	m->dev_mode = m->boot->settings.dev_mode;
-	m->color = m->boot->settings.color;          /* S-15.173 */
+	m->scheme = m->boot->settings.scheme;        /* S-15.173 */
+	m->font = m->boot->settings.font;            /* S-15.212 */
 	m->mtp_macos = m->boot->settings.mtp_macos;  /* S-15.174 */
 	m->start_menu = m->boot->settings.start_menu; /* S-15.175 */
 	m->host_link = m->boot->settings.host_link;
@@ -3389,7 +3434,7 @@ void s15_menu_frame(const struct s15_menu *m, struct s15_frame *f)
 		f->status |= S15_STATUS_USB;
 	f->option_on = m->option_on;
 	f->fatal = false;
-	f->gray = !m->color;                   /* S-15.173 */
+	f->gray = s15_scheme_gray(m->scheme);  /* S-15.173 */
 }
 
 void s15_menu_render(struct s15_menu *m, const struct s15_geometry *g,

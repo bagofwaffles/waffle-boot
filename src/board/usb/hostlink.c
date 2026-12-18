@@ -241,7 +241,7 @@ static void info(void *ctx, uint8_t o[HL_INFO_LEN])
 	wb_put_le16(o + 12, m->boot_reason);
 	f |= mn->option_on ? 0x01u : 0u;
 	f |= mn->dev_mode ? 0x02u : 0u;
-	f |= mn->color ? 0x04u : 0u;
+	f |= !s15_scheme_gray(mn->scheme) ? 0x04u : 0u;	/* S-15.173: in color */
 	f |= mn->mtp_macos ? 0x08u : 0u;
 	f |= mn->start_menu ? 0x10u : 0u;
 	f |= mn->host_link ? 0x20u : 0u;

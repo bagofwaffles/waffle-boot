@@ -56,8 +56,10 @@
  *                                                  the start read it, or the one the flash holds
  *                                                  now; FLAGS the settings read as the payload's
  *                                                  flag bits, 0x20 Confirm power-on and bits 8
- *                                                  to 15 Auto-off's minutes (S-02.115), VALID
- *                                                  whether a record gave them)
+ *                                                  to 15 Auto-off's minutes (S-02.115), bits 16
+ *                                                  and 17 the scheme's field and 0x40000 the
+ *                                                  Spleen font (S-02.116), VALID whether a
+ *                                                  record gave them)
  *   storewrite SLOT EST GOOD FLAGS [REC] -> RC         (S-02.098: s02_store_write(), enum s02_store_rc),
  *                                                  with the trusted key storekey last gave
  *   storekey HEX|-                 -> ok               (S-02.114: the key the next saves write until
@@ -485,7 +487,9 @@ static unsigned long store_flags(const struct s02_store *s)
 	       (s->start_menu ? S02_STORE_FLAG_START_MENU : 0u) |
 	       (s->host_link ? 0u : 0x10u) |	/* payload byte 1's bit 0 */
 	       (s->power_confirm ? 0x20u : 0u) |	/* S-02.115 */
-	       (unsigned long)s->auto_off << 8;
+	       (unsigned long)s->auto_off << 8 |
+	       (unsigned long)s->scheme << 16 |		/* S-02.116 */
+	       (s->spleen ? 0x40000ul : 0u);
 }
 
 static void cmd_startlog(void)
@@ -702,6 +706,8 @@ static void flash_command(const struct h_cmd *c)
 		s.host_link = (f & 0x10u) == 0u;
 		s.power_confirm = (f & 0x20u) != 0u;		/* S-02.115 */
 		s.auto_off = (uint8_t)(f >> 8);
+		s.scheme = (uint8_t)((f >> 16) & 3u);		/* S-02.116 */
+		s.spleen = (f & 0x40000ul) != 0u;
 		h_putu((unsigned long)s02_store_write(&env, &run, &s));
 	} else if (strcmp(k, "storeclear") == 0) {
 		struct s02_store_slot run;

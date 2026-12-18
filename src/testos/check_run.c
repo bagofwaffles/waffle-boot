@@ -996,7 +996,7 @@ void opxy_testos_check_start(struct opxy_master *m)
 	version();
 	/* The color setting as held mode's services read it: the test OS keeps
 	 * no settings, so the device's default (S-15.173), gray on the OP-XY */
-	ck.gray = !m->sv.settings.color;
+	ck.gray = s15_scheme_gray(m->sv.settings.scheme);
 	/* S-08.011 in state 0: a bootloader's greeting is told to start the
 	 * application, any other answered 0x06 {40}; the gate holds back every
 	 * other frame, every other 0x0D form above all */

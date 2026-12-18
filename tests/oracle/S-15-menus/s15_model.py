@@ -164,16 +164,42 @@ def sig_prompt_choice(events, down_at_open=(), end_ms=None, dev='xy'):
 # (key, default), in the order of the record's flag bits 0 to 3
 SETTINGS_KEYS = (('developer_mode', False), ('color', False), ('mtp_target', True), ('start_in_boot_menu', False))
 SETTINGS_DEFAULTS = {k: d for k, d in SETTINGS_KEYS}
+# S-15.173, S-15.212, S-02.116: the color scheme and the font. The record keeps the scheme as the color bit
+# (bit 1, off for Mono alone) and a field in bits 4 and 5 (0: the color bit's, Amber or Mono; 1 Paper;
+# 2 Night; 3 read as 0), the font as bit 6 (the Spleen font; clear: the smooth one).
+SCHEMES = ('Amber', 'Mono', 'Paper', 'Night')
+SCHEME_FIELD = {'Paper': 1, 'Night': 2}
+FONTS = ('Smooth', 'Spleen')
+SETTINGS_DEFAULTS['font'] = 'Smooth'
+
+
+def scheme_default(device):
+    """S-15.173: Amber on the OP-1F, Mono on the OP-XY, with no record."""
+    return 'Amber' if device == '1f' else 'Mono'
 
 
 def settings_flags(settings):
-    """S-15.172, S-02.096: the record's flag byte for these settings (mtp_target True: macOS)."""
-    return sum(1 << i for i, (k, _) in enumerate(SETTINGS_KEYS) if settings[k])
+    """S-15.172, S-02.096, S-02.116: the record's flag byte for these settings (mtp_target True: macOS;
+    scheme one of SCHEMES, else the color key's Amber or Mono; font one of FONTS)."""
+    scheme = settings.get('scheme', 'Amber' if settings['color'] else 'Mono')
+    flags = dict(settings, color=scheme != 'Mono')
+    f = sum(1 << i for i, (k, _) in enumerate(SETTINGS_KEYS) if flags[k])
+    return f | SCHEME_FIELD.get(scheme, 0) << 4 | (0x40 if settings.get('font') == 'Spleen' else 0)
 
 
 def settings_of_flags(f):
-    """The settings a record's flag byte gives; bits 4 to 7 ignored."""
-    return {k: bool(f >> i & 1) for i, (k, _) in enumerate(SETTINGS_KEYS)}
+    """The settings a record's flag byte gives; bit 7 ignored."""
+    out = {k: bool(f >> i & 1) for i, (k, _) in enumerate(SETTINGS_KEYS)}
+    field = f >> 4 & 3
+    out['scheme'] = {1: 'Paper', 2: 'Night'}.get(field, 'Amber' if out['color'] else 'Mono')
+    out['font'] = 'Spleen' if f & 0x40 else 'Smooth'
+    return out
+
+
+def scheme_step(scheme, d=1):
+    """S-15.173: the Display screen's digit 3 (and knob 2 clockwise) the next scheme, knob 2 the other way the
+    one before; S-15.212: digit 5 turns the font over."""
+    return SCHEMES[(SCHEMES.index(scheme) + d) % len(SCHEMES)]
 
 
 # The Host link setting (Settings 7), on by default: payload byte 1's bit 0 set when it is off, and that
@@ -195,7 +221,7 @@ def settings_of_payload(p):
 
 # ---------- S-15.173 the color setting ----------
 def gray(c):
-    """S-15.173: the RGB565 gray a color is drawn in while the color is off."""
+    """S-15.173: the RGB565 gray a color is drawn in while the scheme is Mono."""
     r, g, b = c >> 11, (c >> 5) & 0x3F, c & 0x1F
     if r == b == g >> 1:
         return c

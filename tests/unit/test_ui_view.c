@@ -3,13 +3,15 @@
  * The boot menu's view (waffle/ui/view.h) over the menu: the model of every
  * screen the view reaches, the tabs and the menu's route to them, the
  * selection kept, the holds confirmed on a sheet with M4 alone, knob 2 on
- * a switch, keys rows, the keys the view passes on, and keys down before
- * the start.
+ * a switch and on the Display screen's scheme and font, the look following
+ * the settings, keys rows, the keys the view passes on, and keys down
+ * before the start.
  *
  * What the menu does is read back from the fake environment's records,
  * never from the view's account of it.
  *
- * Requirements: S-15.013, S-15.015, S-15.140, S-15.170, S-15.205, S-02.105.
+ * Requirements: S-15.013, S-15.015, S-15.140, S-15.170, S-15.173, S-15.205,
+ * S-15.212, S-02.105.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -725,6 +727,93 @@ static void test_knob2(void)
 	CHECK(u.m.screen == S15_SCR_SETTINGS, "Display not opened");
 }
 
+/* S-15.173, S-15.212: the Display screen's Color scheme and Font as rows
+ * with their value; knob 2 steps each, either way, through the menu's own
+ * change and save, once per turn; the look follows the settings; no other
+ * item of the screen moves on knob 2. */
+static void test_display(void)
+{
+	static struct unit u;
+	const struct ui_row *r;
+
+	setup(&u, 0);
+	start(&u);
+	CHECK(u.v.scheme == UI_SCHEME_MONO && u.v.font == UI_FONT_SMOOTH,
+	      "the look from the settings at the start");
+	press(&u, M3);
+	CHECK(to(&u, 3), "Display");
+	press(&u, K1);
+	CHECK(u.m.screen == S15_SCR_DISPLAY, "Display opened");
+	r = item(&u.v, 3);
+	CHECK(r != NULL && r->value == UI_VAL_TEXT && r->turn &&
+	      strcmp(r->text, "Color scheme\tMono") == 0, "the scheme's row: \"%s\"",
+	      r != NULL ? r->text : "");
+	r = item(&u.v, 5);
+	CHECK(r != NULL && r->value == UI_VAL_TEXT && r->turn &&
+	      strcmp(r->text, "Font\tSmooth") == 0, "the font's row");
+	CHECK(item(&u.v, 6) != NULL && !item(&u.v, 6)->turn, "the boot logo: no turn");
+	CHECK(to(&u, 3), "on the scheme");
+	ui_view_turn(&u.v, 2, 3);
+	CHECK(u.m.scheme == UI_SCHEME_PAPER && u.r.saves == 1u &&
+	      u.r.saved.scheme == UI_SCHEME_PAPER, "one step on, saved");
+	CHECK(u.v.scheme == UI_SCHEME_PAPER, "the view follows");
+	CHECK(strcmp(item(&u.v, 3)->text, "Color scheme\tPaper") == 0, "the row says so");
+	ui_view_turn(&u.v, 2, -1);
+	ui_view_turn(&u.v, 2, -1);
+	CHECK(u.m.scheme == UI_SCHEME_AMBER && u.r.saves == 3u && u.v.scheme == UI_SCHEME_AMBER,
+	      "back two: Amber");
+	ui_view_turn(&u.v, 2, -1);
+	CHECK(u.m.scheme == UI_SCHEME_NIGHT && u.v.scheme == UI_SCHEME_NIGHT, "and round: Night");
+	CHECK(to(&u, 5), "on the font");
+	ui_view_turn(&u.v, 2, -2);
+	CHECK(u.m.font == UI_FONT_SPLEEN && u.v.font == UI_FONT_SPLEEN && u.r.saves == 5u &&
+	      u.r.saved.font == UI_FONT_SPLEEN, "the font, saved, followed");
+	ui_view_turn(&u.v, 2, 1);
+	CHECK(u.m.font == UI_FONT_SMOOTH && u.v.font == UI_FONT_SMOOTH, "and back");
+	/* the knob's click on the row is the digit's key: one step on */
+	press(&u, K1);
+	CHECK(u.m.font == UI_FONT_SPLEEN && u.v.font == UI_FONT_SPLEEN, "a click steps");
+	/* a look set by hand stands until the settings change */
+	ui_view_set_look(&u.v, UI_SCHEME_AMBER, UI_FONT_SMOOTH);
+	ui_view_sync(&u.v);
+	CHECK(u.v.scheme == UI_SCHEME_AMBER && u.v.font == UI_FONT_SMOOTH, "set by hand");
+	CHECK(to(&u, 3), "the scheme again");
+	ui_view_turn(&u.v, 2, 1);
+	CHECK(u.v.scheme == UI_SCHEME_AMBER && u.m.scheme == UI_SCHEME_AMBER &&
+	      u.v.font == UI_FONT_SPLEEN, "the settings' again");
+	/* knob 2 on Settings' items that are no switch: nothing */
+	press(&u, M1);
+	CHECK(u.m.screen == S15_SCR_SETTINGS, "back on Settings");
+	CHECK(to(&u, 4), "Power");
+	ui_view_turn(&u.v, 2, 1);
+	CHECK(u.m.screen == S15_SCR_SETTINGS && u.r.saves == 8u, "no step off Display");
+	/* the factory reset's clear: the defaults, and the look with them */
+	press(&u, M4);
+	CHECK(to(&u, 7), "factory reset");
+	press(&u, K1);
+	key(&u, M4, true);
+	later(&u, S15_HOLD_MS);
+	key(&u, M4, false);
+	CHECK(u.r.clears == 1u && u.m.scheme == UI_SCHEME_MONO && u.m.font == UI_FONT_SMOOTH &&
+	      u.v.scheme == UI_SCHEME_MONO && u.v.font == UI_FONT_SMOOTH,
+	      "the defaults' look after a clear");
+}
+
+/* The view's own keys, and the soft keys' bar only where a soft key is. */
+static void test_takes(void)
+{
+	static struct unit u;
+	static const unsigned mine[] = { M1, M2, M3, M4, K1, K2, K3, K4 };
+	static const unsigned others[] = { D5, D6, D7, D8, 0x00, 0x05, 0x10, 0x16 };
+
+	setup(&u, 0);
+	for (size_t i = 0; i < sizeof mine / sizeof mine[0]; i++)
+		CHECK(ui_view_takes(&u.v, mine[i]), "takes 0x%02x", mine[i]);
+	for (size_t i = 0; i < sizeof others / sizeof others[0]; i++)
+		CHECK(!ui_view_takes(&u.v, others[i]), "leaves 0x%02x", others[i]);
+	CHECK(!ui_view_takes(&u.v, S15_NKEYS) && !ui_view_takes(&u.v, 0xFFu), "out of range");
+}
+
 static void test_keys_row(void)
 {
 	static struct unit u;
@@ -827,6 +916,8 @@ int main(void)
 	test_os_file();
 	test_select();
 	test_knob2();
+	test_display();
+	test_takes();
 	test_keys_row();
 	test_passthrough();
 	test_stale();

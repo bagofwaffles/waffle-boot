@@ -30,7 +30,8 @@ enum {
 	E_HIDE = 1u << 1,	/* not shown: a tab stands for it */
 	E_NO_TURN = 1u << 2,	/* knob 2 leaves it */
 	E_ANY = 1u << 3,	/* every digit of its page */
-	E_CYCLE = 1u << 4	/* a value of several: text, never a switch */
+	E_CYCLE = 1u << 4,	/* a value of several: text, never a switch */
+	E_STEP = 1u << 5	/* knob 2 steps its value (s15_menu_step()) */
 };
 
 struct entry {
@@ -55,7 +56,8 @@ static const struct entry table[] = {
 	{ PAGE_INSTALL, 1, UI_ICON_INSTALL, E_NEXT, 0, "From a computer",
 	  "Install a package sent over USB.", NULL },
 	/* Settings */
-	{ S15_SCR_SETTINGS, 3, UI_ICON_HALF, E_NEXT, 0, "Unit", "Color and the boot logo.", NULL },
+	{ S15_SCR_SETTINGS, 3, UI_ICON_HALF, E_NEXT, 0, "Unit",
+	  "Color scheme, font and the boot logo.", NULL },
 	{ S15_SCR_SETTINGS, 4, UI_ICON_POWER, E_NEXT, 1, "Unit",
 	  "Power-on confirm and auto power-off.", NULL },
 	{ S15_SCR_SETTINGS, 6, UI_ICON_LIST, 0, 2, "Unit",
@@ -68,8 +70,10 @@ static const struct entry table[] = {
 	  "Let a computer ask for a session over USB.", NULL },
 	{ S15_SCR_SETTINGS, 5, UI_ICON_FILE, 0, 6, "Access",
 	  "How the drive shows to a computer.", NULL },
-	{ S15_SCR_DISPLAY, 3, UI_ICON_HALF, 0, 0, NULL,
-	  "In color, or every screen in gray.", NULL },
+	{ S15_SCR_DISPLAY, 3, UI_ICON_HALF, E_STEP, 0, NULL,
+	  "Amber, Mono, Paper or Night. Mono is gray.", NULL },
+	{ S15_SCR_DISPLAY, 5, UI_ICON_LIST, E_STEP, 0, NULL,
+	  "Smooth, or the 8 x 16 pixel Spleen font.", NULL },
 	{ S15_SCR_DISPLAY, 6, UI_ICON_FILE, E_NEXT, 0, NULL,
 	  "The picture shown at power-on.", NULL },
 	{ S15_SCR_POWER, 1, UI_ICON_POWER, 0, 0, NULL,
@@ -463,6 +467,7 @@ static void add_item(struct ui_view *v, unsigned page, enum s15_style st, const 
 		r->value = UI_VAL_NEXT;
 	} else if (hn != 0u) {
 		r->value = UI_VAL_TEXT;
+		r->turn = e != NULL && (e->flags & E_STEP) != 0u;
 	}
 }
 
@@ -911,6 +916,9 @@ void ui_view_sync(struct ui_view *v)
 			      (unsigned)m->screen;
 	const uint32_t stamp = s15_menu_changes(m);
 
+	/* the look follows the settings as they change (S-15.173, S-15.212) */
+	if (m->scheme != v->look_scheme || m->font != v->look_font)
+		ui_view_set_look(v, (enum ui_scheme)m->scheme, (enum ui_font)m->font);
 	v->passthrough = passthrough(m);
 	if (v->passthrough) {
 		close_sheet(v);
@@ -954,6 +962,8 @@ void ui_view_init(struct ui_view *v, struct s15_menu *menu, const struct wb_devi
 	v->dev = dev;
 	v->scheme = UI_SCHEME_AMBER;
 	v->font = UI_FONT_SMOOTH;
+	v->look_scheme = 0xFFu;		/* the first sync takes the menu's */
+	v->look_font = 0xFFu;
 	v->motion = true;
 	v->held_key = WB_KEY_NONE;
 	v->tab = UI_TAB_BOOT;
@@ -964,6 +974,8 @@ void ui_view_set_look(struct ui_view *v, enum ui_scheme scheme, enum ui_font fon
 {
 	v->scheme = (unsigned)scheme < UI_SCHEME_COUNT ? scheme : UI_SCHEME_AMBER;
 	v->font = (unsigned)font < UI_FONT_COUNT ? font : UI_FONT_SPLEEN;
+	v->look_scheme = v->menu->scheme;
+	v->look_font = v->menu->font;
 	v->scroll_to = -1;
 	v->changes++;
 }
@@ -986,6 +998,11 @@ void ui_view_set_select(struct ui_view *v, const struct s15_select *s)
 		v->dirty = true;
 	v->select = s;
 	v->changes++;
+}
+
+bool ui_view_takes(const struct ui_view *v, unsigned key)
+{
+	return key < S15_NKEYS && (m_of(v->dev, key) >= 0 || click_of(v->dev, key) >= 0);
 }
 
 void ui_view_keys_down(struct ui_view *v, const uint8_t bitmap[(S15_NKEYS + 7u) / 8u])
@@ -1194,6 +1211,11 @@ void ui_view_turn(struct ui_view *v, unsigned knob, int steps)
 			press_digit(v, r->digit);
 			ui_view_sync(v);
 		}
+		/* the scheme or the font one step, through the menu's own
+		 * change; never an item that holds */
+		if (r->value == UI_VAL_TEXT && r->turn && !hold_digit(v, r->digit) &&
+		    s15_menu_step(v->menu, r->digit, steps))
+			ui_view_sync(v);
 		return;
 	}
 	{

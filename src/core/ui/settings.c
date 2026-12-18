@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Held mode's settings' defaults (waffle/ui/settings.h). */
+/* Held mode's settings' defaults and their record's fields
+ * (waffle/ui/settings.h). */
 #include "waffle/ui/settings.h"
 
 #include <stddef.h>
@@ -9,14 +10,59 @@ bool s15_color_default(const struct wb_device *dev)
 	return dev != NULL && dev->id == WB_DEV_OP1F;
 }
 
+enum ui_scheme s15_scheme_default(const struct wb_device *dev)
+{
+	return s15_color_default(dev) ? UI_SCHEME_AMBER : UI_SCHEME_MONO;
+}
+
+bool s15_scheme_gray(unsigned scheme)
+{
+	return scheme == UI_SCHEME_MONO;
+}
+
 void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev)
 {
 	s->dev_mode = false;
-	s->color = s15_color_default(dev);
+	s->scheme = (uint8_t)s15_scheme_default(dev);
 	s->mtp_macos = true;
 	s->start_menu = false;
 	s->host_link = true;
 	s->key_set = false;
 	s->power_confirm = false;
 	s->auto_off = 0u;
+	s->font = UI_FONT_SMOOTH;
+}
+
+void s15_settings_of_store(struct s15_settings *s, const struct s02_store *st)
+{
+	s->dev_mode = st->dev_mode;
+	if (st->scheme == S02_STORE_SCHEME_PAPER)
+		s->scheme = UI_SCHEME_PAPER;
+	else if (st->scheme == S02_STORE_SCHEME_NIGHT)
+		s->scheme = UI_SCHEME_NIGHT;
+	else
+		s->scheme = (uint8_t)(st->color ? UI_SCHEME_AMBER : UI_SCHEME_MONO);
+	s->mtp_macos = st->mtp_macos;
+	s->start_menu = st->start_menu;
+	s->host_link = st->host_link;
+	s->key_set = st->key_len != 0u;
+	s->power_confirm = st->power_confirm;
+	s->auto_off = st->auto_off;
+	s->font = (uint8_t)(st->spleen ? UI_FONT_SPLEEN : UI_FONT_SMOOTH);
+}
+
+void s15_settings_to_store(const struct s15_settings *s, struct s02_store *st)
+{
+	st->dev_mode = s->dev_mode;
+	/* the color bit for a reader that knows no scheme: gray for Mono */
+	st->color = !s15_scheme_gray(s->scheme);
+	st->scheme = s->scheme == UI_SCHEME_PAPER ? S02_STORE_SCHEME_PAPER :
+		     s->scheme == UI_SCHEME_NIGHT ? S02_STORE_SCHEME_NIGHT :
+						    S02_STORE_SCHEME_BY_COLOR;
+	st->mtp_macos = s->mtp_macos;
+	st->start_menu = s->start_menu;
+	st->host_link = s->host_link;
+	st->power_confirm = s->power_confirm;
+	st->auto_off = s->auto_off;
+	st->spleen = s->font == UI_FONT_SPLEEN;
 }

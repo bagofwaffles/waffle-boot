@@ -239,7 +239,7 @@ static void setup(void)
 	boot.start_log_used = 41;
 	boot.start_log_erase = 256;
 	s15_settings_defaults(&boot.settings, &wb_device_opxy);
-	boot.settings.color = false;	/* the shots are in gray (S-15.173), but settings-color */
+	boot.settings.scheme = UI_SCHEME_MONO;	/* the console's shots are in gray (S-15.173), but settings-color */
 	boot.settings.dev_mode = true;	/* the shots show the developer menu */
 	boot.running_known = true;	/* the status bar names slot 2 */
 	boot.running_slot = 1;
@@ -353,13 +353,14 @@ static void view_emit(void *c, unsigned key, bool down)
 	s15_menu_event(&menu, key, down);
 }
 
-/* The menu started under a view in this look, motion off: each frame is
- * the screen at rest. */
+/* The menu started under a view, with this look in its settings (the view
+ * follows them), motion off: each frame is the screen at rest. */
 static void vstart(enum ui_scheme scheme, enum ui_font font)
 {
+	boot.settings.scheme = (uint8_t)scheme;
+	boot.settings.font = (uint8_t)font;
 	start();
 	ui_view_init(&view, &menu, &wb_device_opxy);
-	ui_view_set_look(&view, scheme, font);
 	ui_view_set_motion(&view, false);
 	ui_view_set_emit(&view, view_emit, NULL);
 	view_sel = NULL;
@@ -424,21 +425,17 @@ static int view_shots(const char *d)
 
 	/* the tabs: Boot (with the developer menu and OS files), Install,
 	 * Settings in each look, System */
-	setup(); boot.settings.color = true; vstart(A, S);
+	setup(); vstart(A, S);
 	bad |= vshot(d, "view-boot");
 	vpress(0x07);
 	bad |= vshot(d, "view-install");
 	for (size_t i = 0; i < sizeof looks / sizeof looks[0]; i++) {
-		setup(); boot.settings.color = true; vstart(looks[i].scheme, looks[i].font);
+		setup(); vstart(looks[i].scheme, looks[i].font);
 		vpress(0x08);
 		vturn(1, 2);
 		bad |= vshot(d, looks[i].name);
 	}
-	/* S-15.173: color off, every pixel in its gray */
-	setup(); vstart(A, S);
-	vpress(0x08);
-	bad |= vshot(d, "view-settings-gray");
-	setup(); boot.settings.color = true; npacks = 3; vstart(A, S);
+	setup(); npacks = 3; vstart(A, S);
 	vpress(0x09);
 	bad |= vshot(d, "view-system");
 	/* the factory reset's sheet, M4 held 2.5 of the 5 s */
@@ -456,13 +453,13 @@ static int view_shots(const char *d)
 	ui_view_key(&view, 0x09, false);
 	bad |= vshot(d, "view-result");
 
-	setup(); boot.settings.color = true; npacks = 3; vstart(A, UI_FONT_SPLEEN);
+	setup(); npacks = 3; vstart(A, UI_FONT_SPLEEN);
 	vpress(0x09);
 	vto(7);
 	bad |= vshot(d, "view-system-spleen");
 
 	/* protected writes on: the header's bar; Settings' Display and Power */
-	setup(); boot.settings.color = true; vstart(A, S);
+	setup(); vstart(A, S);
 	vpress(0x08);
 	vto(2);
 	vpress(0x0A);		/* the option's screen */
@@ -472,12 +469,19 @@ static int view_shots(const char *d)
 	ui_view_key(&view, 0x09, false);
 	vpress(0x06);		/* Back to Settings */
 	bad |= vshot(d, "view-protected");
-	setup(); boot.settings.color = true; vstart(A, S);
+	setup(); vstart(A, S);
 	vpress(0x08);
 	vto(3);
 	vpress(0x0A);
 	bad |= vshot(d, "view-display");
-	vpress(0x06);
+	/* knob 2 steps the scheme to Paper, then the font to Spleen */
+	vturn(2, 1);
+	vturn(2, 1);
+	vto(5);
+	vturn(2, 1);
+	bad |= vshot(d, "view-display-font");
+	setup(); vstart(A, S);
+	vpress(0x08);
 	vto(4);
 	vpress(0x0A);
 	vturn(1, 1);
@@ -485,18 +489,18 @@ static int view_shots(const char *d)
 
 	/* Boot's screens: Device Info, OS files and one of them, the
 	 * developer menu */
-	setup(); boot.settings.color = true; boot.slave = S15_SLAVE_ABSENT; vstart(A, S);
+	setup(); boot.slave = S15_SLAVE_ABSENT; vstart(A, S);
 	vto(4);
 	vpress(0x0A);
 	bad |= vshot(d, "view-info");
-	setup(); boot.settings.color = true; vstart(A, S);
+	setup(); vstart(A, S);
 	vto(6);
 	vpress(0x0A);
 	bad |= vshot(d, "view-os-files");
 	vturn(1, 1);
 	vpress(0x09);
 	bad |= vshot(d, "view-os-file");
-	setup(); boot.settings.color = true; vstart(A, S);
+	setup(); vstart(A, S);
 	vto(3);
 	vpress(0x0A);
 	vturn(1, 2);
@@ -508,23 +512,23 @@ static int view_shots(const char *d)
 	bad |= vshot(d, "view-trusted-key");
 
 	/* System's Format drive, and the result after it */
-	setup(); boot.settings.color = true; vstart(A, S);
+	setup(); vstart(A, S);
 	vpress(0x09);
 	vto(5);
 	vpress(0x0A);
 	bad |= vshot(d, "view-format");
 
 	/* the host link's approval over the main screen */
-	setup(); boot.settings.color = true; vstart(A, S);
+	setup(); vstart(A, S);
 	(void)s15_menu_approve_open(&menu);
 	bad |= vshot(d, "view-approve");
 
 	/* the upgrade: waiting, a run, done, failed */
-	setup(); boot.settings.color = true; vstart(A, S);
+	setup(); vstart(A, S);
 	vpress(0x07);
 	vpress(0x0A);
 	bad |= vshot(d, "view-upgrade-wait");
-	setup(); boot.settings.color = true; boot.reason = 30; vstart(A, S);
+	setup(); boot.reason = 30; vstart(A, S);
 	s15_up_run_start(&menu, S15_RUN_FIRMWARE, "1.2.0", NULL, false, false);
 	s15_up_step_start(&menu, S15_STEP_CONTENT);
 	s15_up_step_result(&menu, S15_STEP_CONTENT, S15_RES_OK, NULL, false, NULL);
@@ -541,7 +545,7 @@ static int view_shots(const char *d)
 			   false, "no slot answer");
 	s15_up_run_end(&menu, S15_OUT_FAILED, 0);
 	bad |= vshot(d, "view-upgrade-failed");
-	setup(); boot.settings.color = true; boot.reason = 30; vstart(A, S);
+	setup(); boot.reason = 30; vstart(A, S);
 	s15_up_run_start(&menu, S15_RUN_FIRMWARE, "1.2.0", NULL, false, false);
 	s15_up_step_start(&menu, S15_STEP_CONTENT);
 	s15_up_step_result(&menu, S15_STEP_CONTENT, S15_RES_OK, NULL, false, NULL);
@@ -575,7 +579,7 @@ static int view_shots(const char *d)
 		info.row[S15_STEP_BOOTLOADER].package = ver_next;
 		info.slot = 1;
 		info.valid = true;
-		setup(); boot.settings.color = true; vstart(A, S);
+		setup(); vstart(A, S);
 		vpress(0x07);
 		vpress(0x0A);
 		s15_up_released(&menu, 100000);
@@ -604,7 +608,7 @@ static int view_shots(const char *d)
 	}
 
 	/* Continue to the OS: the starting screen, no key */
-	setup(); boot.settings.color = true; vstart(A, S);
+	setup(); vstart(A, S);
 	(void)s15_menu_continue(&menu);
 	bad |= vshot(d, "view-starting");
 	return bad;
@@ -918,7 +922,7 @@ int main(int argc, char **argv)
 	bad |= shot(d, "approve-held");
 
 	/* S-15.173: Settings with the color on, the one shot in color */
-	setup(); boot.settings.color = true; start();
+	setup(); boot.settings.scheme = UI_SCHEME_AMBER; start();
 	press(0x07);
 	bad |= shot(d, "settings-color");
 
