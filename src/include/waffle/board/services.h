@@ -135,6 +135,7 @@ struct opxy_services {
 	bool view_still;			/* its motion off for a long call */
 	uint32_t view_shown;			/* ui_view_changes() last drawn */
 	uint32_t view_ms;			/* when a frame of it was last drawn */
+	bool (*panel_busy)(void);		/* the last frame still going out; NULL: no panel */
 	struct s15_env_ops env;
 	bool option;				/* S-02.055, for this session */
 	bool provisioned;			/* S-16: OTP GP1 */
@@ -532,10 +533,9 @@ bool opxy_logo_as_front(const struct opxy_master *m, const struct wb_display_ima
 const struct s15_geometry *opxy_display_geometry(void);
 void opxy_display_draw_ops(struct opxy_master *m, struct s15_draw_ops *ops);
 /* The drawing layer's ops on the panel (wb_display_gfx()), or the
- * recorder's (opxy_draw_record_gfx()) while there is none. */
+ * recorder's (opxy_draw_record_gfx()) while there is none; the panel's
+ * also set m->sv.panel_busy. */
 void opxy_display_gfx_ops(struct opxy_master *m, struct ui_draw_ops *ops);
-/* Whether the frame last sent is still going out. */
-bool opxy_display_busy(void);
 void opxy_display_held_start(struct opxy_master *m);
 /* The set opxy_usb_select() last started; S10A_SET_COUNT before any. */
 enum s10a_set opxy_usb_set(void);

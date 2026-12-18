@@ -795,6 +795,7 @@ void opxy_services_start(struct opxy_master *m)
 	m->psoc_ops.shutdown = rb_power_off;
 
 	opxy_display_draw_ops(m, &sv->draw);
+	sv->panel_busy = NULL;
 	opxy_display_gfx_ops(m, &sv->gfx);
 	sv->menu_shown = s15_menu_changes(&sv->menu);
 	/* the boot menu in the view's look; the test OS keeps the console's */
@@ -879,7 +880,8 @@ static bool view_due(struct opxy_master *m)
 		return true;
 	if (ui_view_changes(&sv->view) == sv->view_shown)
 		return false;
-	return now - sv->view_ms >= OPXY_VIEW_FRAME_MS && !opxy_display_busy();
+	return now - sv->view_ms >= OPXY_VIEW_FRAME_MS &&
+	       (sv->panel_busy == NULL || !sv->panel_busy());
 }
 
 void opxy_menu_render(struct opxy_master *m, const struct s15_geometry *g)
@@ -1873,11 +1875,6 @@ __attribute__((weak)) void opxy_display_gfx_ops(struct opxy_master *m,
 						struct ui_draw_ops *ops)
 {
 	opxy_draw_record_gfx(m, ops);
-}
-
-__attribute__((weak)) bool opxy_display_busy(void)
-{
-	return false;
 }
 
 __attribute__((weak)) void opxy_display_power_off(struct opxy_master *m)
