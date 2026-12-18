@@ -8,21 +8,21 @@ the OS's.
 **You need:** a USB cable and a computer.
 
 1. Open the [Boot Menu](Boot-Menu).
-2. Hold **shift**, and press **1** (**Install firmware**). Let go.
+2. Press **M2** (the **Install** tab). Hold **shift**, and click a knob on **Install firmware**. Let go.
 3. A disk appears on the computer. Copy the `systeminfo` and `logs` folders.
 4. Eject the disk. The unit looks for a package and finds none (`No valid package`).
-5. Press **8** to go back.
+5. Press **M1** (**Back**) to go back.
 
 | File | Holds |
 | --- | --- |
 | `systeminfo/version.txt` | Firmware, Blackfin, bootloader, backplane and Nordic versions |
 | `systeminfo/serial.txt` | Unit, DSP and backplane serial numbers |
-| `systeminfo/licenses.txt` | Third-party notices |
+| `systeminfo/licenses.txt` | Third-party notices and licenses, the Spleen and Inter fonts' included |
 | `logs/` | The newest log files from the internal drive, up to 5 MiB |
 
 ## 2. The screen
 
-**4 Device info** shows versions, serials, the second processor's state (`DSP2`) and, after a failed
+**Device info**, on the Boot tab, shows versions, serials, the second processor's state (`DSP2`) and, after a failed
 start, the step that failed (`OS start`). A photo of it is often enough.
 
 ## 3. The recovery report
@@ -37,7 +37,7 @@ unit reports once connected.
 
 ## 4. The live bootloader log (developers)
 
-1. In the boot menu, **2 Settings → 1 Developer mode: On**. The unit adds a USB serial port.
+1. In the boot menu, **Settings → Developer mode: On**. The unit adds a USB serial port.
 2. From the repository's root:
 
        python3 tools/testos_mon.py log 60
@@ -46,6 +46,6 @@ unit reports once connected.
 
 ## If it does not work
 
-- **No disk appears.** Use another cable or port. The status bar's `USB` lights while the disk is offered.
+- **No disk appears.** Use another cable or port. The header shows `USB` while the disk is offered.
 - **No `logs` folder.** The OS has written no logs yet.
 - **No serial port.** Developer mode must be on, and the unit in the boot menu.

@@ -1,177 +1,180 @@
-How the boot menu's screens look and read, so that a new screen or line fits
-with the rest. The lines themselves are in `src/core/ui/lines.c` and
-`src/core/ui/menu.c`. Everything here may change except the rules under
-[Menus and keys](#menus-and-keys), the gray formula (S-15.173) and the
-hand-over frame (S-15.132). The pictures in `docs/ui/` are drawn by the
-bootloader's own code (`tools/ui-shots.sh`); see [The screens](#the-screens).
+How the boot menu's screens look and read, so that a new screen or line fits with the rest. The menu's
+logic and its lines are in `src/core/ui/menu.c` and `src/core/ui/lines.c`; the view that draws them and
+turns the keys and knobs into the menu's keys is in `src/core/ui/view.c` and `src/core/ui/view_draw.c`,
+over the drawing layer in `src/core/ui/gfx.c`. Everything here may change except the rules under
+[Menus and keys](#menus-and-keys), the gray formula (S-15.173) and the hand-over frame (S-15.132). The
+pictures in `docs/ui/` are drawn by the bootloader's own code (`tools/ui-shots.sh`); see
+[The screens](#the-screens).
+
+## The view over the menu
+
+The menu is the logic: every screen, item, setting, hold and action is its own, with a digit for each
+item. The view reads the menu's lines and draws them as rows, and sends the menu the digits' key events
+for the M keys and the knobs. It never acts on its own, so every rule below holds whichever keys are
+used. The number keys go to the menu unchanged.
+
+Three things keep the console's look of earlier versions, drawn by the menu alone: the key test, the boot
+logo's picture before its save, and the black frame after the key test. Recovery (`src/front/`), the
+installer image's screens and the fatal-error screen keep it too (see [The console look](#the-console-look)).
 
 ## The frame
 
-Every screen is one frame on the 480 × 222 panel (S-13c); x counts from the
-left, y from the top.
+Every screen is one frame on the 480 × 222 panel (S-13c); x counts from the left, y from the top.
 
 | Part | Where | What |
 | --- | --- | --- |
-| Title bar | y 0–23, solid from side to side, four squares at x 392–471; text at y 4 | the active screen's name, top left |
-| Body | 9 rows, y 33 + 19 × row, x 16–463 | the screen's lines, 56 columns |
-| Status bar | solid y 202–221, text at y 205 | the status words left, `waffle-boot v<version>` right |
+| Header | y 0–23, solid from side to side | the screen's or the tab's name at x 10; the status words ending at x 382; four 14 × 14 squares from x 392, 8 apart |
+| Rows | y 28 to 196 over a bar, to 218 with none | sections, items and text, scrolled to keep the selection in view; a thin scroll bar at the right when they do not fit |
+| Bar | y 198–221 | the tab bar on a tab's page, the soft keys below it, nothing on a screen with no soft key |
 
-- **Title bar.** Solid amber from side to side with the screen's name in
-  black at x 8 in title case (`Main Menu`, `Device Info`), and over it the
-  boot logo's group of four 14 × 14 squares, 8 apart, at y 5–18 from
-  x 392, the last ending 8 pixels from the right edge. The squares are in
-  the bar's dark color: the first filled, the other three two-pixel
-  outlines. The bar's text keeps left of x 383. No line under the bar.
-  Only the active screen is named, with no path. With protected writes on,
-  the bar is red, the squares dark red, the name white, and
-  `Protected writes on` stands in white ending at x 374. A fatal error
-  turns the bar red with the name `Fatal Error`. A title of up to 17
-  characters fits beside the indicator.
-- **Body.** Nine console rows, 9 pixels below the bar. A tenth line
-  pushes the oldest off the top. Each row has a line style (below); all
-  text lies on the 8-pixel grid from x 16.
-- **Status bar.** No rule: dark gray (`2124`, `212421`) from y 202 to
-  the bottom edge, with the status words (`SLOT1 USB`) from x 8, two
-  spaces apart, and `waffle-boot v0.9.13` in gray ending at x 471. No key
-  hints.
+- **Header.** Solid in the scheme's accent, the name in the scheme's ink. The square of the tab the
+  screen is under is filled, the other three are outlines. The status words are `SLOT1` or `SLOT2` (a
+  bare `SLOT` when the running slot is not established), `USB` while the device offers the host a disk,
+  and the version (`v0.9.59`); what does not fit beside the name is left out, the version first. With
+  protected writes on, the header is in the danger color and says `Protected writes on` alone.
+- **Rows.** An item is one row: its icon, its label and, at the right, its value. The selected item is
+  open: a panel with an accent stripe at its left and its help (one or two short lines) under the
+  label. A section's heading (`START`, `DEVICE`, `UNIT`, `ACCESS`) stands over its first item with a
+  rule. Content lines (a result, a run's steps, Device Info's values) are text rows in their console
+  style.
+- **Bar.** On the four tab pages the tab bar names the tabs, the current one in the accent with a line
+  over it. Below them each M key has a cell: `Back`, a key the screen names (`Restart`, `Other`),
+  `Select` or a hold (`Hold 5 s`); a cell with nothing is empty, and a screen with no soft key at all has
+  no bar.
 
-| Status word | Shows |
-| --- | --- |
-| `SLOT1`, `SLOT2` | the slot that is running, on every screen, in gray. A bare dark gray `SLOT` when the running slot is not established |
-| `USB` | dark gray; amber while the device offers the host a disk (the upgrade screen's RAM disk, or MTP) |
+### Tabs
 
-Device Info spells out the second processor's state, which has no status word. Its `1 More`
-opens a second page, `Device Info 2`, and its `2 Battery` the `Battery` page, both left with
-`8 Back to Device Info`.
-
-### Bar colors
-
-The bars are flat, with no texture. The constants are in
-`src/include/waffle/ui/console.h` (`S15_MARK_*` for the squares).
-
-| Bar | Fill | Squares |
+| Tab | M key | Page |
 | --- | --- | --- |
-| title, amber | `FD84` (amber) | `C423` (dark amber, `C08418`) |
-| title, red | `FA88` (red) | `C1E6` (dark red, `C03C30`) |
-| status | `2124` (`212421`) | none |
+| Boot | M1 | the main screen: Continue to OS, OS files, Device info, Developer menu |
+| Install | M2 | Install firmware, from a computer (the main screen's 1) |
+| Settings | M3 | Settings |
+| System | M4 | System |
 
-Recovery's screens are drawn by the front (`src/front/`), which holds its
-own copy of the red title bar and the status bar; a unit test keeps the
-copy equal to these, pixel for pixel. Its body rows are the frame's, and
-its key digits are key badges. A slot line is drawn in parts: the slot's
-name and, for `WB` and a known `TE` build, its version (`v0.9.36`) in the
-title bar's font; the bootloader type (`WB`, `TE`, `??`) as a chip filled
-dark gray with light text; then the state chips, outlined in the color of
-their meaning (`checked` green, `check failed` red, `tried`, `running` and
-`being written` amber, `boot slot` gray). While an image arrives, a bar
-under `Receiving n of m KiB` fills with it, and while it is written, one
-under `Writing slot N: keep the power on`. On every way into recovery,
-`Loading recovery menu...` shows under the logo until its first frame.
+A screen opened from a tab's page is under that tab: its square is filled, and its bar has the soft
+keys. A screen that moves to another page slides in; the highlight, the rows and the tab line ease to
+their places in 160 ms.
 
-## Font
+### Sheets
 
-Spleen 8 × 16 (`src/third_party/spleen`, BSD-2-Clause) for all text, the
-bars included: 8 pixels wide, 16 tall, 12 above the baseline and 4 below.
-`tools/bdf2c.py` generates `src/core/display/font.c` (glyphs 0x20–0x7E) from
-the BDF file. Do not shrink text to fit: reword, or split the screen.
+An item that removes, erases, formats or overwrites opens a sheet when it is chosen: the item's question
+(`Factory reset?`) with its warning icon, a line on what it does, and a bar. The rows behind it dim. M4
+held for 5 s confirms it: the bar fills in the danger color, `Keep holding. Release to cancel.` under
+it, and M4's cell says `Keep holding`. Released early, or any other key pressed (M1 is `Cancel`), the
+sheet closes and nothing is done.
 
-The title bar's text is a larger bold cut, 10 × 17 with capitals 14 tall,
-which `tools/bdf2c.py` derives from Spleen. Its tall symbols, such as `(`
-and `|`, lose their outer rows: keep them out of titles.
+<img src="../docs/ui/view-system-sheet.png" width="480" alt="The factory reset's sheet"> <img src="../docs/ui/view-system-held.png" width="480" alt="M4 held for half the time">
 
-## Colors
+## Keys and knobs
 
-RGB565, as the panel shows them.
-
-| Name | sRGB | RGB565 | Used for |
+| Key | On a tab's page | Below a tab's page | On a sheet |
 | --- | --- | --- | --- |
-| black | `000000` | `0000` | the background |
-| text | `E8E8E8` | `EF5D` | lines, labels, values |
-| dim | `8C8C8C` | `8C71` | hints, keys of key–value rows, the version |
-| faint | `5A5A5A` | `5ACB` | the `v0.9.13` of the version |
-| unlit | `484848` | `4A49` | status words that do not apply |
-| rule | `383838` | `39C7` | the key test's outlines |
-| amber | `FFB020` | `FD84` | the title bar, key badges, key names, warnings |
-| red | `FF5040` | `FA88` | protected writes on, an item held to confirm it, errors |
-| green | `50D870` | `56CE` | done, installed |
+| M1 to M4 | the tab | the soft keys: M1 Back (the screen's 8), M2 and M3 the screen's other keys, M4 Select or the item's hold | M1 Cancel, M4 held 5 s confirms |
+| Knob click (any of the four) | chooses the selected item | the same | nothing; during the hold it cancels |
+| Knob 1, 3 or 4 turned | moves the selection | the same | nothing |
+| Knob 2 turned | turns the selected switch on (clockwise) or off, or steps Color scheme or Font | the same | nothing |
+| Number keys | as the menu reads them | as the menu reads them | as the menu reads them |
 
-Black text on amber and white text on red are the only text on a filled
-background, with a key badge's black digit; the status bar's text sits on
-its dark gray.
+Choosing an item is its digit pressed. Choosing an item that a hold confirms opens its sheet; it never
+starts the hold. A knob turn never presses a digit that a hold confirms. While a hold runs, any key down
+but the holding one cancels it and does nothing else.
 
-### Key badges
+## Color schemes
 
-Every key digit on a screen is a key badge: a solid amber cell 16 × 16,
-centered on the digit's column (from 4 pixels left of it and a pixel above
-the row's top), its four corner pixels left out, with the digit in bold black
-(its glyph drawn twice, one pixel apart). The cell covers half of each column
-beside the digit, so a badge always has a blank column, or a tab, on each side. No border and no second shade. On an `armed` row the badges
-are red. With the color off they draw as the grays below.
+Display's Color scheme (Settings, Display) picks one of four. With no saved setting it is Mono on the
+OP-XY and Amber on the OP-1F. The constants are in `src/core/ui/gfx.c`.
+
+| Scheme | Background | Text | Accent | Danger | Done |
+| --- | --- | --- | --- | --- | --- |
+| Amber | `000000` | `E8E8E8` | `FFB020` | `FF5040` | `50D870` |
+| Mono | `000000` | `F0F0F0` | `E8E8E8` | `BDBDBD` | `A5A5A5` |
+| Paper | `E9E6DC` | `16150F` | `E2571C` | `C81E1E` | `1F8A4C` |
+| Night | `0B1020` | `E6ECFF` | `6EE7C8` | `FF6B7D` | `6EE7C8` |
+
+Each scheme also has a panel (the open item), a line, a dim and a faint gray, and the ink that reads on
+its accent.
 
 ### Grayscale
 
-Display's `3 Color` (Settings, 3) turns color off (S-15.173); with no saved setting it is off on the OP-XY and on on the
-OP-1F. Every pixel is then drawn in the gray of its color's luma,
-`Y = (77 R + 150 G + 29 B + 128) / 256` on the 8-bit components. The grays
-above (text, dim, faint, unlit, rule, the status bar) stay as they are.
-Amber becomes `BDD7` (BDBDBD), red `8430` (848484), green `A534`
-(A5A5A5), dark amber `5AEB` (5A5D5A) and dark red `39E7` (393C39).
-Lines, layout and keys do not change. The setting is kept in
-the running slot's settings sector with the others (S-15.172). The installer,
-which reads no saved setting, draws as the device's default: in gray on the OP-XY, in color on the OP-1F;
-its display check's strip of colors, which tests that the panel shows them, is in color on both.
+Mono is gray: every pixel is drawn in the gray of its color's luma,
+`Y = (77 R + 150 G + 29 B + 128) / 256` on the 8-bit components, the console look's screens too. Lines,
+layout and keys do not change. The installer, which reads no saved setting, draws as the device's
+default: in gray on the OP-XY, in color on the OP-1F; its display check's strip of colors, which tests
+that the panel shows them, is in color on both.
 
-## Line styles
+## Fonts
 
-`tests/vectors/s15/ui/` writes a line as `style:text`; a line with no style is
-`text`. In the text, a tab (`\t`) separates the parts of a line, and a
-backquote (`` ` ``) starts and ends an amber span in a `keys` line, an
-item's hint and a step's label; a span of one digit is a key badge. Columns count from the
-body's left edge (x 16).
+Display's Font picks one of two; with no saved setting it is Smooth.
 
-| Style | Text | Drawn as |
-| --- | --- | --- |
-| `text` | anything | white |
-| `dim` | anything | gray |
-| `head` | a heading or question | amber |
-| `keys` | a sentence naming keys | gray, the `` `spans` `` amber, a digit's span a key badge |
-| `item` | `D Label` or `D Label\tHint` | the digit's key badge in column 0, the label white from column 3, the hint gray, right-aligned |
-| `item-on` | as `item` | the hint red (a setting that is on and needs care) |
-| `armed` | as `item` | the whole row red, its badges too: an item whose key is being held to confirm it |
-| `back` | `8 Back to <Screen>` | the digit's key badge, the label gray |
-| `pick` | `D Label\tDetail\tNo` | indented: the state gray in column 3, left of the digit's key badge in column 8, the label white from column 11, the detail white from column 27 |
-| `pick-on` | as `pick`, `Yes` | the state black on a solid red block, so that it stands apart from `No` in gray too |
-| `pick-off` | `D Label\tWhy` | indented, all gray, no state: the digit plain in column 8, the label from column 11, why it cannot be picked from column 27 |
-| `ok` | a sentence | a green `+` in column 0, the sentence green from column 3 |
-| `warn` | a sentence | an amber `!` in column 0, the sentence amber from column 3 |
-| `error` | a sentence | a red `!` in column 0, the sentence red from column 3 |
-| `kv` | `Key\tValue` or `Key\tValue\tKey\tValue` | keys gray (columns 0 and 32), values white (columns 14 and 43) |
-| `step-run` | `Label\tStatus` or `Label\t<p>%\tText` | an amber `>`, the label white from column 3; a status `<p>%` draws a progress bar from column 19 with `<p>%` after it, or the third part (`Text`) in its place; any other status amber |
-| `step-ok` | `Label\tStatus` | a green `+`, the label white, the status green from column 19 |
-| `step-skip` | `Label\tStatus` | a gray `-`, the label white, the status gray from column 19 |
-| `step-fail` | `Label\tStatus` | a red `x`, the label white, the status red from column 19 |
+- **Smooth:** Inter 4.1 (`src/third_party/inter`, SIL Open Font License 1.1), anti-aliased: Medium 13 px
+  for labels, Bold 13 px for the open item, Regular and Bold 11 px for help, values and the bars, Bold
+  15 px for the header. `tools/ttf2gray.py` rasterized the glyph files and `tools/gray2c.py` turns them
+  into `src/core/display/font_inter.c`.
+- **Spleen:** the 8 × 16 pixel font (`src/third_party/spleen`, BSD-2-Clause) in every face, the bold ones
+  drawn twice a pixel apart, and the header in its 10 × 17 bold cut. Rows keep Spleen's 19-pixel pitch.
 
-A tab means something only in the styles with parts (`item`, `item-on`,
-`armed`, `back`, `kv`, `step-*`, `pick*`); elsewhere it shows as `?`. The log
-gets the text with the backquotes of a `keys` line and of the styles with
-parts removed, and each separating tab written as two spaces.
+Do not shrink text to fit: reword, or split the screen. An item's help is at most 50 characters, which
+fits on one line in either font.
+
+## Icons
+
+Twelve by twelve pixels, one bit each, drawn in the text's or the accent's color
+(`src/core/ui/icons.c`): play (Continue to OS), file, list, install, sliders, chip, info, warning, lock,
+sun, power, link, half (Color scheme), the two chevrons, check, cross and battery. An item that opens a
+screen ends in the right chevron; a run's step shows a dot, a check, a dash or a cross.
+
+## The console look
+
+The menu's own drawing, kept for the key test, the boot logo's picture, recovery, the installer and the
+fatal-error screen. Its frame has a title bar (y 0–23) with the name in title case at x 8 and the four
+squares, nine body rows of 56 columns (y 33 + 19 × row, from x 16), and a status bar (y 202–221) with the
+status words and `waffle-boot v<version>`; it is drawn in Spleen 8 × 16 alone. A key digit is a key
+badge: an amber cell of 16 × 16, its corners left out, the digit in bold black.
+
+Recovery's screens are drawn by the front (`src/front/`), which holds its own copy of the red title bar
+and the status bar; a unit test keeps the copy equal to the menu's, pixel for pixel. A slot line is drawn
+in parts: the slot's name and, for `WB` and a known `TE` build, its version in the title bar's font; the
+bootloader type (`WB`, `TE`, `??`) as a chip filled dark gray with light text; then the state chips,
+outlined in the color of their meaning (`checked` green, `check failed` red, `tried`, `running` and
+`being written` amber, `boot slot` gray). On every way into recovery, `Loading recovery menu...` shows
+under the logo until its first frame.
+
+### Line styles
+
+The menu writes every screen as console lines, which the view reads and the console look draws.
+`tests/vectors/s15/ui/` writes a line as `style:text`; a line with no style is `text`. In the text, a tab
+(`\t`) separates the parts of a line, and a backquote (`` ` ``) starts and ends an amber span in a `keys`
+line, an item's hint and a step's label.
+
+| Style | Text | In the view | In the console look |
+| --- | --- | --- | --- |
+| `text`, `dim`, `head` | anything | a text row, a dim row, a heading | white, gray, amber |
+| `keys` | a sentence naming keys | its keys become soft keys; the rest a dim row | gray, the spans amber, a digit a key badge |
+| `item` | `D Label` or `D Label\tHint` | an item: its icon, label and value (a switch for `On` and `Off`) | the key badge, the label white, the hint gray at the right |
+| `item-on` | as `item` | the value in the danger color | the hint red |
+| `armed` | as `item` | the item's sheet, its bar filling | the whole row red |
+| `back` | `8 Back to <Screen>` | M1's `Back` | the key badge, the label gray |
+| `pick`, `pick-on`, `pick-off` | `D Label\tDetail\tNo` | a row of the selection, its state a chip | indented, the state left of the badge |
+| `ok`, `warn`, `error` | a sentence | a check or a warning sign, the sentence in its color | a `+` or a `!`, the sentence in its color |
+| `kv` | `Key\tValue` or `Key\tValue\tKey\tValue` | a key and its value | keys gray, values white |
+| `step-run`, `step-ok`, `step-skip`, `step-fail` | `Label\tStatus` | a step: a dot and a bar, a check, a dash or a cross | `>`, `+`, `-` or `x`, the status in its color |
+
+A tab means something only in the styles with parts; elsewhere it shows as `?`. The log gets the text with
+the backquotes removed and each separating tab written as two spaces.
 
 ## Writing
 
 - **Spelling.** US English: `Color`, `gray`.
-- **Capitals.** Screen names in the title bar are title case
-  (`Content Packs`). Everything else is sentence case: the first word and
-  proper names only (`Remove content packs`, `Factory reset`).
-  Abbreviations stay in capitals (DSP, BLE, USB, MTP, OS, TE, OP-XY);
-  `waffle-boot` is always written so.
-- **Key names** are lower case inside a sentence and set in amber, a
-  digit as a key badge: `` `1` Save (hold to select)   `8` Cancel ``.
-- **Length.** A line is at most 56 characters; an item's label and hint
-  together at most 51. Shorter is better: say one thing per line.
-- **Punctuation.** Items, hints and headings carry no full stop; sentences
-  do. `!` only in `Done!`.
-- **Values** (versions, serials, pack names) are shown as they are, never
-  re-cased.
+- **Capitals.** Screen names are title case (`Content Packs`). Everything else is sentence case: the
+  first word and proper names only (`Remove content packs`, `Factory reset`). Abbreviations stay in
+  capitals (DSP, BLE, USB, MTP, OS, TE, OP-XY); `waffle-boot` is always written so.
+- **Key names** in a `keys` line are set in backquotes: `` `6` Restart   `8` Cancel ``. The view shows them
+  as soft keys and leaves the digits out.
+- **Length.** A console line is at most 56 characters; an item's label and hint together at most 51.
+  Shorter is better: say one thing per line.
+- **Punctuation.** Items, hints and headings carry no full stop; sentences and help lines do. `!` only in
+  `Done!`.
+- **Values** (versions, serials, pack names) are shown as they are, never re-cased.
 
 ## Menus and keys
 
@@ -180,29 +183,29 @@ them and their exclusions needs no sign-off.
 
 ### Rules
 
-- Items are numbered with the digit that chooses them (S-15.011), in digit order. Gaps are fine, and a
-  digit keeps its meaning wherever it is shown.
-- Digit 8 leaves a screen: every screen below the main screen that a key leaves is left with 8, as
-  `8 Back to <the screen it returns to>`, or `8 Cancel` where it declines what the screen asks. No screen
-  is left with "any key". A screen with something under way goes back only once nothing is (the upgrade
-  screen, S-15.103).
+- Every item has the digit that chooses it (S-15.011), in digit order; gaps are fine, and a digit keeps
+  its meaning wherever it is shown. The number keys choose items as before, but no screen names them:
+  the view shows no digit.
+- Digit 8 leaves a screen: every screen below a tab's page that a key leaves is left with 8, as
+  `8 Back to <the screen it returns to>`, or `8 Cancel` where it declines what the screen asks; in the
+  view it is M1's `Back` or `Cancel`. No screen is left with "any key". A screen with something under
+  way goes back only once nothing is (the upgrade screen, S-15.103).
 - Whatever removes, erases, formats or overwrites, and turning Protected writes on, is confirmed by one
-  rule: the item's own key held for 5 s. The items it confirms carry one hint, `Hold to select`, on a
-  `dim` line under them. Its key down starts the hold: its row turns `armed`, with no hint, and the last
-  row is a bar that fills, with the seconds left (`Release to cancel`). Held the whole 5 s, the action
-  runs once, and the key's release does nothing more. Released earlier, or any other key down, only
-  cancels and draws the screen as it was. A knob click never starts a hold, and the white knob confirms
-  nothing. Where the item names its hold in its label as `(hold to select)` (`1 Install selected (hold to
-  select)`, S-15.116, `2 Turn on (hold to select)`, `1 Allow (hold to select)`), it has no hint and no
-  line under it, armed or not.
+  rule: a key held for 5 s. In the view that key is M4, on the item's sheet; with the number keys it is
+  the item's own digit. Held the whole 5 s, the action runs once, and the key's release does nothing
+  more. Released earlier, M1 pressed, or any other key down, only cancels and draws the screen as it
+  was.
+- A knob's click or turn never starts or confirms a hold: a click opens the sheet at most, and the
+  white knob confirms nothing.
 - A factory reset is always confirmed, from every menu that offers it.
 - Keys pressed before the boot menu's first screen, while `Loading boot menu...` shows among them, do
   nothing, and a key still down when it opens acts only after it has been let go and pressed again
-  (S-15.013).
+  (S-15.013). Knob turns made before the first screen do nothing.
 - The result of a removal or a reset is a view of its own, left with 8 alone.
-- A setting shows its state as the item's hint (`Off`, or `On`, in red where it needs care).
-- Keys that are not items are named in a `keys` line on the screen that reads them, not in the status
-  bar.
+- A setting shows its state as the item's value (`Off`, or `On`, in the danger color where it needs
+  care).
+- Keys that are not items are named in a `keys` line on the screen that reads them; the view shows them
+  as soft keys.
 
 ### Exclusions
 
@@ -215,22 +218,23 @@ them and their exclusions needs no sign-off.
 
 ## Current layout
 
-A description of the screens as they are now, free to change within the rules above.
+A description of the screens as they are now, free to change within the rules above. The digits are the
+number keys; the view shows the items without them.
 
 | Screen | Items |
 | --- | --- |
-| Main Menu | 1 Install firmware, 2 Settings, 3 Developer menu (while developer mode is on), 4 and the help key Device Info, 5 System, 6 OS files (no item where the board lists none, as in the test OS); then 7 Continue to OS at the bottom, set apart by a blank row or by the failed-start notice. With the developer menu and a notice the blank row over the items goes, so that nine rows hold them |
+| Main Menu (Boot) | 1 Install firmware (the Install tab), 2 Settings (the Settings tab), 3 Developer menu (while developer mode is on), 4 and the help key Device Info, 5 System (the System tab), 6 OS files (no item where the board lists none, as in the test OS), 7 Continue to OS; the failed-start notice above 7 when this boot's start failed |
 | OS Files | 1 to 7 the OS files of `/os`, each with its size, in name order (a header says when there are more), 8 Back to Main Menu; an empty or unreadable folder says so |
 | OS File | 1 Install (hold to select), 2 Boot once, 5 Remove (hold to select), 8 Back to OS Files; Install is the OS write, and 8 on its result goes back to OS Files; a removal's result is a view left with 8 alone |
-| Device Info | 1 More (Device Info 2), 2 Battery, 8 Back to Main Menu; above them the failed start's `OS start` row, or else the unknown device's line, or a blank row; Device Info 2 names an unknown device on its `Device` row |
+| Device Info | 1 More (Device Info 2), 2 Battery, 8 Back to Main Menu; above them the failed start's `OS start` row, or else the unknown device's line |
 | Battery | 8 Back to Device Info alone; its rows are values, read again each second while it shows and drawn in place (not logged); without the fuel gauge's reads (the OP-1F) no capacity rows |
-| Settings | 1 Developer mode, 2 Protected writes, 3 Display, 4 Power (with power-settings, once the PSoC has answered its read this start; not opened by the white knob), 5 MTP target (with mtp-two-items), 6 Start in boot menu, 7 Host link (`On, no hold` in red while Developer's 4 is on; `On, trusted` in red while a trusted session is live, before `On, no hold`); a blank row above 8 while the items leave room for a line under them |
-| Power | 1 Confirm power-on every boot (`On` in red), with three `dim` lines under it (`(confirmed with key E5)`, and the one-time E5 hold when turning off, over two lines), 2 Auto power-off (`Off`, `15 min`, `30 min`, `1 hour`, one step per press), with a `dim` line under it, 8 Back to Settings; saved with Settings' items |
-| Display | 3 Color, 6 Boot logo (its state as the hint: `Built-in`, `Custom`, `No room`, `Unavailable`; the last two open nothing; no item without the logo's store, as in the test OS), 8 Back to Settings; Color is saved with Settings' items |
+| Settings | 1 Developer mode, 2 Protected writes, 3 Display, 4 Power (with power-settings, once the PSoC has answered its read this start; not opened by the white knob), 5 MTP target (with mtp-two-items), 6 Start in boot menu, 7 Host link (`On, no hold` in the danger color while Developer's 4 is on; `On, trusted` while a trusted session is live) |
+| Power | 1 Confirm power-on every boot, 2 Auto power-off (`Off`, `15 min`, `30 min`, `1 hour`, one step per press), 8 Back to Settings; saved with Settings' items |
+| Display | 3 Color scheme (`Amber`, `Mono`, `Paper`, `Night`, the next at each press), 5 Font (`Smooth`, `Spleen`), 6 Boot logo (its state as the value: `Built-in`, `Custom`, `No room`, `Unavailable`; the last two open nothing; no item without the logo's store, as in the test OS), 8 Back to Settings; knob 2 steps Color scheme and Font either way; both are saved with Settings' items |
 | Protected Writes | 2 Turn on (hold to select), 8 Back to Settings; off again after every restart; while it is on, Settings' 2 turns it off at once |
 | System | 1 Key test, 2 Reset volume calibration, 3 Remove content packs (when there are packs), 5 Format drive, 7 Factory reset (6 is no item); the format is shown on every unit, whatever developer mode is |
-| Boot Logo | 5 Remove (`Hold to select`, while one is stored), 8 Back to Display; the disk offered, a picture dropped and ejected opens its view: 1 Save (hold to select) saves it, 8 cancels; the result is a view left with 8 alone |
-| Developer | 2 MTP file transfer (one item, its interface the MTP target's; 8 turns MTP off), 3 Start /os.ldr once (does not write), 4 Host link without hold (this start alone, the unit's key alone; `On` in red), 5 Write /os.ldr to boot partition, 6 Restart, 7 Trusted key (`Set` or `None`); it offers no reset |
+| Boot Logo | 5 Remove (hold to select, while one is stored), 8 Back to Display; the disk offered, a picture dropped and ejected opens its view: 1 Save (hold to select) saves it, 8 cancels; the result is a view left with 8 alone |
+| Developer | 2 MTP file transfer (one item, its interface the MTP target's; 8 turns MTP off), 3 Start /os.ldr once (does not write), 4 Host link without hold (this start alone, the unit's key alone), 5 Write /os.ldr to boot partition, 6 Restart, 7 Trusted key (`Set` or `None`); it offers no reset |
 | Trusted Key | No key: 8 Back to Developer. A key set: 5 Forget key (hold to select; its result a view left with 8 alone), 8 Back to Developer. A key offered by a computer: 1 Trust (hold to select), 8 Cancel, no timeout; the unit's own keys alone |
 | Host Link | 1 Allow (hold to select), 8 Cancel; 60 s with no key cancels; the unit's own keys alone |
 | Backplane Link, Backplane Reset | A computer's PSoC request: 8 Cancel during its 15 s countdown, the unit's own key alone, no hold (the keys come from the PSoC); then, for the link, a screen with no key while the computer has it |
@@ -240,140 +244,129 @@ A description of the screens as they are now, free to change within the rules ab
 ## Behavior
 
 - Start in boot menu is off by default. On, every start that would boot the OS opens the boot menu
-  instead (S-15.175), but the one start after Continue to the OS, after the developer menu's start
-  of `/os.ldr` once, or after an OS file's Boot once. It is kept with the other settings in the running slot's settings sector in the SPI
-  flash; when it cannot be saved, Settings says so and the item shows what the next start will read.
+  instead (S-15.175), but the one start after Continue to the OS, after the developer menu's start of
+  `/os.ldr` once, or after an OS file's Boot once. It is kept with the other settings in the running
+  slot's settings sector in the SPI flash; when it cannot be saved, Settings says so and the item shows
+  what the next start will read.
 - Continue to the OS restarts the unit, and that one start boots the OS even with Start in boot menu on
   (S-15.190). The main screen's 7, the 6 Restart offered after an install that completed, after a
   canceled selection and after an OS write that succeeded, and a host's request (`continue-os`,
   S-10c.076) start it; elsewhere on the developer menu 6 is the plain restart, which repeats this boot's
-  reason. It opens no screen of its own: a line under the screen it was chosen on says that the unit
-  is restarting to start the OS, and from then no key acts.
-- Start `/os.ldr` once restarts the unit, and that one start boots the OS from the drive's `/os.ldr`
-  even with Start in boot menu on (S-15.194, S-04.014); it writes nothing to the eMMC. Like Continue
-  to the OS it opens no screen of its own: a line under the screen it was chosen on (for a host's
-  request, the screen showing) says that the unit is restarting to start it, and from then no key acts.
+  reason. It opens no screen of its own: a line under the screen it was chosen on says that the unit is
+  restarting to start the OS, and from then no key acts.
+- Start `/os.ldr` once restarts the unit, and that one start boots the OS from the drive's `/os.ldr` even
+  with Start in boot menu on (S-15.194, S-04.014); it writes nothing to the eMMC. Like Continue to the OS
+  it opens no screen of its own.
 - An OS file's Boot once is Start `/os.ldr` once for that file (S-15.204): the restart names the file's
   place in the list (S-04.072), the next start lists `/os` again and loads the file at that place
   (S-05.044), and DSP2 finds its copy among the files of `/os` by its length and CRC (S-09.083).
-- The OS write has its own screen: its steps and their progress, and on a failure the reason and what
-  the eMMC was left with. 8 goes back to where it began (the developer menu, or for a host's write the
-  screen it began on); after a success 6 restarts into the OS.
+- The OS write has its own screen: its steps and their progress, and on a failure the reason and what the
+  eMMC was left with. 8 goes back to where it began; after a success 6 restarts into the OS.
 - The upgrade screen's disk form has a back line, and no key there sets Protected writes or starts a
   scan: a scan starts only when the host releases the disk. A host install after reason 40, whose screen
   has no way back, runs with Protected writes off.
 - Developer mode is off by default. It shows the developer menu and adds the USB serial port.
-- The color setting is off by default on the OP-XY and on by default on the OP-1F; off draws in gray (S-15.173).
+- Color scheme is Mono by default on the OP-XY and Amber on the OP-1F; Font is Smooth by default. The
+  look follows the settings at once when they change.
 - The settings are kept per slot in the SPI flash, each at its default when the slot's settings sector
   holds no valid record for the image it runs (S-15.172).
 - The main screen shows the failed-start notice only when this boot's start of the OS failed (S-15.163):
-  under items 1 to 5 and above 7, `The OS could not be started.` and a `   Reason: …` line; for an image
-  marked encrypted the OS-reinstall line is its reason (S-15.161). Device Info then gives the failed step
-  on its `OS start` row, in place of the blank row above `8 Back to Main Menu`.
+  `The OS could not be started.` and a `   Reason: …` line; for an image marked encrypted the
+  OS-reinstall line is its reason (S-15.161). Device Info then gives the failed step on its `OS start`
+  row.
+- The view's motion is off while a long operation holds the keys, a scan or an install runs, or a
+  computer's request holds the host link: each move is then drawn at once in its last place.
 
 ## The key test
 
-One box per key on a grid of the device's front (17 columns, 6 rows, the four
-knob clicks 2 × 2), with faint outlines where the speaker, the volume knob and
-the display are. A box is dark gray (`4A49` outline, `1082` inside) until its
-key is confirmed, amber while the key is held (`FE06` outline, `ED04` inside),
-and light gray once confirmed (`EF5D` outline, `BDD7` inside).
+One box per key on a grid of the device's front (17 columns, 6 rows, the four knob clicks 2 × 2), with
+faint outlines where the speaker, the volume knob and the display are. A box is dark gray (`4A49`
+outline, `1082` inside) until its key is confirmed, amber while the key is held (`FE06` outline, `ED04`
+inside), and light gray once confirmed (`EF5D` outline, `BDD7` inside). It keeps the console look in
+every scheme.
 
 ## The hand-over frame
 
-The one frame shown while the OS loads, until the OS draws its own
-(S-15.132). It has no title bar, rule or status words. Sixteen 14 × 14
-step squares stand in four groups of four across the middle (x 59–420,
-y 104–117): the first of each group white, the others a two-pixel faint
-outline. It carries no text: the name and version show only in the boot
-menu's and the recovery menu's bars.
+The one frame shown while the OS loads, until the OS draws its own (S-15.132). It has no title bar, rule
+or status words. Sixteen 14 × 14 step squares stand in four groups of four across the middle (x 59–420,
+y 104–117): the first of each group white, the others a two-pixel faint outline. It carries no text: the
+name and version show only in the boot menu's and the recovery menu's bars.
 
 <img src="../docs/ui/handover.png" width="480" alt="Hand-over frame">
 
-A boot logo stored on the unit ([Boot Logo](Boot-Logo)) takes the frame's
-place, as the front drew it at that start: the picture centered on its
-background, nothing over it. Its view on the unit, before a save, is the
-same picture with one line over its last rows: the sizes and the keys, or
-the hold's time left.
+A boot logo stored on the unit ([Boot Logo](Boot-Logo)) takes the frame's place, as the front drew it at
+that start: the picture centered on its background, nothing over it. Its view on the unit, before a save,
+is the same picture with one line over its last rows: the sizes and the keys, or the hold's time left.
 
-A build can show its own picture instead: `make image LOGO=<file>.png`,
-with a PNG of exactly 480 × 222 pixels, shown alone with nothing drawn
-over it. Colors convert as in the table above; translucent pixels blend
-onto black. The picture is stored as runs of one color, so flat areas
-cost little, while gradients, photos and dithering may not fit
+A build can show its own picture instead: `make image LOGO=<file>.png`, with a PNG of exactly 480 × 222
+pixels, shown alone with nothing drawn over it. Translucent pixels blend onto black. The picture is
+stored as runs of one color, so flat areas cost little, while gradients, photos and dithering may not fit
 (`tools/png2logo.py` refuses one over 160 KiB).
 
 ## The screens
 
-Rendered by `tools/ui-shots.sh` from `tools/ui_shots.c`, at the
-panel's own size, with the color off. Two things are in color: Settings with
-the color on, as an example, and recovery, which the setting does not
-reach. `tour.gif` shows a few of them in turn, for the README. They show the
-tree's version (recovery's other slot one patch older, an offered upgrade one
-newer), and each PNG carries it: after `make bump-version`, redraw them, or
-`make check` fails (`tools/ui_shots.py --check`).
+Rendered by `tools/ui-shots.sh` from `tools/ui_shots.c`, at twice the panel's size. `tour.gif` shows a
+few of them in turn, for the README. They show the tree's version, and each PNG carries it: after
+`make bump-version`, redraw them, or `make check` fails (`tools/ui_shots.py --check`).
+
+### The boot menu
 
 | | |
 | --- | --- |
-| <img src="../docs/ui/main.png" width="480" alt="Main Menu"> | <img src="../docs/ui/main-states.png" width="480" alt="Main Menu with every state"> |
-| Main Menu | developer mode on, the second processor absent, the OS to reinstall, protected writes on |
-| <img src="../docs/ui/settings.png" width="480" alt="Settings"> | <img src="../docs/ui/settings-color.png" width="480" alt="Settings, color on"> |
-| Settings | Settings with the color on |
-| <img src="../docs/ui/option.png" width="480" alt="Protected Writes"> | <img src="../docs/ui/option-held.png" width="480" alt="Protected Writes, 2 held"> |
-| Protected Writes, from Settings' 2 while it is off | its 2 held for 2 of the 5 s |
-| <img src="../docs/ui/system.png" width="480" alt="System"> | <img src="../docs/ui/system-armed.png" width="480" alt="Factory reset held"> |
-| System, with content packs | the factory reset, 7 held for 2 of the 5 s |
-| <img src="../docs/ui/info.png" width="480" alt="Device Info"> | <img src="../docs/ui/keytest.png" width="480" alt="Key Test"> |
-| Device Info | Key Test, one key down, one tested |
-| <img src="../docs/ui/packs.png" width="480" alt="Content Packs"> | <img src="../docs/ui/developer.png" width="480" alt="Developer"> |
-| Content Packs, pack 1's removal held for 2 of the 5 s | Developer |
-| <img src="../docs/ui/trusted-key.png" width="480" alt="Trusted Key"> | <img src="../docs/ui/trusted-key-set.png" width="480" alt="Trusted Key, a key saved"> |
-| Trusted Key, a computer's offer | the key saved with 1 held |
-| <img src="../docs/ui/format.png" width="480" alt="Format Drive"> | <img src="../docs/ui/upgrade-wait.png" width="480" alt="Install Firmware"> |
-| Format Drive | Install Firmware, waiting for a package |
-| <img src="../docs/ui/upgrade-run.png" width="480" alt="Installing"> | <img src="../docs/ui/upgrade-done.png" width="480" alt="Done"> |
-| a run in progress | a run done: the BLE installed, its bootloader already installed, the backplane left at `No` |
-| <img src="../docs/ui/upgrade-failed.png" width="480" alt="Failed"> | <img src="../docs/ui/upgrade-select.png" width="480" alt="The parts of a package"> |
-| a run failed | the parts of a package, as the list opens: every row at `No` |
-| <img src="../docs/ui/upgrade-picked.png" width="480" alt="Parts chosen"> | <img src="../docs/ui/upgrade-held.png" width="480" alt="Install selected held"> |
-| two parts at `Yes`, the bootloader among them; a row that cannot be picked, up to date | 1 held for 2 of the 5 s |
-| <img src="../docs/ui/approve.png" width="480" alt="Host Link"> | <img src="../docs/ui/approve-held.png" width="480" alt="Host Link, 1 held"> |
-| Host Link: a computer asks for the session (APPROVE) | its 1 held for 2 of the 5 s |
-| <img src="../docs/ui/main-failed.png" width="480" alt="The OS not started"> | <img src="../docs/ui/info-failed.png" width="480" alt="Device Info after it"> |
-| Main Menu: the start failed when the second processor stopped answering | Device Info: the step, the request and where it broke |
-| <img src="../docs/ui/system-lost.png" width="480" alt="System, the slave lost"> | <img src="../docs/ui/upgrade-canceled.png" width="480" alt="Nothing installed"> |
-| System while the second processor does not answer | the selection canceled: nothing installed, 6 restarts, 8 goes back |
-| <img src="../docs/ui/upgrade-sig-prompt.png" width="480" alt="The signature does not match"> | <img src="../docs/ui/upgrade-signed.png" width="480" alt="A valid package's parts"> |
-| a package whose signature does not match: 1 held goes on to its parts, 8 cancels | a package with a valid signature: `Signed by TE` under the list |
-| <img src="../docs/ui/oswrite-run.png" width="480" alt="Write OS"> | <img src="../docs/ui/continue-restarting.png" width="480" alt="Restarting into the OS"> |
-| Write OS (developer menu, 5), the write running | Continue to the OS: the restarting line under the screen it was chosen on |
-| <img src="../docs/ui/oswrite-done.png" width="480" alt="Write OS done"> | <img src="../docs/ui/oswrite-failed.png" width="480" alt="Write OS failed"> |
-| the OS written, 8 back to the developer menu | the OS write failed: the step, the reason, what the eMMC was left with |
-| <img src="../docs/ui/os-files.png" width="480" alt="OS Files"> | <img src="../docs/ui/os-file-held.png" width="480" alt="OS File, Install held"> |
-| OS Files, from the main screen's 6 | an OS file, its Install held for 2 of the 5 s |
-| <img src="../docs/ui/info2.png" width="480" alt="Device Info 2"> | <img src="../docs/ui/recovery-loading.png" width="480" alt="Loading recovery menu..."> |
-| Device Info 2, from Device Info's 1: the start log | the line under the logo on the way into recovery |
-| <img src="../docs/ui/recovery.png" width="480" alt="Recovery"> | <img src="../docs/ui/recovery-slots.png" width="480" alt="Recovery: slots"> |
-| Recovery, connected | the slot menu (1, `Change the boot slot (optional)`) |
-| <img src="../docs/ui/recovery-confirm.png" width="480" alt="Recovery: confirm"> | <img src="../docs/ui/recovery-countdown.png" width="480" alt="The countdown"> |
-| a try confirmed with 1 held for 3 of the 5 s | the countdown before a write from a computer |
-| <img src="../docs/ui/recovery-receiving.png" width="480" alt="Receiving"> | <img src="../docs/ui/recovery-writing.png" width="480" alt="Writing"> |
-| an image for slot 2 arriving | slot 2 being written |
+| <img src="../docs/ui/view-boot.png" width="480" alt="Boot"> | <img src="../docs/ui/view-install.png" width="480" alt="Install"> |
+| Boot, the main screen (M1) | Install (M2) |
+| <img src="../docs/ui/view-settings.png" width="480" alt="Settings"> | <img src="../docs/ui/view-system.png" width="480" alt="System"> |
+| Settings (M3) | System (M4) |
+| <img src="../docs/ui/view-display.png" width="480" alt="Display"> | <img src="../docs/ui/view-display-font.png" width="480" alt="Display, Paper and Spleen"> |
+| Display, from Settings: Color scheme, Font and the boot logo | knob 2 stepped the scheme to Paper and the font to Spleen |
+| <img src="../docs/ui/view-settings-mono.png" width="480" alt="Settings in Mono"> | <img src="../docs/ui/view-settings-paper.png" width="480" alt="Settings in Paper"> |
+| Mono, the OP-XY's default | Paper |
+| <img src="../docs/ui/view-settings-night.png" width="480" alt="Settings in Night"> | <img src="../docs/ui/view-settings-spleen.png" width="480" alt="Settings in Spleen"> |
+| Night | Amber with the Spleen font |
+| <img src="../docs/ui/view-power.png" width="480" alt="Power"> | <img src="../docs/ui/view-protected.png" width="480" alt="Protected writes on"> |
+| Power | protected writes on: the header says so |
+| <img src="../docs/ui/view-result.png" width="480" alt="A factory reset's result"> | <img src="../docs/ui/view-format.png" width="480" alt="Format Drive"> |
+| the factory reset's result, left with Back alone | Format Drive |
+| <img src="../docs/ui/view-info.png" width="480" alt="Device Info"> | <img src="../docs/ui/view-developer.png" width="480" alt="Developer"> |
+| Device Info | Developer |
+| <img src="../docs/ui/view-os-files.png" width="480" alt="OS Files"> | <img src="../docs/ui/view-os-file.png" width="480" alt="OS File"> |
+| OS Files | an OS file |
+| <img src="../docs/ui/view-upgrade-wait.png" width="480" alt="Waiting for a package"> | <img src="../docs/ui/view-upgrade-select.png" width="480" alt="The parts of a package"> |
+| Install Firmware, waiting for a package | the parts of a package: a click sets the selected row to Yes |
+| <img src="../docs/ui/view-upgrade-held.png" width="480" alt="Install selected held"> | <img src="../docs/ui/view-upgrade-run.png" width="480" alt="A run"> |
+| Install selected, M4 held on its sheet | a run in progress |
+| <img src="../docs/ui/view-upgrade-done.png" width="480" alt="Done"> | <img src="../docs/ui/view-upgrade-failed.png" width="480" alt="Failed"> |
+| a run done | a run failed: no soft key, so no bar |
+| <img src="../docs/ui/view-approve.png" width="480" alt="Host Link"> | <img src="../docs/ui/view-trusted-key.png" width="480" alt="Trusted Key"> |
+| Host Link: a computer asks for the session | Trusted Key, a computer's offer |
+| <img src="../docs/ui/view-system-spleen.png" width="480" alt="System in Spleen"> | <img src="../docs/ui/view-starting.png" width="480" alt="Starting the OS"> |
+| System in the Spleen font | restarting into the OS: no key acts |
+
+### The console look
+
+| | |
+| --- | --- |
+| <img src="../docs/ui/keytest.png" width="480" alt="Key Test"> | <img src="../docs/ui/logo-view.png" width="480" alt="A picture before its save"> |
+| Key Test, one key down, one tested | a picture dropped on the disk, as the start will show it |
+| <img src="../docs/ui/recovery-loading.png" width="480" alt="Loading recovery menu..."> | <img src="../docs/ui/recovery.png" width="480" alt="Recovery"> |
+| the line under the logo on the way into recovery | Recovery, connected |
+| <img src="../docs/ui/recovery-slots.png" width="480" alt="Recovery: slots"> | <img src="../docs/ui/recovery-confirm.png" width="480" alt="Recovery: confirm"> |
+| the slot menu (1, `Change the boot slot (optional)`) | a try confirmed with 1 held for 3 of the 5 s |
+| <img src="../docs/ui/recovery-countdown.png" width="480" alt="The countdown"> | <img src="../docs/ui/recovery-receiving.png" width="480" alt="Receiving"> |
+| the countdown before a write from a computer | an image for slot 2 arriving |
+| <img src="../docs/ui/recovery-writing.png" width="480" alt="Writing"> | <img src="../docs/ui/recovery-keep.png" width="480" alt="Recovery: slots after a trial"> |
+| slot 2 being written | the slot menu after slot 2's trial start came up: 3 keeps it, no 2 |
 | <img src="../docs/ui/recovery-te.png" width="480" alt="A TE slot"> | <img src="../docs/ui/recovery-unknown.png" width="480" alt="An unknown slot"> |
 | slot 2 holds `TE v1000.0.20` | slot 2 holds `??` |
-| <img src="../docs/ui/recovery-keep.png" width="480" alt="Recovery: slots after a trial"> | <img src="../docs/ui/logo.png" width="480" alt="Boot Logo"> |
-| the slot menu after slot 2's trial start came up: 3 keeps it, no 2 | Boot Logo (Display, 6) with a logo stored: the disk offered, 5 held removes it |
-| <img src="../docs/ui/logo-view.png" width="480" alt="A picture before its save"> | <img src="../docs/ui/display.png" width="480" alt="Display"> |
-| a picture dropped on the disk, as the start will show it: 1 held saves it, 8 cancels | Display, from Settings' 3: the color and the boot logo |
-| <img src="../docs/ui/battery.png" width="480" alt="Battery"> | <img src="../docs/ui/power.png" width="480" alt="Power"> |
-| Battery, from Device Info's 2: discharging, with the fuel gauge's capacities | Power, from Settings' 4: Auto-off at 30 min |
+| <img src="../docs/ui/installer-ready.png" width="480" alt="The installer"> | <img src="../docs/ui/installer-checks.png" width="480" alt="The installer's checks"> |
+| the installer image | its checks |
 
 ## Adding a screen
 
-1. Give it a title-case name for the title bar.
-2. Fit its lines into nine rows of 56 columns in the styles above; if they
-   do not fit, split the screen or reword, never shrink the font.
-3. Put its items in digit order, with `8 Back to …` last.
-4. Write its lines into the code (`src/core/ui/menu.c`) and its test data
-   (`tests/vectors/s15/ui/screens.json`), and render it with
-   `tools/ui-shots.sh` to check it by eye.
+1. Give it a title-case name.
+2. Write its lines in the styles above into the code (`src/core/ui/menu.c`), its items in digit order
+   with `8 Back to …` last, and their test data (`tests/vectors/s15/ui/screens.json`).
+3. Give each item an entry in the view's table (`src/core/ui/view.c`): its icon, its section, a help line
+   of at most 50 characters, and for an item a hold confirms, the sheet's question.
+4. Render it with `tools/ui-shots.sh` and check it by eye in each scheme and both fonts; if it does not
+   fit, split the screen or reword, never shrink the font.

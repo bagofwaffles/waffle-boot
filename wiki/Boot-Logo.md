@@ -2,11 +2,11 @@ Your own picture in place of the built-in logo, from the first frame of every st
 screen. It is kept in the SPI flash with the image of the slot the unit runs, like the settings, and a
 firmware install removes it.
 
-<img src="../docs/ui/logo.png" width="480" alt="Boot Logo"> <img src="../docs/ui/logo-view.png" width="480" alt="A picture shown before it is saved">
+<img src="../docs/ui/view-display.png" width="480" alt="Display, with the Boot logo row"> <img src="../docs/ui/logo-view.png" width="480" alt="A picture shown before it is saved">
 
 ## Putting one on
 
-1. Open the boot menu, then **2 Settings**, **3 Display** and **6 Boot logo**. The unit offers an empty USB disk.
+1. Open the boot menu, then the **Settings** tab (M3), **Display** and **Boot logo**. The unit offers an empty USB disk.
 2. Copy **one** PNG file to the disk and eject it. Files whose names start with a dot (a computer adds
    some) are left alone; anything that is not a `.png` is ignored.
 3. About 2 s later the unit shows the picture as the start will show it, with its size and the free space
@@ -35,13 +35,13 @@ saves nothing.
 
 The picture goes in the free part of the slot, between the end of the bootloader image and the slot's
 settings sector ([Flash Layout](Flash-Layout-and-Write-Safety#the-areas)), so the room depends on the
-image's size. The Boot Logo screen and Device Info 2 (`Boot logo`) show it. An image that reaches that sector
+image's size. The Boot Logo screen and Device Info's More page (`Boot logo`) show it. An image that reaches that sector
 leaves none, and the item shows `No room`.
 
 ## Removing it
 
-**2 Settings**, **3 Display**, **6 Boot logo**, then **hold 5** (`Remove`, `Hold to select`). The next start shows the built-in logo. A
-factory reset (System, 7) removes it too, with the settings. Installing
+**Settings**, **Display**, **Boot logo**, then choose **Remove** and hold **M4** for 5 s on its sheet. The next start shows the built-in logo. A
+factory reset (System, Factory reset) removes it too, with the settings. Installing
 firmware to a slot (with the installer, recovery, `wbrecover.py`, the browser page or an install from the
 boot menu) removes that slot's picture as well; each slot keeps its own, and nothing carries over.
 

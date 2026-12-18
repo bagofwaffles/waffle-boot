@@ -211,7 +211,7 @@ It does not make the eMMC size check; that one is made on the unit.
 
 The file's name must contain `tfw`, in lower case, and must not start with `.`. The unit takes the first such
 file in the disk's top folder. Then follow [Updating the OS](Updating-the-OS#steps): the unit lists the
-package's parts, and writes the OS only when **2 Main DSP** is set to `Yes`.
+package's parts, and writes the OS only when **Main DSP** is set to `Yes`.
 
 ## Refusal reasons
 

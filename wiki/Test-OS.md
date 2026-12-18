@@ -23,10 +23,10 @@ it at `0x800000` bytes, the most a unit loads. The test OS's code is in `src/tes
 ## Loading it
 
 The bootloader on the unit must offer a write of `os.ldr` from its yaffs2 volume (the internal drive) to the
-inactive boot partition, as waffle-boot's developer menu does (**5 Write /os.ldr to boot partition**;
+inactive boot partition, as waffle-boot's developer menu does (**Write /os.ldr to boot partition**;
 S-15.092 to S-15.094; S-15.170 says how to reach it).
 
-1. Turn MTP on in that menu (developer menu, 2), quit any other MTP client, and copy the stream as
+1. Turn MTP on in that menu (developer menu, MTP file transfer), quit any other MTP client, and copy the stream as
    `os.ldr` (needs libusb):
 
        python3 tools/mtpcp.py put build/bf703-testos/waffle-test-gpio.ldr

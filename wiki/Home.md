@@ -12,7 +12,7 @@ firmware. License: GPL-2.0-or-later.
 **Install: [Waffle Iron](https://bagofwaffles.github.io/waffle-iron/) puts waffle-boot on a unit, from
 Chrome or Edge on a computer over USB.**
 
-<img src="../docs/ui/main.png" width="480" alt="The boot menu's main screen">
+<img src="../docs/ui/view-boot.png" width="480" alt="The boot menu's main screen, Boot">
 
 ## Start here
 
