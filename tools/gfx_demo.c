@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * Draws a sheet of the boot menu's drawing layer (waffle/ui/gfx.h) for
- * each color scheme and font, through the display's own draw ops, to check
+ * each color scheme, through the display's own draw ops, to check
  * the faces, icons, corners and the clip by eye. Host only; not part of
  * the image. tools/gfx-demo.sh builds and runs it.
  *
  *     gfx-demo <directory>
  *
- * Each <directory>/gfx-<scheme>-<font>.raw is a frame window as
+ * Each <directory>/gfx-<scheme>.raw is a frame window as
  * tools/ui_shots.c writes one.
  */
 #include <stdio.h>
