@@ -358,7 +358,7 @@
    },
    {
     "name": "device.knob.counts_per_step",
-    "OP-XY": 1,
+    "OP-XY": 2,
     "OP-1F": null
    }
   ],
@@ -393,10 +393,6 @@
   ],
   [
    "device.knob.sign",
-   "OP-XY"
-  ],
-  [
-   "device.knob.counts_per_step",
    "OP-XY"
   ]
  ],

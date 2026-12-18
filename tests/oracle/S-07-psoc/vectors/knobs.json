@@ -4,7 +4,7 @@
   "OP-XY": {
    "count": 4,
    "sign": 1,
-   "per_step": 1
+   "per_step": 2
   },
   "OP-1F": {
    "count": 0,
@@ -19,7 +19,7 @@
    "knobs": {
     "count": 4,
     "sign": 1,
-    "per_step": 1
+    "per_step": 2
    },
    "ops": [
     [
@@ -29,7 +29,7 @@
     [
      "take",
      1,
-     1
+     0
     ],
     [
      "take",
@@ -44,7 +44,7 @@
    "knobs": {
     "count": 4,
     "sign": 1,
-    "per_step": 1
+    "per_step": 2
    },
    "ops": [
     [
@@ -70,22 +70,22 @@
     [
      "take",
      1,
-     5
+     2
     ],
     [
      "take",
      2,
-     -2
+     -1
     ],
     [
      "take",
      3,
-     1
+     0
     ],
     [
      "take",
      4,
-     10
+     5
     ]
    ]
   },
@@ -95,7 +95,7 @@
    "knobs": {
     "count": 4,
     "sign": 1,
-    "per_step": 1
+    "per_step": 2
    },
    "ops": [
     [
@@ -158,7 +158,7 @@
    "knobs": {
     "count": 4,
     "sign": 1,
-    "per_step": 1
+    "per_step": 2
    },
    "ops": [
     [
@@ -183,7 +183,7 @@
     [
      "take",
      1,
-     5
+     2
     ]
    ]
   },
@@ -193,7 +193,7 @@
    "knobs": {
     "count": 4,
     "sign": 1,
-    "per_step": 1
+    "per_step": 2
    },
    "ops": [
     [
@@ -211,7 +211,7 @@
     [
      "take",
      1,
-     32766
+     16383
     ],
     [
      "msg",
@@ -228,7 +228,7 @@
     [
      "take",
      2,
-     -32766
+     -16383
     ],
     [
      "msg",

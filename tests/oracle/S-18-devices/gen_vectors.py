@@ -136,7 +136,7 @@ def profile():
     knobs = [
         _r('device.knob.count', 4, 0),
         _r('device.knob.sign', 1, None),
-        _r('device.knob.counts_per_step', 1, None),
+        _r('device.knob.counts_per_step', 2, None),
     ]
     screen = [
         _r('device.logo', {'as': 'S-15.132'}, {'free': True}),
@@ -147,8 +147,7 @@ def profile():
         # the knob's click among a digit's three keys (0 first)
         'digit_knob': {'OP-XY': 1, 'OP-1F': 2},
         'provisional': [['device.key.precomp', 'OP-1F'], ['device.key.recovery', 'OP-1F'],
-                        ['device.knob.count', 'OP-1F'], ['device.knob.sign', 'OP-XY'],
-                        ['device.knob.counts_per_step', 'OP-XY']],
+                        ['device.knob.count', 'OP-1F'], ['device.knob.sign', 'OP-XY']],
         # S-18.031 and S-05.023 / S-05.039: not rows of S-18.030, but per device all the same
         'device_id': {'OP-XY': 'xy', 'OP-1F': '1f', 'unknown': K.UNKNOWN_ID},
         'contract': {'OP-XY': 'XY-HANDOFF-2', 'OP-1F': '1F-HANDOFF-1'},

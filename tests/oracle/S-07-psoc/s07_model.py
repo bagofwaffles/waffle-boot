@@ -101,9 +101,9 @@ def key_status(payload):
 # ---- knobs (S-07.091) ----
 
 KNOB_LIMIT = 32767                  # a knob's counts not yet taken stay within +-KNOB_LIMIT
-# device.knob.count, device.knob.sign, device.knob.counts_per_step (S-18.030); sign and counts per step are
-# provisional on the OP-XY (Q-ENCPINS, Q-DETENT), and the OP-1F has no knob read (Q-PSOC-1F)
-KNOB_PROFILES = {'OP-XY': {'count': 4, 'sign': 1, 'per_step': 1}, 'OP-1F': {'count': 0, 'sign': 0, 'per_step': 0}}
+# device.knob.count, device.knob.sign, device.knob.counts_per_step (S-18.030); the sign is provisional on the
+# OP-XY (Q-ENCPINS), and the OP-1F has no knob read (Q-PSOC-1F)
+KNOB_PROFILES = {'OP-XY': {'count': 4, 'sign': 1, 'per_step': 2}, 'OP-1F': {'count': 0, 'sign': 0, 'per_step': 0}}
 
 
 def knob_turn(totals, knobs, payload):

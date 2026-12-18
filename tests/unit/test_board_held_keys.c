@@ -750,14 +750,14 @@ static void test_view_keys(void)
 	press(0x12);			/* digit 5, the MTP target */
 	CHECK(m.sv.menu.mtp_macos && m.sv.menu.screen == S15_SCR_SETTINGS);
 	sel = ui_view_selected(&m.sv.view);
-	knob(1, 1);
+	knob(1, 2);			/* a detent */
 	pass();
 	opxy_menu_knobs(&m);
 	CHECK(ui_view_selected(&m.sv.view) != sel);
 	/* a long call holds the keys: a turn meanwhile does nothing */
 	sel = ui_view_selected(&m.sv.view);
 	s15_menu_hold(&m.sv.menu);
-	knob(1, 1);
+	knob(1, 2);
 	CHECK(s07_service_pass(&m.psoc) == S07_OK);
 	opxy_menu_knobs(&m);
 	CHECK(ui_view_selected(&m.sv.view) == sel);

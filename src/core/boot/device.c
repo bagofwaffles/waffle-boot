@@ -108,9 +108,8 @@ const struct wb_device wb_device_opxy = {
 		/* SPEC-Q: Q-ENCPINS: whether a clockwise turn counts up is
 		 * not measured; read as up */
 		.sign = 1,
-		/* SPEC-Q: Q-DETENT: counts per detent (1, 2 or 4) not
-		 * measured; read as 1 */
-		.counts_per_step = 1u,
+		/* two counts a detent, from a unit */
+		.counts_per_step = 2u,
 	},
 };
 
