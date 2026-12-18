@@ -520,7 +520,8 @@ static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p
 		 const struct metrics *mt, int y0, int y1)
 {
 	const int view = y1 - y0;
-	int top[UI_VIEW_ROWS], h[UI_VIEW_ROWS], itop[UI_VIEW_ROWS];
+	const unsigned n = v->nrows;
+	int top[UI_VIEW_ROWS] = { 0 }, h[UI_VIEW_ROWS] = { 0 }, itop[UI_VIEW_ROWS] = { 0 };
 	int total, target, scroll, base;
 	struct ui_rect was;
 
@@ -563,7 +564,7 @@ static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p
 	if (total > view) {
 		int cut = 0;
 
-		for (unsigned i = 0; i < v->nrows; i++)
+		for (unsigned i = 0; i < n; i++)
 			if (top[i] + h[i] - target <= view && top[i] + h[i] > cut)
 				cut = top[i] + h[i];
 		y1 = y0 + cut - target;
@@ -576,7 +577,7 @@ static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p
 		ui_box(g, 8, hy + 1, 464, mt->row - 2, 2, p->panel);
 		ui_box(g, 8, hy + 5, 3, mt->row - 10, 1, p->acc);
 	}
-	for (unsigned i = 0, j = 0; i < v->nrows; i++) {
+	for (unsigned i = 0, j = 0; i < n; i++) {
 		const struct ui_row *r = &v->row[i];
 		const int y = base + top[i];
 
@@ -595,7 +596,7 @@ static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p
 		}
 	}
 	g->clip = was;
-	if (total > view) {
+	if (total > view && view > 0) {
 		const int bh = view * view / total, room = view - 4;
 
 		ui_fill(g, 475, y0 + 2, 2, room, p->line);
