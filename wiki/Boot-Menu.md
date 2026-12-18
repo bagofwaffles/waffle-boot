@@ -211,8 +211,8 @@ With the number keys, from Boot: **5** (sound key 5) opens System, and **7** (so
 | Restart | Restarts the unit |
 | Trusted key | `Set` or `None`. Opens the Trusted Key screen ([below](#trusted-key)) |
 
-The last line, `Motion: 9 frames, 33 ms each`, counts the frames the last highlight, tab or sheet motion
-drew and their average time.
+The last line, `Motion: 9 frames, 17 ms each, worst 18 ms`, counts the frames the last highlight, tab or
+sheet motion drew, their average time and the longest gap between two of them.
 
 ### Trusted key
 

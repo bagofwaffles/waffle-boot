@@ -56,13 +56,24 @@ A screen opened from a tab's page is under that tab, and its bar has the soft ke
 
 ### Motion
 
-Three things move, each eased out (cubic) over a time, never a number of frames: the highlight and the
-rows glide in 270 ms, the tab line slides in 270 ms, and a sheet rises in 300 ms. A turn during a glide
-goes on from where the highlight is. A new screen and a changed value appear at once. With one frame
-buffer, a frame waits for the panel's last transfer (about 15 ms) and then for its TE edge, so a motion
-gets about one frame each two TE periods, some 8 frames; a frame that only a motion changed redraws the
-band that moves. The Developer menu's last line, `Motion: 9 frames, 33 ms each`, counts the last
-motion's frames on the unit.
+Every motion is a function of time, never of a number of frames. The highlight and the scroll of a long
+list follow their target as a critically damped spring: from rest a single detent's move is about a
+quarter done after one TE period, more than half after two, 95 % done at 80 ms and at rest by about 130 ms,
+with no overshoot. A turn during a move retargets it from where it is with its speed kept, so a fast spin
+tracks the knob, a little behind it, and stops on the row. Several steps in one frame move the selection
+by all of them, held at the list's ends. The tab line slides in 180 ms and a sheet rises in 200 ms, each
+eased out (cubic). A new screen and a changed value appear at once.
+
+While the motion is on, the boot menu draws into two frame buffers in turn: a frame is drawn into the
+buffer that is not going out, timed to be done just before the panel's next TE edge, and starts at that
+edge, so a motion can get a frame every TE period (about 60 a second), with the knobs' latest turns in
+it. A frame that only a motion changed redraws the band that moved since the frame its buffer holds.
+During a long operation, an install, a scan or while the host is held, and on the screens the menus draw
+themselves, there is one frame buffer and frames go out as before. With one buffer a frame waits for the
+panel's last transfer (about 15 ms) and then for its TE edge: the maintainer read 9 frames 35 ms apart
+for a detent's glide there, two TE periods a frame. The Developer menu's last line,
+`Motion: 9 frames, 17 ms each, worst 18 ms`, counts the last motion's frames, their average time and the
+longest gap between two of them.
 
 ### Sheets
 
