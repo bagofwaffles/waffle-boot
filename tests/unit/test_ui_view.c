@@ -983,7 +983,7 @@ static void test_follow(void)
 	/* a fast spin, a step each 12 ms: the highlight keeps up, within two
 	 * items, and ends on the item */
 	for (unsigned i = 0; i < 5u; i++) {
-		ui_view_turn(&u.v, 1, i % 2u == 0u ? -1 : -1);
+		ui_view_turn(&u.v, 1, -1);
 		later(&u, 12);
 		at = ui_tween_at(&u.v.t_sel, u.now);
 		CHECK(at - (int32_t)u.v.sel * 1024 < 2 * 1024 && at >= (int32_t)u.v.sel * 1024 - 1024,

@@ -894,8 +894,10 @@ static bool view_due(struct opxy_master *m, bool twin)
 
 	if (!menu && ui_view_changes(&sv->view) == sv->view_shown)
 		return false;
-	if (twin)
+	if (twin) {
+		/* cppcheck-suppress knownConditionTrueFalse ; weak defaults */
 		return !opxy_display_waiting() && opxy_display_lead_us() == 0u;
+	}
 	return menu || sv->panel_busy == NULL || !sv->panel_busy();
 }
 
@@ -921,7 +923,9 @@ void opxy_menu_show(struct opxy_master *m)
 	const struct s15_geometry *g = opxy_display_geometry();
 
 	/* cppcheck-suppress knownConditionTrueFalse ; a weak default */
-	if (g != NULL && sv->view_on) {
+	if (g == NULL) {
+		/* no panel */
+	} else if (sv->view_on) {
 		bool twin;
 
 		view_motion(m);
@@ -933,7 +937,7 @@ void opxy_menu_show(struct opxy_master *m)
 			if (twin)
 				opxy_display_drew((uint32_t)(wb_time_us(&m->hw.time) - t0));
 		}
-	} else if (g != NULL && s15_menu_changes(&sv->menu) != sv->menu_shown) {
+	} else if (s15_menu_changes(&sv->menu) != sv->menu_shown) {
 		opxy_menu_render(m, g);
 	}
 	opxy_display_send();
