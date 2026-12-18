@@ -860,9 +860,9 @@ static void view_motion(struct opxy_master *m)
 	}
 }
 
-/* The shortest time between two frames of the view's own (a motion, a
- * hold's fill, the selection moved): the loop serves USB, the PSoC and the
- * bridge between them. */
+/* S-15.217: the shortest time between two frames of the view's own (a
+ * motion, a hold's fill, the selection moved): the loop serves USB, the
+ * PSoC and the bridge between them. */
 #define OPXY_VIEW_FRAME_MS 20u
 
 /* Whether the view has a frame to draw now. A change of the menu's is drawn
@@ -941,6 +941,7 @@ void opxy_menu_keys_down(struct opxy_master *m, const uint8_t *bitmap)
 		s15_menu_keys_down(&m->sv.menu, bitmap);
 }
 
+/* S-15.216 */
 void opxy_menu_knobs(struct opxy_master *m)
 {
 	struct opxy_services *sv = &m->sv;

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * The boot menu's view (waffle/ui/view.h) over the menu: the model of every
- * screen the view reaches, the tabs and the menu's route to them, the
+ * S-15.213 - S-15.217: the boot menu's view (waffle/ui/view.h) over the
+ * menu: the model of every screen the view reaches, the tabs and the menu's route to them, the
  * selection kept, the holds confirmed on a sheet with M4 alone, knob 2 on
  * a switch and on the Display screen's scheme and font, the look following
  * the settings, keys rows, the keys the view passes on, and keys down

@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * The boot menu's view (waffle/ui/view.h): the model built from the menu's
- * console rows, the keys and knobs turned into the digit keys' events, and
- * the motion's clock. src/core/ui/view_draw.c draws the model.
+ * The boot menu's view (waffle/ui/view.h), S-15.213 - S-15.217: the model
+ * built from the menu's console rows, the keys and knobs turned into the
+ * digit keys' events, and the motion's clock. src/core/ui/view_draw.c draws
+ * the model.
  */
 #include "waffle/ui/view.h"
 
@@ -1059,7 +1060,8 @@ static void open_sheet(struct ui_view *v, const struct ui_row *r)
 	v->changes++;
 }
 
-/* The selected item: a hold opens its sheet, any other is its digit pressed. */
+/* The selected item: a hold opens its sheet, any other is its digit pressed
+ * (S-15.214, S-15.215). */
 static void choose(struct ui_view *v)
 {
 	const struct ui_row *r;
@@ -1162,6 +1164,7 @@ static void m_up(struct ui_view *v, unsigned i)
 	}
 }
 
+/* S-15.214, S-15.215 */
 void ui_view_key(struct ui_view *v, unsigned key, bool down)
 {
 	const int mi = key < S15_NKEYS ? m_of(v->dev, key) : -1;
@@ -1217,6 +1220,7 @@ void ui_view_key(struct ui_view *v, unsigned key, bool down)
 	ui_view_sync(v);
 }
 
+/* S-15.216 */
 void ui_view_turn(struct ui_view *v, unsigned knob, int steps)
 {
 	const struct ui_row *r;
