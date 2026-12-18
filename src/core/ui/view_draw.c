@@ -340,7 +340,6 @@ static void item(struct ui_gfx *g, const struct ui_palette *p, const struct metr
 		 const struct ui_row *r, int y, bool sel)
 {
 	const int cy = y + mt->row / 2;
-	const enum ui_face face = sel ? UI_FACE_BODY_BOLD : UI_FACE_BODY;
 	const size_t ln = part(r->text, wb_strlen(r->text), 0);
 	int left;
 	struct ui_rect was;
@@ -350,7 +349,7 @@ static void item(struct ui_gfx *g, const struct ui_palette *p, const struct metr
 			r->icon == UI_ICON_WARNING ? p->danger : sel ? p->acc : p->dim);
 	left = value(g, p, mt, r, XR, cy);
 	was = clip_in(g, 0, y, left - 8, mt->row);
-	(void)text_at(g, X_LABEL, cy, face, r->text, ln, p->text);
+	(void)text_at(g, X_LABEL, cy, UI_FACE_BODY, r->text, ln, p->text);
 	g->clip = was;
 }
 
