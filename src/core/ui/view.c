@@ -1073,6 +1073,30 @@ static void choose(struct ui_view *v)
 		press_digit(v, r->digit);
 }
 
+/* A hold under way ends: M4's, by its release; a digit's held on the
+ * number keys, by another key down, which does nothing else. The sheet
+ * closes. */
+static void cancel_hold(struct ui_view *v)
+{
+	if (v->held_key != WB_KEY_NONE) {
+		const unsigned k = v->held_key;
+
+		v->held_key = WB_KEY_NONE;
+		send(v, k, false);
+	} else if (armed_now(v)) {
+		press_digit(v, 8);
+	}
+	close_sheet(v);
+}
+
+/* Whether a hold is under way that a key other than i's would cancel. */
+static bool hold_running(const struct ui_view *v, int i)
+{
+	if (v->held_key != WB_KEY_NONE)
+		return i < 0 || v->held_m != (unsigned)i;
+	return armed_now(v);
+}
+
 static void m_down(struct ui_view *v, unsigned i)
 {
 	const struct ui_soft *k = &v->soft[i];
@@ -1081,19 +1105,15 @@ static void m_down(struct ui_view *v, unsigned i)
 	v->changes++;
 	if (v->no_keys)
 		return;
+	/* any other key down cancels a hold under way, and does nothing else */
+	if (hold_running(v, (int)i)) {
+		cancel_hold(v);
+		return;
+	}
 	if (v->sheet != 0u) {
 		if (i == 0u) {
-			if (v->held_key != WB_KEY_NONE) {
-				/* an early release cancels the hold */
-				send(v, v->held_key, false);
-				v->held_key = WB_KEY_NONE;
-			} else if (armed_now(v)) {
-				/* a hold of the digit keys: another key down
-				 * cancels it, and does nothing else */
-				press_digit(v, 8);
-			}
 			close_sheet(v);
-		} else if (i == 3u && v->held_key == WB_KEY_NONE && !armed_now(v)) {
+		} else if (i == 3u) {
 			/* only a key down that begins the hold: an item that
 			 * holds no more does not act on M4 */
 			if (!hold_digit(v, v->sheet)) {
@@ -1190,7 +1210,9 @@ void ui_view_key(struct ui_view *v, unsigned key, bool down)
 	}
 	if (mi >= 0)
 		m_down(v, (unsigned)mi);
-	else if (v->sheet == 0u && !v->no_keys && !armed_now(v))
+	else if (!v->no_keys && hold_running(v, -1))
+		cancel_hold(v);	/* a knob's click cancels a hold under way */
+	else if (v->sheet == 0u && !v->no_keys)
 		choose(v);	/* a knob's click: never a hold, at most its sheet */
 	ui_view_sync(v);
 }

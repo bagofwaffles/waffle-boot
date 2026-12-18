@@ -178,7 +178,9 @@ void ui_view_set_select(struct ui_view *v, const struct s15_select *s);
  * the menu the others (s15_menu_keys_down()). */
 void ui_view_keys_down(struct ui_view *v, const uint8_t bitmap[(S15_NKEYS + 7u) / 8u]);
 /* A key event of the unit's (S-07.031): M1 to M4 and the knobs' clicks are
- * the view's, every other key goes to s15_menu_event(). */
+ * the view's, every other key goes to s15_menu_event(). While a hold is
+ * under way, a down of any of the view's keys but the holding one cancels
+ * it and does nothing else. */
 void ui_view_key(struct ui_view *v, unsigned key, bool down);
 /* Whether key is one of the view's own: M1 to M4 or a knob's click. */
 bool ui_view_takes(const struct ui_view *v, unsigned key);

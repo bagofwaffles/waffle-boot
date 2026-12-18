@@ -566,6 +566,30 @@ static void test_factory_reset(void)
 	later(&u, S15_HOLD_MS);
 	key(&u, D7, false);
 	CHECK(u.r.clears == 0u, "no reset");
+	/* any other key down cancels M4's hold and does nothing else: M2, M3
+	 * or a knob's click */
+	{
+		static const unsigned other[] = { M2, M3, K1, K3 };
+
+		for (size_t i = 0; i < sizeof other / sizeof other[0]; i++) {
+			sheet_hold(&u, 7, 2000, false);
+			press(&u, other[i]);
+			CHECK(u.m.armed == S15_ARM_NONE && ui_view_sheet(&u.v) == 0u &&
+			      u.m.screen == S15_SCR_SYSTEM && ui_view_tab(&u.v) == UI_TAB_SYSTEM,
+			      "0x%02x canceled", other[i]);
+			later(&u, S15_HOLD_MS);
+			key(&u, M4, false);
+			CHECK(u.r.clears == 0u, "0x%02x: no reset", other[i]);
+		}
+	}
+	/* and a knob's click cancels 7's own hold */
+	key(&u, D7, true);
+	CHECK(u.m.armed == S15_ARM_RESET, "7 held");
+	press(&u, K2);
+	CHECK(u.m.armed == S15_ARM_NONE && u.m.screen == S15_SCR_SYSTEM, "a click canceled 7's hold");
+	later(&u, S15_HOLD_MS);
+	key(&u, D7, false);
+	CHECK(u.r.clears == 0u, "no reset after the click");
 	/* held through: the reset */
 	sheet_hold(&u, 7, S15_HOLD_MS, true);
 	CHECK(u.r.clears == 1u, "reset: %u clears", u.r.clears);
