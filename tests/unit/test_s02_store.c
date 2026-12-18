@@ -954,10 +954,10 @@ static void test_look(void)
 	/* a field out of range is written as 0 */
 	s.scheme = 3u;
 	n = s02_store_encode(&s, 7u, b, sizeof(b));
-	CHECK((b[12] & S02_STORE_SCHEME_MASK) == 0u);
+	CHECK(n != 0u && (b[12] & S02_STORE_SCHEME_MASK) == 0u);
 	s.scheme = 200u;
 	n = s02_store_encode(&s, 7u, b, sizeof(b));
-	CHECK((b[12] & S02_STORE_SCHEME_MASK) == 0u);
+	CHECK(n != 0u && (b[12] & S02_STORE_SCHEME_MASK) == 0u);
 	/* read: the field 3 as 0, bit 7 ignored */
 	memset(p, 0, sizeof(p));
 	p[0] = 0xB2u;	/* bit 7, field 3, color */
