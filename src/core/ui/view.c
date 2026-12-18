@@ -1,0 +1,1249 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * The boot menu's view (waffle/ui/view.h): the model built from the menu's
+ * console rows, the keys and knobs turned into the digit keys' events, and
+ * the motion's clock. src/core/ui/view_draw.c draws the model.
+ */
+#include "waffle/ui/view.h"
+
+#include "waffle/ui/lines.h"
+#include "waffle/util/bytes.h"
+
+const char *const ui_tab_names[UI_TAB_COUNT] = { "Boot", "Install", "Settings", "System" };
+
+/* The Install tab's own page, beside the menu's screens (each below it). */
+#define PAGE_INSTALL (UI_VIEW_SCREENS - 1u)
+_Static_assert(S15_SCR_POWER < PAGE_INSTALL && S15_SCR_NONE < PAGE_INSTALL,
+	       "a screen's page is the Install page's");
+
+#define MOVE_MS 160u		/* the highlight, the rows, the tab line */
+#define SLIDE_MS 180u		/* a new screen */
+#define SLIDE_PX 14
+#define SHEET_MS 200u
+#define FLASH_MS 420u
+#define FULL 1024
+
+/* ---- what the view adds to the menu's items ---- */
+
+enum {
+	E_NEXT = 1u << 0,	/* opens a screen */
+	E_HIDE = 1u << 1,	/* not shown: a tab stands for it */
+	E_NO_TURN = 1u << 2,	/* knob 2 leaves it */
+	E_ANY = 1u << 3,	/* every digit of its page */
+	E_CYCLE = 1u << 4	/* a value of several: text, never a switch */
+};
+
+struct entry {
+	uint8_t page, digit, icon, flags, rank;
+	const char *section;
+	const char *help;	/* at most 50 characters: one line in either font */
+	const char *ask;	/* the sheet's question, "%s" the item's label */
+};
+
+static const struct entry table[] = {
+	/* Boot: the main screen */
+	{ S15_SCR_MAIN, 7, UI_ICON_PLAY, 0, 0, "Start", "Start the installed OS.", NULL },
+	{ S15_SCR_MAIN, 6, UI_ICON_LIST, E_NEXT, 1, "Device",
+	  "Boot, install or remove an OS file.", NULL },
+	{ S15_SCR_MAIN, 4, UI_ICON_INFO, E_NEXT, 2, "Device",
+	  "Serial numbers, versions and battery.", NULL },
+	{ S15_SCR_MAIN, 3, UI_ICON_CHIP, E_NEXT, 3, "Device",
+	  "MTP, OS writes and the trusted key.", NULL },
+	{ S15_SCR_MAIN, 1, UI_ICON_INSTALL, E_HIDE, 9, NULL, NULL, NULL },
+	{ S15_SCR_MAIN, 2, UI_ICON_SLIDERS, E_HIDE, 9, NULL, NULL, NULL },
+	{ S15_SCR_MAIN, 5, UI_ICON_CHIP, E_HIDE, 9, NULL, NULL, NULL },
+	{ PAGE_INSTALL, 1, UI_ICON_INSTALL, E_NEXT, 0, "From a computer",
+	  "Install a package sent over USB.", NULL },
+	/* Settings */
+	{ S15_SCR_SETTINGS, 3, UI_ICON_HALF, E_NEXT, 0, "Unit", "Color and the boot logo.", NULL },
+	{ S15_SCR_SETTINGS, 4, UI_ICON_POWER, E_NEXT, 1, "Unit",
+	  "Power-on confirm and auto power-off.", NULL },
+	{ S15_SCR_SETTINGS, 6, UI_ICON_LIST, 0, 2, "Unit",
+	  "Open the boot menu at every start.", NULL },
+	{ S15_SCR_SETTINGS, 1, UI_ICON_CHIP, 0, 3, "Access",
+	  "The developer menu and the USB serial port.", NULL },
+	{ S15_SCR_SETTINGS, 2, UI_ICON_LOCK, E_NO_TURN, 4, "Access",
+	  "Let an install write the protected parts.", NULL },
+	{ S15_SCR_SETTINGS, 7, UI_ICON_LINK, 0, 5, "Access",
+	  "Let a computer ask for a session over USB.", NULL },
+	{ S15_SCR_SETTINGS, 5, UI_ICON_FILE, 0, 6, "Access",
+	  "How the drive shows to a computer.", NULL },
+	{ S15_SCR_DISPLAY, 3, UI_ICON_HALF, 0, 0, NULL,
+	  "In color, or every screen in gray.", NULL },
+	{ S15_SCR_DISPLAY, 6, UI_ICON_FILE, E_NEXT, 0, NULL,
+	  "The picture shown at power-on.", NULL },
+	{ S15_SCR_POWER, 1, UI_ICON_POWER, 0, 0, NULL,
+	  "A key press needed after the switch.", NULL },
+	{ S15_SCR_POWER, 2, UI_ICON_POWER, E_CYCLE, 0, NULL,
+	  "Power down after no key activity.", NULL },
+	{ S15_SCR_OPTION, 2, UI_ICON_LOCK, 0, 0, NULL,
+	  "Until the unit restarts.", "Turn on protected writes?" },
+	{ S15_SCR_LOGO, 5, UI_ICON_WARNING, 0, 0, NULL,
+	  "Back to the built-in logo.", "Remove the boot logo?" },
+	/* System */
+	{ S15_SCR_SYSTEM, 1, UI_ICON_CHIP, 0, 0, "Check",
+	  "Press each key and knob to check it.", NULL },
+	{ S15_SCR_SYSTEM, 2, UI_ICON_SLIDERS, 0, 1, "Check",
+	  "Put the volume knob back to its default range.", NULL },
+	{ S15_SCR_SYSTEM, 3, UI_ICON_WARNING, E_NEXT, 2, "Erase",
+	  "Erase the installed content packs.", NULL },
+	{ S15_SCR_SYSTEM, 5, UI_ICON_WARNING, E_NEXT, 3, "Erase",
+	  "Erase everything on the drive.", NULL },
+	{ S15_SCR_SYSTEM, 7, UI_ICON_WARNING, 0, 4, "Erase",
+	  "Remove your data, packs and settings.", "Factory reset?" },
+	{ S15_SCR_PACKS, 0, UI_ICON_FILE, E_ANY, 0, NULL,
+	  "Remove this content pack.", "Remove %s?" },
+	{ S15_SCR_FORMAT, 1, UI_ICON_WARNING, 0, 0, NULL,
+	  "Erases all: install the firmware after.", "Format the drive?" },
+	/* Boot's screens below it */
+	{ S15_SCR_INFO, 1, UI_ICON_INFO, E_NEXT, 0, NULL,
+	  "Start log, files and the boot logo.", NULL },
+	{ S15_SCR_INFO, 2, UI_ICON_BATTERY, E_NEXT, 0, NULL,
+	  "Charge, current and capacity.", NULL },
+	{ S15_SCR_OS_FILES, 0, UI_ICON_FILE, E_ANY | E_NEXT, 0, NULL,
+	  "Boot it once, install it, or remove it.", NULL },
+	{ S15_SCR_OS_FILE, 1, UI_ICON_INSTALL, 0, 0, NULL,
+	  "Replaces the OS at restart.", "Install this OS file?" },
+	{ S15_SCR_OS_FILE, 2, UI_ICON_PLAY, 0, 0, NULL,
+	  "Start it once. Nothing is written.", NULL },
+	{ S15_SCR_OS_FILE, 5, UI_ICON_WARNING, 0, 0, NULL,
+	  "Delete the file from the drive.", "Remove this OS file?" },
+	{ S15_SCR_FACTORY, 2, UI_ICON_LINK, 0, 0, NULL, "Share the drive with a computer.", NULL },
+	{ S15_SCR_FACTORY, 3, UI_ICON_PLAY, 0, 0, NULL, "Boot /os.ldr from the drive once.", NULL },
+	{ S15_SCR_FACTORY, 4, UI_ICON_LINK, 0, 0, NULL,
+	  "Approve a computer with no hold, this start.", NULL },
+	{ S15_SCR_FACTORY, 5, UI_ICON_INSTALL, 0, 0, NULL,
+	  "Write /os.ldr over the installed OS.", NULL },
+	{ S15_SCR_FACTORY, 6, UI_ICON_POWER, 0, 0, NULL, "Restart the unit.", NULL },
+	{ S15_SCR_FACTORY, 7, UI_ICON_LOCK, E_NEXT, 0, NULL,
+	  "A computer's key for sessions with no hold.", NULL },
+	{ S15_SCR_KEY, 1, UI_ICON_LOCK, 0, 0, NULL,
+	  "Save this key for trusted sessions.", "Trust this key?" },
+	{ S15_SCR_KEY, 5, UI_ICON_WARNING, 0, 0, NULL,
+	  "Remove the stored key.", "Forget the key?" },
+	{ S15_SCR_APPROVE, 1, UI_ICON_LINK, 0, 0, NULL, NULL, "Allow this computer?" },
+	/* the upgrade screen and its selection */
+	{ S15_SCR_UPGRADE, 1, UI_ICON_INSTALL, 0, 0, NULL, "Install the rows at Yes.", "%s?" },
+	{ S15_SCR_UPGRADE, 6, UI_ICON_POWER, 0, 0, NULL, "Restart into the OS.", NULL },
+};
+
+static const struct entry *lookup(unsigned page, unsigned digit)
+{
+	for (size_t i = 0; i < sizeof table / sizeof table[0]; i++) {
+		const struct entry *e = &table[i];
+
+		if (e->page == page && (e->digit == digit || (e->flags & E_ANY) != 0u))
+			return e;
+	}
+	return NULL;
+}
+
+/* ---- small helpers ---- */
+
+static bool bit(const uint8_t *set, unsigned k)
+{
+	return (((unsigned)set[k / 8u] >> (k % 8u)) & 1u) != 0u;
+}
+
+static void set_bit(uint8_t *set, unsigned k, bool v)
+{
+	if (v)
+		set[k / 8u] = (uint8_t)(set[k / 8u] | (1u << (k % 8u)));
+	else
+		set[k / 8u] = (uint8_t)(set[k / 8u] & ~(1u << (k % 8u)));
+}
+
+/* n characters of s into out (cap bytes), ended. */
+static void copy(char *out, size_t cap, const char *s, size_t n)
+{
+	if (cap == 0u)
+		return;
+	if (n > cap - 1u)
+		n = cap - 1u;
+	wb_copy((uint8_t *)out, (const uint8_t *)s, n);
+	out[n] = '\0';
+}
+
+/* s appended to out (cap bytes). */
+static void append(char *out, size_t cap, const char *s, size_t n)
+{
+	size_t at = wb_strlen(out);
+
+	if (at + 1u < cap)
+		copy(out + at, cap - at, s, n);
+}
+
+static bool same(const char *a, size_t n, const char *b)
+{
+	return wb_strlen(b) == n && wb_equal((const uint8_t *)a, (const uint8_t *)b, n);
+}
+
+static bool ends_with(const char *a, size_t n, const char *b)
+{
+	const size_t k = wb_strlen(b);
+
+	return n >= k && wb_equal((const uint8_t *)a + n - k, (const uint8_t *)b, k);
+}
+
+static bool starts_with(const char *a, size_t n, const char *b)
+{
+	const size_t k = wb_strlen(b);
+
+	return n >= k && wb_equal((const uint8_t *)a, (const uint8_t *)b, k);
+}
+
+/* The length of s's first tab-separated part from `from`. */
+static size_t part(const char *s, size_t n, size_t from)
+{
+	size_t i = from;
+
+	while (i < n && s[i] != '\t')
+		i++;
+	return i - from;
+}
+
+/* "D Label": its digit, 1 to 8, or 0. */
+static unsigned lead_digit(const char *s, size_t n)
+{
+	if (n >= 1u && s[0] >= '1' && s[0] <= '8' && (n == 1u || s[1] == ' ' || s[1] == '\t'))
+		return (unsigned)(s[0] - '0');
+	return 0;
+}
+
+/* ---- the tween ---- */
+
+static void tween(struct ui_tween *t, int32_t from, int32_t to, uint32_t now, unsigned ms,
+		  bool motion)
+{
+	t->from = motion ? from : to;
+	t->to = to;
+	t->t0 = now;
+	t->dur = (uint16_t)(motion ? ms : 0u);
+}
+
+static bool tween_done(const struct ui_tween *t, uint32_t now)
+{
+	return t->dur == 0u || now - t->t0 >= t->dur;
+}
+
+int32_t ui_tween_at(const struct ui_tween *t, uint32_t now)
+{
+	int64_t p, q;
+
+	if (tween_done(t, now))
+		return t->to;
+	/* a cubic ease out: 1 - (1 - p)^3 */
+	p = (int64_t)(now - t->t0) * FULL / t->dur;
+	q = FULL - p;
+	p = FULL - q * q / FULL * q / FULL;
+	return t->from + (int32_t)(((int64_t)t->to - t->from) * p / FULL);
+}
+
+/* Retarget from where it is now. */
+static void retarget(struct ui_tween *t, int32_t to, uint32_t now, unsigned ms, bool motion)
+{
+	if (t->to == to)
+		return;
+	tween(t, ui_tween_at(t, now), to, now, ms, motion);
+}
+
+/* ---- keys ---- */
+
+/* A key of digit d (1 to 8) that is no knob click, or WB_KEY_NONE. */
+static unsigned key_of(const struct wb_device *dev, unsigned d)
+{
+	if (d < 1u || d > 8u)
+		return WB_KEY_NONE;
+	for (unsigned i = 0; i < 3u; i++) {
+		const unsigned k = dev->keys.digit[d - 1u][i];
+
+		if (k != WB_KEY_NONE && !(d <= 4u && i == dev->keys.digit_knob))
+			return k;
+	}
+	return WB_KEY_NONE;
+}
+
+/* M1 to M4: 0 to 3, or -1. */
+static int m_of(const struct wb_device *dev, unsigned key)
+{
+	for (unsigned i = 0; i < 4u; i++)
+		if (dev->keys.digit[i][0] == key && dev->keys.digit_knob != 0u)
+			return (int)i;
+	return -1;
+}
+
+/* A knob's click: 0 to 3, or -1. */
+static int click_of(const struct wb_device *dev, unsigned key)
+{
+	for (unsigned i = 0; i < 4u; i++)
+		if (dev->keys.digit[i][dev->keys.digit_knob] == key)
+			return (int)i;
+	return -1;
+}
+
+static void send(struct ui_view *v, unsigned key, bool down)
+{
+	if (key == WB_KEY_NONE)
+		return;
+	if (v->emit != NULL)
+		v->emit(v->emit_ctx, key, down);
+	else
+		s15_menu_event(v->menu, key, down);
+}
+
+static void press_digit(struct ui_view *v, unsigned d)
+{
+	const unsigned k = key_of(v->dev, d);
+
+	send(v, k, true);
+	send(v, k, false);
+}
+
+/* ---- the hold's state ---- */
+
+static bool select_shown(const struct ui_view *v)
+{
+	return v->select != NULL && v->menu->screen == S15_SCR_UPGRADE &&
+	       v->select->choice == S15_SELECT_WAIT;
+}
+
+/* A hold under way, the menu's or the selection's. */
+static bool armed_now(const struct ui_view *v)
+{
+	return v->menu->armed != S15_ARM_NONE || (select_shown(v) && v->select->holding);
+}
+
+/* Whether a key down of digit d starts a hold now. */
+static bool hold_digit(const struct ui_view *v, unsigned d)
+{
+	if (select_shown(v))
+		return d == 1u && (v->select->prompt || v->select->selected != 0u);
+	return s15_menu_arm_of(v->menu, d) != S15_ARM_NONE;
+}
+
+unsigned ui_view_hold_fill(const struct ui_view *v)
+{
+	if (v->menu->armed != S15_ARM_NONE)
+		return v->menu->arm_fill;
+	if (select_shown(v) && v->select->holding)
+		return s15_select_fill(v->select, v->now);
+	return 0;
+}
+
+/* ---- the model ---- */
+
+static bool passthrough(const struct s15_menu *m)
+{
+	return m->keytest || m->black_once ||
+	       (m->screen == S15_SCR_LOGO_VIEW && m->pic.px != NULL);
+}
+
+static bool no_keys(enum s15_screen s)
+{
+	return s == S15_SCR_STARTING || s == S15_SCR_BRIDGE || s == S15_SCR_NONE;
+}
+
+static bool top_page(unsigned page)
+{
+	return page == S15_SCR_MAIN || page == PAGE_INSTALL || page == S15_SCR_SETTINGS ||
+	       page == S15_SCR_SYSTEM;
+}
+
+/* The tab a screen is under; MAIN keeps Boot or Install. */
+static enum ui_tab tab_of(enum s15_screen s, enum ui_tab now)
+{
+	switch (s) {
+	case S15_SCR_MAIN:
+		return now == UI_TAB_INSTALL ? UI_TAB_INSTALL : UI_TAB_BOOT;
+	case S15_SCR_SETTINGS:
+	case S15_SCR_DISPLAY:
+	case S15_SCR_POWER:
+	case S15_SCR_OPTION:
+	case S15_SCR_LOGO:
+	case S15_SCR_LOGO_VIEW:
+	case S15_SCR_LOGO_DONE:
+		return UI_TAB_SETTINGS;
+	case S15_SCR_SYSTEM:
+	case S15_SCR_PACKS:
+	case S15_SCR_FORMAT:
+	case S15_SCR_RESULT:
+		return UI_TAB_SYSTEM;
+	case S15_SCR_UPGRADE:
+		return UI_TAB_INSTALL;
+	case S15_SCR_INFO:
+	case S15_SCR_INFO2:
+	case S15_SCR_BATTERY:
+	case S15_SCR_OS_FILES:
+	case S15_SCR_OS_FILE:
+	case S15_SCR_OS_DONE:
+	case S15_SCR_FACTORY:
+	case S15_SCR_KEY:
+	case S15_SCR_KEY_DONE:
+		return UI_TAB_BOOT;
+	case S15_SCR_STARTING:
+	case S15_SCR_NONE:
+	case S15_SCR_APPROVE:
+	case S15_SCR_WARN:
+	case S15_SCR_BRIDGE:
+	default:
+		return now;
+	}
+}
+
+static struct ui_row *new_row(struct ui_view *v, enum ui_row_kind kind, enum s15_style st)
+{
+	struct ui_row *r;
+
+	if (v->nrows >= UI_VIEW_ROWS)
+		return NULL;
+	r = &v->row[v->nrows++];
+	wb_fill((uint8_t *)r, 0, sizeof *r);
+	r->kind = (uint8_t)kind;
+	r->style = (uint8_t)st;
+	r->icon = UI_NO_ICON;
+	return r;
+}
+
+/* An item row from "D Label[\tHint]" (or a pick's "D Label\tDetail\tState"). */
+static void add_item(struct ui_view *v, unsigned page, enum s15_style st, const char *s, size_t n,
+		     uint8_t holds)
+{
+	const unsigned d = lead_digit(s, n);
+	const bool pick = st == S15_ST_PICK || st == S15_ST_PICK_ON;
+	/* the selection's rows are its own, not the screen's items */
+	const struct entry *e = pick ? NULL : lookup(page, d);
+	const char *label = s + 2;
+	size_t ln = n >= 2u ? part(s, n, 2) : 0u;
+	const char *hint = label + ln + 1;
+	size_t hn = 2u + ln < n ? n - 3u - ln : 0u;
+	struct ui_row *r;
+
+	if (e != NULL && (e->flags & E_HIDE) != 0u)
+		return;
+	r = new_row(v, UI_ROW_ITEM, st);
+	if (r == NULL)
+		return;
+	r->digit = (uint8_t)d;
+	if (ends_with(label, ln, s15_hold_named))
+		ln -= wb_strlen(s15_hold_named);
+	copy(r->text, sizeof r->text, label, ln);
+	if (e != NULL) {
+		r->icon = e->icon;
+		r->section = e->section;
+		if (e->help != NULL)
+			copy(r->help, sizeof r->help, e->help, wb_strlen(e->help));
+	}
+	r->care = st == S15_ST_ITEM_ON;
+	if (pick) {
+		const size_t dn = part(hint, hn, 0);
+
+		r->value = UI_VAL_PICK;
+		r->on = st == S15_ST_PICK_ON;
+		append(r->text, sizeof r->text, "\t", 1);
+		append(r->text, sizeof r->text, hint, dn);
+		return;
+	}
+	if (st == S15_ST_ARMED || (holds & (1u << d)) != 0u) {
+		r->value = UI_VAL_HOLD;
+		/* a hint left over is the help when the table has none */
+		if (r->help[0] == '\0')
+			copy(r->help, sizeof r->help, hint, hn);
+		return;
+	}
+	if (hn != 0u) {
+		append(r->text, sizeof r->text, "\t", 1);
+		append(r->text, sizeof r->text, hint, hn);
+	}
+	if ((same(hint, hn, "On") || same(hint, hn, "Off")) &&
+	    (e == NULL || (e->flags & E_CYCLE) == 0u)) {
+		r->value = UI_VAL_SWITCH;
+		r->on = same(hint, hn, "On");
+		r->turn = e == NULL || (e->flags & E_NO_TURN) == 0u;
+	} else if (e != NULL && (e->flags & E_NEXT) != 0u) {
+		r->value = UI_VAL_NEXT;
+	} else if (hn != 0u) {
+		r->value = UI_VAL_TEXT;
+	}
+}
+
+/* The text after "8 " of a back row: "Back" for "Back to ...". */
+static void back_label(struct ui_soft *k, const char *s, size_t n)
+{
+	k->kind = UI_SOFT_BACK;
+	k->digit = 8;
+	if (n > 2u && starts_with(s + 2, n - 2u, "Back"))
+		copy(k->label, sizeof k->label, "Back", 4);
+	else if (n > 2u)
+		copy(k->label, sizeof k->label, s + 2, n - 2u);
+	else
+		copy(k->label, sizeof k->label, "Back", 4);
+}
+
+/* A keys row: each backquoted digit with the words after it becomes a soft
+ * key; a digit after "+" (a chord) and other spans stay text. */
+static void add_keys(struct ui_view *v, const char *s, size_t n, struct ui_soft act[4],
+		     unsigned *nact)
+{
+	char rest[S15_LINE + 1u];
+	size_t i = 0, o = 0;
+
+	while (i < n) {
+		bool chord = false;
+		unsigned d = 0;
+
+		if (s[i] == '`' && i + 2u < n && s[i + 2] == '`')
+			d = lead_digit(s + i + 1, 1);
+		for (size_t j = o; j > 0u; j--) {
+			if (rest[j - 1u] == ' ')
+				continue;
+			chord = rest[j - 1u] == '+';
+			break;
+		}
+		if (d != 0u && !chord && *nact < 4u) {
+			size_t a = i + 3u, b;
+
+			while (a < n && s[a] == ' ')
+				a++;
+			b = a;
+			/* the words run to the next span or two spaces */
+			while (b < n && s[b] != '`' &&
+			       !(b + 2u < n && s[b] == ' ' && s[b + 1] == ' '))
+				b++;
+			if (ends_with(s + a, b - a, s15_hold_named))
+				b -= wb_strlen(s15_hold_named);
+			act[*nact].kind = UI_SOFT_KEY;
+			act[*nact].digit = (uint8_t)d;
+			copy(act[*nact].label, sizeof act[*nact].label, s + a, b - a);
+			(*nact)++;
+			i = b;
+			while (i < n && s[i] == ' ')
+				i++;
+			continue;
+		}
+		if (s[i] != '`' && o < S15_LINE)
+			rest[o++] = s[i];
+		i++;
+	}
+	while (o > 0u && rest[o - 1u] == ' ')
+		o--;
+	if (o != 0u) {
+		struct ui_row *r = new_row(v, UI_ROW_TEXT, S15_ST_TEXT);
+
+		if (r != NULL)
+			copy(r->text, sizeof r->text, rest, o);
+	}
+}
+
+/* Content first, then items by their table rank. */
+static unsigned rank(unsigned page, const struct ui_row *r)
+{
+	const struct entry *e = lookup(page, r->digit);
+
+	if (r->kind != UI_ROW_ITEM)
+		return 0;
+	return 1u + (e != NULL ? e->rank : 99u);
+}
+
+/* Items by their table rank, content first, gaps dropped (the top pages). */
+static void order(struct ui_view *v, unsigned page)
+{
+	unsigned w = 0;
+
+	for (unsigned i = 0; i < v->nrows; i++)
+		if (v->row[i].kind != UI_ROW_GAP)
+			v->row[w++] = v->row[i];
+	v->nrows = w;
+	for (unsigned i = 1; i < v->nrows; i++)
+		for (unsigned j = i; j > 0u; j--) {
+			struct ui_row t;
+
+			if (rank(page, &v->row[j - 1u]) <= rank(page, &v->row[j]))
+				break;
+			t = v->row[j - 1u];
+			v->row[j - 1u] = v->row[j];
+			v->row[j] = t;
+		}
+}
+
+/* The console's rows as the model's. */
+static void build_console(struct ui_view *v, unsigned page, uint8_t holds, struct ui_soft act[4],
+			  unsigned *nact)
+{
+	const struct s15_console *con = &v->menu->con;
+	const bool top = top_page(page);
+	int attach = -1;	/* the item a dim row under it adds help to */
+	bool own[UI_VIEW_ROWS] = { false };	/* its help is the menu's */
+
+	for (unsigned i = 0; i < con->count; i++) {
+		size_t n;
+		const char *s = s15_console_row(con, i, &n);
+		const enum s15_style st = s15_console_row_style(con, i);
+		const int under = attach;
+		struct ui_row *r;
+
+		attach = -1;
+		switch (st) {
+		case S15_ST_ITEM:
+		case S15_ST_ITEM_ON:
+		case S15_ST_ARMED:
+		case S15_ST_PICK:
+		case S15_ST_PICK_ON:
+			if (lead_digit(s, n) == 8u) {
+				if (!top)
+					back_label(&v->soft[0], s, n);
+				break;
+			}
+			if (lead_digit(s, n) == 0u)
+				goto text;
+			{
+				const unsigned before = v->nrows;
+
+				add_item(v, page, st, s, n, holds);
+				if (v->nrows > before)
+					attach = (int)before;
+			}
+			break;
+		case S15_ST_BACK:
+			if (!top)
+				back_label(&v->soft[0], s, n);
+			break;
+		case S15_ST_DIM:
+			if (same(s, n, s15_hold_line)) {
+				attach = under;
+				break;
+			}
+			if (under >= 0) {
+				struct ui_row *it = &v->row[under];
+
+				while (n > 0u && *s == ' ') {
+					s++;
+					n--;
+				}
+				/* the menu's own words replace the table's */
+				if (!own[under])
+					it->help[0] = '\0';
+				else
+					append(it->help, sizeof it->help, " ", 1);
+				own[under] = true;
+				append(it->help, sizeof it->help, s, n);
+				attach = under;
+				break;
+			}
+			goto text;
+		case S15_ST_KEYS:
+			add_keys(v, s, n, act, nact);
+			break;
+		case S15_ST_STEP_RUN:
+			if (starts_with(s, n, "Release to cancel\t"))
+				break;	/* the hold's bar: the sheet shows it */
+			goto text;
+		case S15_ST_TEXT:
+		case S15_ST_HEAD:
+		case S15_ST_OK:
+		case S15_ST_WARN:
+		case S15_ST_ERROR:
+		case S15_ST_KV:
+		case S15_ST_STEP_OK:
+		case S15_ST_STEP_SKIP:
+		case S15_ST_STEP_FAIL:
+		case S15_ST_PICK_OFF:
+		case S15_ST_COUNT:
+		default:
+		text:
+			if (n == 0u && st == S15_ST_TEXT) {
+				if (v->nrows != 0u && v->row[v->nrows - 1u].kind != UI_ROW_GAP)
+					(void)new_row(v, UI_ROW_GAP, st);
+				break;
+			}
+			r = new_row(v, UI_ROW_TEXT, st);
+			if (r == NULL)
+				break;
+			if (st == S15_ST_PICK_OFF && lead_digit(s, n) != 0u) {
+				s += 2;
+				n = n >= 2u ? n - 2u : 0u;
+			}
+			copy(r->text, sizeof r->text, s, n);
+			break;
+		}
+	}
+	while (v->nrows != 0u && v->row[v->nrows - 1u].kind == UI_ROW_GAP)
+		v->nrows--;
+	if (top)
+		order(v, page);
+}
+
+/* The Install page: Main Menu's 1 alone. */
+static void build_install(struct ui_view *v)
+{
+	const struct s15_console *con = &v->menu->con;
+
+	for (unsigned i = 0; i < con->count; i++) {
+		size_t n;
+		const char *s = s15_console_row(con, i, &n);
+		const enum s15_style st = s15_console_row_style(con, i);
+
+		if (st == S15_ST_ITEM && lead_digit(s, n) == 1u)
+			add_item(v, PAGE_INSTALL, st, s, n, 0);
+	}
+}
+
+/* Section headings where an item's differs from the item's before it. */
+static void sections(struct ui_view *v)
+{
+	const char *last = NULL;
+
+	for (unsigned i = 0; i < v->nrows; i++) {
+		struct ui_row *r = &v->row[i];
+
+		if (r->kind != UI_ROW_ITEM)
+			continue;
+		if (r->section == last)
+			r->section = NULL;
+		else
+			last = r->section;
+	}
+}
+
+/* The soft keys: back on M1, Select on M4, a keys row's digits between. */
+static void soft_keys(struct ui_view *v, const struct ui_soft act[4], unsigned nact)
+{
+	unsigned at = 1;
+
+	if (v->nitems != 0u) {
+		v->soft[3].kind = UI_SOFT_SELECT;
+		copy(v->soft[3].label, sizeof v->soft[3].label, "Select", 6);
+	}
+	for (unsigned i = 0; i < nact; i++) {
+		struct ui_soft k = act[i];
+
+		if (k.digit == 8u) {
+			if (v->soft[0].kind == UI_SOFT_NONE) {
+				v->soft[0] = k;
+				v->soft[0].kind = UI_SOFT_BACK;
+			}
+			continue;
+		}
+		if (hold_digit(v, k.digit))
+			k.kind = UI_SOFT_HOLD;
+		if (k.kind == UI_SOFT_HOLD && v->soft[3].kind == UI_SOFT_NONE) {
+			v->soft[3] = k;
+			continue;
+		}
+		while (at < 3u && v->soft[at].kind != UI_SOFT_NONE)
+			at++;
+		if (at < 3u)
+			v->soft[at++] = k;
+		else if (v->soft[3].kind == UI_SOFT_NONE)
+			v->soft[3] = k;
+	}
+}
+
+unsigned ui_view_selected(const struct ui_view *v)
+{
+	return v->sel < v->nitems ? v->row[v->item[v->sel]].digit : 0u;
+}
+
+enum ui_tab ui_view_tab(const struct ui_view *v)
+{
+	return v->tab;
+}
+
+unsigned ui_view_sheet(const struct ui_view *v)
+{
+	return v->sheet;
+}
+
+static void close_sheet(struct ui_view *v)
+{
+	if (v->sheet == 0u)
+		return;
+	v->sheet = 0;
+	v->sheet_armed = false;
+	retarget(&v->t_sheet, 0, v->now, SHEET_MS, v->motion);
+	v->changes++;
+}
+
+static void set_sel(struct ui_view *v, unsigned sel)
+{
+	if (sel >= v->nitems)
+		return;
+	if (sel != v->sel) {
+		v->sel_from = v->sel < v->nitems ? v->sel : sel;
+		v->sel = sel;
+		tween(&v->t_sel, 0, FULL, v->now, MOVE_MS, v->motion);
+		v->changes++;
+	}
+	v->sel_digit[v->page % UI_VIEW_SCREENS] = (uint8_t)ui_view_selected(v);
+}
+
+static void open_sheet(struct ui_view *v, const struct ui_row *r);
+
+/* How deep a page is, for the direction a new one slides in from. */
+static unsigned depth(unsigned page)
+{
+	return top_page(page) ? 0u : 1u;
+}
+
+/* The model again from the menu's rows, for page under tab. */
+static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
+{
+	const struct s15_menu *m = v->menu;
+	const bool new_page = !v->built_once || page != v->page;
+	const enum ui_tab old_tab = v->tab;
+	char was[8][24];
+	uint8_t holds = 0;
+	struct ui_soft act[4];
+	unsigned nact = 0;
+
+	if (tab != v->tab) {
+		retarget(&v->t_tab, (int32_t)tab * 120, v->now, MOVE_MS, v->motion);
+		v->tab = tab;
+	}
+	/* the values before, for the flash of one that changed */
+	for (unsigned d = 0; d < 8u; d++)
+		was[d][0] = '\0';
+	for (unsigned i = 0; !new_page && i < v->nitems; i++) {
+		const struct ui_row *r = &v->row[v->item[i]];
+		const size_t at = part(r->text, wb_strlen(r->text), 0);
+
+		if (r->digit >= 1u && r->digit <= 8u && r->text[at] == '\t')
+			copy(was[r->digit - 1u], sizeof was[0], r->text + at + 1,
+			     wb_strlen(r->text + at + 1));
+	}
+	/* while a hold runs the menu answers no hold: keep the items' chips */
+	if (!new_page && armed_now(v)) {
+		for (unsigned i = 0; i < v->nitems; i++)
+			if (v->row[v->item[i]].value == UI_VAL_HOLD)
+				holds = (uint8_t)(holds | 1u << v->row[v->item[i]].digit);
+	} else {
+		for (unsigned d = 1; d <= 7u; d++)
+			if (hold_digit(v, d))
+				holds = (uint8_t)(holds | 1u << d);
+	}
+
+	v->nrows = 0;
+	v->nitems = 0;
+	wb_fill((uint8_t *)v->soft, 0, sizeof v->soft);
+	wb_fill((uint8_t *)act, 0, sizeof act);
+	v->no_keys = no_keys(m->screen);
+	v->top = top_page(page) && !v->no_keys;
+	if (page == PAGE_INSTALL)
+		build_install(v);
+	else
+		build_console(v, page, holds, act, &nact);
+	if (v->no_keys) {
+		/* no key acts: the items are left out */
+		unsigned w = 0;
+
+		for (unsigned i = 0; i < v->nrows; i++)
+			if (v->row[i].kind == UI_ROW_TEXT)
+				v->row[w++] = v->row[i];
+		v->nrows = w;
+	}
+	sections(v);
+	for (unsigned i = 0; i < v->nrows; i++)
+		if (v->row[i].kind == UI_ROW_ITEM)
+			v->item[v->nitems++] = i;
+	if (!v->top && !v->no_keys)
+		soft_keys(v, act, nact);
+	else
+		wb_fill((uint8_t *)v->soft, 0, sizeof v->soft);
+	v->has_back = v->soft[0].kind == UI_SOFT_BACK;
+
+	/* the selection: the same digit, else the place it had */
+	{
+		const unsigned want = v->sel_digit[page % UI_VIEW_SCREENS];
+		unsigned sel = new_page ? 0u : v->sel;
+
+		for (unsigned i = 0; i < v->nitems; i++)
+			if (v->row[v->item[i]].digit == want && want != 0u)
+				sel = i;
+		if (sel >= v->nitems)
+			sel = v->nitems != 0u ? v->nitems - 1u : 0u;
+		if (new_page) {
+			v->sel = sel;
+			v->sel_from = sel;
+			tween(&v->t_sel, FULL, FULL, v->now, 0, false);
+		} else if (sel != v->sel) {
+			v->page = page;
+			set_sel(v, sel);
+		}
+		v->sel = sel;
+		if (v->nitems != 0u)
+			v->sel_digit[page % UI_VIEW_SCREENS] = (uint8_t)ui_view_selected(v);
+	}
+	/* a value that changed flashes */
+	for (unsigned i = 0; !new_page && i < v->nitems; i++) {
+		const struct ui_row *r = &v->row[v->item[i]];
+		const size_t at = part(r->text, wb_strlen(r->text), 0);
+		const char *now = r->text[at] == '\t' ? r->text + at + 1 : "";
+
+		if (r->digit >= 1u && r->digit <= 8u && was[r->digit - 1u][0] != '\0' &&
+		    !same(now, wb_strlen(now), was[r->digit - 1u])) {
+			v->flash_digit = r->digit;
+			tween(&v->t_flash, FULL, 0, v->now, FLASH_MS, v->motion);
+		}
+	}
+	if (new_page) {
+		int dir = 1;
+
+		if (v->built_once && depth(page) != depth(v->page))
+			dir = depth(page) > depth(v->page) ? 1 : -1;
+		else if (v->built_once && tab != old_tab)
+			dir = (unsigned)tab > (unsigned)old_tab ? 1 : -1;
+		tween(&v->t_slide, SLIDE_PX * dir, 0, v->now, SLIDE_MS, v->motion && v->built_once);
+		v->scroll_to = -1;
+		v->flash_digit = 0;
+		close_sheet(v);
+	}
+	v->page = page;
+	v->built_once = true;
+	v->changes++;
+}
+
+/* The model as the next frame shows it; the sheet closes as its hold ends
+ * or its item goes. */
+void ui_view_sync(struct ui_view *v)
+{
+	struct s15_menu *m = v->menu;
+	const enum ui_tab tab = tab_of(m->screen, v->tab);
+	const unsigned page = m->screen == S15_SCR_MAIN && tab == UI_TAB_INSTALL ? PAGE_INSTALL :
+			      (unsigned)m->screen;
+	const uint32_t stamp = s15_menu_changes(m);
+
+	v->passthrough = passthrough(m);
+	if (v->passthrough) {
+		close_sheet(v);
+		return;
+	}
+	if (!v->built_once || v->dirty || stamp != v->built || page != v->page || tab != v->tab) {
+		rebuild(v, page, tab);
+		v->built = stamp;
+		v->dirty = false;
+	}
+	/* a hold the digit keys began shows its sheet as well */
+	if (v->sheet == 0u && armed_now(v)) {
+		const unsigned k = m->armed != S15_ARM_NONE ? m->arm_key : v->select->held_key;
+		const unsigned d = s15_digit(v->dev, k);
+
+		for (unsigned i = 0; i < v->nitems; i++)
+			if (v->row[v->item[i]].digit == d && d != 0u) {
+				open_sheet(v, &v->row[v->item[i]]);
+				break;
+			}
+	}
+	if (v->sheet != 0u) {
+		bool there = false;
+
+		for (unsigned i = 0; i < v->nitems; i++)
+			if (v->row[v->item[i]].digit == v->sheet)
+				there = true;
+		if (armed_now(v))
+			v->sheet_armed = true;
+		else if (v->sheet_armed || !there)
+			close_sheet(v);
+	}
+}
+
+/* ---- the view's calls ---- */
+
+void ui_view_init(struct ui_view *v, struct s15_menu *menu, const struct wb_device *dev)
+{
+	wb_fill((uint8_t *)v, 0, sizeof *v);
+	v->menu = menu;
+	v->dev = dev;
+	v->scheme = UI_SCHEME_AMBER;
+	v->font = UI_FONT_SMOOTH;
+	v->motion = true;
+	v->held_key = WB_KEY_NONE;
+	v->tab = UI_TAB_BOOT;
+	v->scroll_to = -1;
+}
+
+void ui_view_set_look(struct ui_view *v, enum ui_scheme scheme, enum ui_font font)
+{
+	v->scheme = (unsigned)scheme < UI_SCHEME_COUNT ? scheme : UI_SCHEME_AMBER;
+	v->font = (unsigned)font < UI_FONT_COUNT ? font : UI_FONT_SPLEEN;
+	v->scroll_to = -1;
+	v->changes++;
+}
+
+void ui_view_set_motion(struct ui_view *v, bool on)
+{
+	v->motion = on;
+	v->changes++;
+}
+
+void ui_view_set_emit(struct ui_view *v, ui_view_emit_fn fn, void *ctx)
+{
+	v->emit = fn;
+	v->emit_ctx = ctx;
+}
+
+void ui_view_set_select(struct ui_view *v, const struct s15_select *s)
+{
+	if (s != v->select)
+		v->dirty = true;
+	v->select = s;
+	v->changes++;
+}
+
+void ui_view_keys_down(struct ui_view *v, const uint8_t bitmap[(S15_NKEYS + 7u) / 8u])
+{
+	uint8_t rest[(S15_NKEYS + 7u) / 8u];
+
+	for (unsigned i = 0; i < sizeof rest; i++)
+		rest[i] = bitmap[i];
+	for (unsigned k = 0; k < v->dev->keys.count && k < S15_NKEYS; k++)
+		if (bit(bitmap, k) && (m_of(v->dev, k) >= 0 || click_of(v->dev, k) >= 0)) {
+			set_bit(v->stale, k, true);
+			set_bit(rest, k, false);
+		}
+	s15_menu_keys_down(v->menu, rest);
+}
+
+/* The tab's screen, through the menu's own route. */
+static void tab_to(struct ui_view *v, enum ui_tab t)
+{
+	const enum s15_screen s = t == UI_TAB_SETTINGS ? S15_SCR_SETTINGS :
+				  t == UI_TAB_SYSTEM ? S15_SCR_SYSTEM : S15_SCR_MAIN;
+
+	if (t == v->tab && (v->page == PAGE_INSTALL) == (t == UI_TAB_INSTALL))
+		return;
+	if (!s15_menu_goto(v->menu, s))
+		return;
+	retarget(&v->t_tab, (int32_t)t * 120, v->now, MOVE_MS, v->motion);
+	v->tab = t;
+	v->changes++;
+	ui_view_sync(v);
+}
+
+static void open_sheet(struct ui_view *v, const struct ui_row *r)
+{
+	const struct entry *e = lookup(v->page, r->digit);
+	const size_t ln = part(r->text, wb_strlen(r->text), 0);
+	const char *ask = e != NULL && e->ask != NULL ? e->ask : "%s?";
+	size_t o = 0;
+
+	for (size_t i = 0; ask[i] != '\0' && o < sizeof v->sheet_title - 1u; i++) {
+		if (ask[i] == '%' && ask[i + 1u] == 's') {
+			copy(v->sheet_title + o, sizeof v->sheet_title - o, r->text, ln);
+			o = wb_strlen(v->sheet_title);
+			i++;
+			continue;
+		}
+		v->sheet_title[o++] = ask[i];
+		v->sheet_title[o] = '\0';
+	}
+	copy(v->sheet_help, sizeof v->sheet_help, r->help, wb_strlen(r->help));
+	v->sheet = r->digit;
+	v->sheet_armed = false;
+	retarget(&v->t_sheet, FULL, v->now, SHEET_MS, v->motion);
+	v->changes++;
+}
+
+/* The selected item: a hold opens its sheet, any other is its digit pressed. */
+static void choose(struct ui_view *v)
+{
+	const struct ui_row *r;
+
+	if (v->nitems == 0u || v->sel >= v->nitems)
+		return;
+	r = &v->row[v->item[v->sel]];
+	if (r->value == UI_VAL_HOLD || hold_digit(v, r->digit))
+		open_sheet(v, r);
+	else
+		press_digit(v, r->digit);
+}
+
+static void m_down(struct ui_view *v, unsigned i)
+{
+	const struct ui_soft *k = &v->soft[i];
+
+	v->pressed[i] = true;
+	v->changes++;
+	if (v->no_keys)
+		return;
+	if (v->sheet != 0u) {
+		if (i == 0u) {
+			if (v->held_key != WB_KEY_NONE) {
+				/* an early release cancels the hold */
+				send(v, v->held_key, false);
+				v->held_key = WB_KEY_NONE;
+			} else if (armed_now(v)) {
+				/* a hold of the digit keys: another key down
+				 * cancels it, and does nothing else */
+				press_digit(v, 8);
+			}
+			close_sheet(v);
+		} else if (i == 3u && v->held_key == WB_KEY_NONE && !armed_now(v)) {
+			/* only a key down that begins the hold: an item that
+			 * holds no more does not act on M4 */
+			if (!hold_digit(v, v->sheet)) {
+				close_sheet(v);
+				return;
+			}
+			v->held_key = key_of(v->dev, v->sheet);
+			v->held_m = 3;
+			send(v, v->held_key, true);
+		}
+		return;
+	}
+	if (v->top) {
+		tab_to(v, (enum ui_tab)i);
+		return;
+	}
+	switch (k->kind) {
+	case UI_SOFT_BACK:
+	case UI_SOFT_KEY:
+		press_digit(v, k->digit);
+		break;
+	case UI_SOFT_SELECT:
+		choose(v);
+		break;
+	case UI_SOFT_HOLD:
+		if (v->held_key == WB_KEY_NONE && hold_digit(v, k->digit)) {
+			v->held_key = key_of(v->dev, k->digit);
+			v->held_m = i;
+			send(v, v->held_key, true);
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+static void m_up(struct ui_view *v, unsigned i)
+{
+	v->pressed[i] = false;
+	v->changes++;
+	if (v->held_key != WB_KEY_NONE && v->held_m == i) {
+		const unsigned k = v->held_key;
+
+		v->held_key = WB_KEY_NONE;
+		send(v, k, false);
+	}
+}
+
+void ui_view_key(struct ui_view *v, unsigned key, bool down)
+{
+	const int mi = key < S15_NKEYS ? m_of(v->dev, key) : -1;
+	const int ci = key < S15_NKEYS ? click_of(v->dev, key) : -1;
+
+	if (mi < 0 && ci < 0) {
+		s15_menu_event(v->menu, key, down);
+		ui_view_sync(v);
+		return;
+	}
+	ui_view_sync(v);
+	if (bit(v->stale, key)) {
+		if (!down)
+			set_bit(v->stale, key, false);
+		return;
+	}
+	if (!down) {
+		if (!bit(v->taken, key)) {
+			s15_menu_event(v->menu, key, false);	/* a down the menu had */
+			ui_view_sync(v);
+			return;
+		}
+		set_bit(v->taken, key, false);
+		if (mi >= 0)
+			m_up(v, (unsigned)mi);
+		ui_view_sync(v);
+		return;
+	}
+	if (bit(v->taken, key))
+		return;			/* a repeated down */
+	if (v->menu->screen == S15_SCR_NONE) {
+		set_bit(v->stale, key, true);	/* before the first screen: no act */
+		return;
+	}
+	if (v->passthrough) {
+		s15_menu_event(v->menu, key, true);
+		ui_view_sync(v);
+		return;
+	}
+	set_bit(v->taken, key, true);
+	/* a key down while a long call holds the keys acts as no key */
+	if (s15_menu_held(v->menu)) {
+		if (mi >= 0)
+			v->pressed[mi] = true;
+		return;
+	}
+	if (mi >= 0)
+		m_down(v, (unsigned)mi);
+	else if (v->sheet == 0u && !v->no_keys && !armed_now(v))
+		choose(v);	/* a knob's click: never a hold, at most its sheet */
+	ui_view_sync(v);
+}
+
+void ui_view_turn(struct ui_view *v, unsigned knob, int steps)
+{
+	const struct ui_row *r;
+
+	ui_view_sync(v);
+	if (steps == 0 || v->passthrough || v->no_keys || v->sheet != 0u || armed_now(v) ||
+	    s15_menu_held(v->menu) || v->nitems == 0u)
+		return;
+	r = &v->row[v->item[v->sel]];
+	if (knob == 2u) {
+		/* toward the other state of an On/Off item, once */
+		if (r->value == UI_VAL_SWITCH && r->turn && !hold_digit(v, r->digit) &&
+		    ((steps > 0 && !r->on) || (steps < 0 && r->on))) {
+			press_digit(v, r->digit);
+			ui_view_sync(v);
+		}
+		return;
+	}
+	{
+		int s = (int)v->sel + steps;
+
+		if (s < 0)
+			s = 0;
+		if (s >= (int)v->nitems)
+			s = (int)v->nitems - 1;
+		set_sel(v, (unsigned)s);
+	}
+}
+
+bool ui_view_animating(const struct ui_view *v)
+{
+	const uint32_t t = v->now;
+
+	return !tween_done(&v->t_sel, t) || !tween_done(&v->t_scroll, t) ||
+	       !tween_done(&v->t_slide, t) || !tween_done(&v->t_tab, t) ||
+	       !tween_done(&v->t_sheet, t) || !tween_done(&v->t_flash, t);
+}
+
+void ui_view_tick(struct ui_view *v, uint32_t now_ms)
+{
+	const bool was = ui_view_animating(v);
+
+	v->now = now_ms;
+	ui_view_sync(v);
+	/* a frame for each tick of a motion, and one as it ends */
+	if (was || ui_view_animating(v))
+		v->changes++;
+	if (v->sheet != 0u && armed_now(v))
+		v->changes++;	/* the fill follows the time */
+}
+
+uint32_t ui_view_changes(const struct ui_view *v)
+{
+	return v->changes + s15_menu_changes(v->menu);
+}
+
+/* ---- for view_draw.c ---- */
+
+int32_t ui_view_scroll(struct ui_view *v, int target)
+{
+	if (target != v->scroll_to) {
+		if (v->scroll_to < 0)
+			tween(&v->t_scroll, target, target, v->now, 0, false);
+		else
+			retarget(&v->t_scroll, target, v->now, MOVE_MS, v->motion);
+		v->scroll_to = target;
+	}
+	return ui_tween_at(&v->t_scroll, v->now);
+}

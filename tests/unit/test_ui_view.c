@@ -1,0 +1,835 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * The boot menu's view (waffle/ui/view.h) over the menu: the model of every
+ * screen the view reaches, the tabs and the menu's route to them, the
+ * selection kept, the holds confirmed on a sheet with M4 alone, knob 2 on
+ * a switch, keys rows, the keys the view passes on, and keys down before
+ * the start.
+ *
+ * What the menu does is read back from the fake environment's records,
+ * never from the view's account of it.
+ *
+ * Requirements: S-15.013, S-15.015, S-15.140, S-15.170, S-15.205, S-02.105.
+ */
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "waffle/boot/device.h"
+#include "waffle/ui/menu.h"
+#include "waffle/ui/view.h"
+#include "s14_check.h"
+
+/* The OP-XY's keys: M1 to M4, the knobs' clicks, digits 5 to 8. */
+enum {
+	M1 = 0x06, M2 = 0x07, M3 = 0x08, M4 = 0x09,
+	K1 = 0x0A, K2 = 0x0B, K3 = 0x0C, K4 = 0x0D,
+	D5 = 0x12, D6 = 0x13, D7 = 0x14, D8 = 0x15
+};
+
+/* ---- a menu, its view and its fake environment ---------------------- */
+
+struct rec {
+	unsigned usb[32], n_usb;
+	unsigned format, osw, clears, option_on, option_off, removes, os_file, saves, volcal;
+	unsigned leds;
+	struct s15_settings saved;
+	unsigned npacks;
+};
+
+struct unit {
+	struct s15_menu m;
+	struct ui_view v;
+	struct s15_env_ops env;
+	struct s15_boot boot;
+	struct rec r;
+	uint32_t now;
+};
+
+static struct rec *R(void *c) { return (struct rec *)c; }
+
+static void e_usb(void *c, enum s15_usb_set s)
+{
+	if (R(c)->n_usb < 32u)
+		R(c)->usb[R(c)->n_usb++] = (unsigned)s;
+}
+
+static void e_volcal(void *c) { R(c)->volcal++; }
+static void e_none(void *c) { (void)c; }
+static void e_leds(void *c, bool start) { (void)start; R(c)->leds++; }
+static bool e_false(void *c) { (void)c; return false; }
+
+static bool e_dir(void *c, const char *path)
+{
+	return R(c)->npacks != 0u && strcmp(path, "/yaffs2/content/dlc") == 0;
+}
+
+static bool e_pack(void *c, size_t i, char name[S15_NAME_MAX + 1])
+{
+	if (i >= R(c)->npacks)
+		return false;
+	snprintf(name, S15_NAME_MAX + 1, "pack-%u", (unsigned)i + 1u);
+	return true;
+}
+
+static size_t e_manifest(void *c, const char *dir, uint8_t *buf, size_t max)
+{
+	(void)c; (void)dir; (void)buf; (void)max;
+	return 0;
+}
+
+static bool e_remove(void *c, const char *path) { (void)path; R(c)->removes++; return true; }
+static bool e_format(void *c) { R(c)->format++; return true; }
+
+static void e_osw(void *c, struct s15_osw_end *end)
+{
+	R(c)->osw++;
+	end->result = S15_OSW_OK;
+	end->target = 2u;
+}
+
+static void e_option(void *c, bool on)
+{
+	if (on)
+		R(c)->option_on++;
+	else
+		R(c)->option_off++;
+}
+
+static enum s15_store_save e_settings(void *c, const struct s15_settings *s,
+				      struct s15_settings *now)
+{
+	R(c)->saves++;
+	R(c)->saved = *s;
+	*now = *s;
+	return S15_STORE_SAVED;
+}
+
+static enum s15_store_save e_clear(void *c) { R(c)->clears++; return S15_STORE_SAVED; }
+
+static void e_logo_state(void *c, struct s15_logo *out)
+{
+	(void)c;
+	out->state = S15_LOGO_BUILTIN;
+	out->room = 126976u;
+	out->stored = 0;
+}
+
+static void e_logo_load(void *c, struct s15_logo_pic *out)
+{
+	(void)c;
+	memset(out, 0, sizeof *out);
+	out->result = S15_LOGO_NONE;
+}
+
+static enum s15_store_save e_saved(void *c) { (void)c; return S15_STORE_SAVED; }
+
+static bool e_os_files(void *c, struct s15_os_files *out)
+{
+	(void)c;
+	s15_os_files_offer(out, "op-xy-1.2.0.ldr");
+	s15_os_files_offer(out, "op-xy-1.1.4.ldr");
+	for (unsigned i = 0; i < out->n; i++)
+		out->size[i] = 5000000u;
+	return true;
+}
+
+static void e_os_file(void *c, const char *path, unsigned place)
+{
+	(void)path; (void)place;
+	R(c)->os_file++;
+}
+
+static enum s15_store_save e_key_save(void *c, const uint8_t *key, size_t n, bool *set)
+{
+	(void)c; (void)key;
+	*set = n != 0u;
+	return S15_STORE_SAVED;
+}
+
+static void e_power(void *c, bool confirm, uint8_t minutes)
+{
+	(void)c; (void)confirm; (void)minutes;
+}
+
+static bool e_true(void *c) { (void)c; return true; }
+
+/* The pointers of a unit, after it was made or copied. */
+static void wire(struct unit *u)
+{
+	u->m.env = &u->env;
+	u->m.boot = &u->boot;
+	u->env.ctx = &u->r;
+	u->v.menu = &u->m;
+}
+
+static void setup(struct unit *u, unsigned npacks)
+{
+	static const struct s15_env_ops env = {
+		.usb_set = e_usb, .volcal_reset = e_volcal, .keytest_leds = e_leds,
+		.volume_refused = e_false, .dir_exists = e_dir, .pack_dir = e_pack,
+		.read_manifest = e_manifest, .remove_tree = e_remove, .erase_os_fat = e_none,
+		.format = e_format, .os_write = e_osw, .reset_w7 = e_none,
+		.system_info = e_none, .scan_now = e_none, .option = e_option,
+		.settings_save = e_settings, .slave_lost = e_false, .continue_os = e_none,
+		.settings_clear = e_clear, .logo_state = e_logo_state, .logo_disk = e_none,
+		.logo_load = e_logo_load, .logo_save = e_saved, .logo_remove = e_saved,
+		.os_files = e_os_files, .os_file = e_os_file, .key_save = e_key_save,
+		.power_set = e_power, .power_ready = e_true,
+	};
+
+	memset(u, 0, sizeof *u);
+	u->env = env;
+	u->r.npacks = npacks;
+	u->boot.version = "1.0.1";
+	u->boot.reason = 10;
+	u->boot.unit_serial = "XY-0000000";
+	u->boot.chip_serial = "0000-0000-00";
+	u->boot.psoc_serial = "00000000";
+	u->boot.os_version = "1.1.4";
+	u->boot.sw_version = "1.1.4";
+	u->boot.ble_version = "0.9.2";
+	u->boot.psoc_version = "0.4.1";
+	u->boot.provisioned = true;
+	u->boot.start_log = S15_LOG_OK;
+	u->boot.start_log_slot = 1;
+	s15_settings_defaults(&u->boot.settings, &wb_device_opxy);
+	u->boot.settings.dev_mode = true;
+	u->boot.running_known = true;
+	u->boot.running_slot = 1;
+	s15_menu_init(&u->m, &wb_device_opxy, &u->boot, &u->env, NULL);
+	ui_view_init(&u->v, &u->m, &wb_device_opxy);
+	wire(u);
+}
+
+static void start(struct unit *u)
+{
+	s15_menu_tick(&u->m, u->now);
+	s15_menu_start(&u->m);
+	ui_view_tick(&u->v, u->now);
+}
+
+static void later(struct unit *u, uint32_t ms)
+{
+	u->now += ms;
+	s15_menu_tick(&u->m, u->now);
+	ui_view_tick(&u->v, u->now);
+}
+
+static void key(struct unit *u, unsigned k, bool down)
+{
+	ui_view_key(&u->v, k, down);
+}
+
+static void press(struct unit *u, unsigned k)
+{
+	key(u, k, true);
+	key(u, k, false);
+}
+
+/* Knob 1 to the item of digit d; false when there is none. */
+static bool to(struct unit *u, unsigned d)
+{
+	for (unsigned i = 0; i < 2u * UI_VIEW_ROWS; i++) {
+		if (ui_view_selected(&u->v) == d)
+			return true;
+		ui_view_turn(&u->v, 1, i < UI_VIEW_ROWS ? -1 : 1);
+	}
+	return ui_view_selected(&u->v) == d;
+}
+
+/* The item of digit d, or NULL. */
+static const struct ui_row *item(const struct ui_view *v, unsigned d)
+{
+	for (unsigned i = 0; i < v->nitems; i++)
+		if (v->row[v->item[i]].digit == d)
+			return &v->row[v->item[i]];
+	return NULL;
+}
+
+/* Whether the console shows a row of digit d in an item's style. */
+static bool console_item(const struct s15_menu *m, unsigned d)
+{
+	for (unsigned i = 0; i < m->con.count; i++) {
+		size_t n;
+		const char *s = s15_console_row(&m->con, i, &n);
+		const enum s15_style st = s15_console_row_style(&m->con, i);
+
+		if ((st == S15_ST_ITEM || st == S15_ST_ITEM_ON || st == S15_ST_ARMED ||
+		     st == S15_ST_BACK || st == S15_ST_PICK || st == S15_ST_PICK_ON) &&
+		    n >= 1u && s[0] == (char)('0' + d) && (n == 1u || s[1] == ' '))
+			return true;
+	}
+	return false;
+}
+
+/* A key of digit d that is no knob click: as the view sends it. */
+static unsigned digit_key(unsigned d)
+{
+	for (unsigned i = 0; i < 3u; i++) {
+		const unsigned k = wb_device_opxy.keys.digit[d - 1u][i];
+
+		if (k != WB_KEY_NONE && !(d <= 4u && i == wb_device_opxy.keys.digit_knob))
+			return k;
+	}
+	return WB_KEY_NONE;
+}
+
+/* ---- every screen the view reaches ---------------------------------- */
+
+#define SEEN_MAX 64u
+static unsigned seen[SEEN_MAX], n_seen;
+static unsigned screens_checked;
+
+static bool seen_before(unsigned page)
+{
+	for (unsigned i = 0; i < n_seen; i++)
+		if (seen[i] == page)
+			return true;
+	if (n_seen < SEEN_MAX)
+		seen[n_seen++] = page;
+	return false;
+}
+
+/* The model's rules on a screen, and S15_ARM against what a key down arms. */
+static void check_model(struct unit *u)
+{
+	struct ui_view *v = &u->v;
+	const struct s15_menu *m = &u->m;
+
+	ui_view_sync(v);
+	if (v->passthrough)
+		return;
+	screens_checked++;
+	for (unsigned i = 0; i < v->nrows; i++) {
+		const char *t = v->row[i].text;
+
+		CHECK(!(t[0] >= '1' && t[0] <= '8' && t[1] == ' ') || v->row[i].kind != UI_ROW_ITEM,
+		      "screen %d: a digit drawn in \"%s\"", (int)m->screen, t);
+		CHECK(strstr(t, "hold to select") == NULL && strchr(t, '`') == NULL,
+		      "screen %d: \"%s\"", (int)m->screen, t);
+	}
+	for (unsigned d = 1; d <= 8u; d++) {
+		const bool hidden = m->screen == S15_SCR_MAIN && (d == 1u || d == 2u || d == 5u);
+		const enum s15_arm arm = s15_menu_arm_of(m, d);
+		struct unit c;
+
+		if (!console_item(m, d) || v->no_keys)
+			continue;
+		if (d == 8u) {
+			CHECK(v->top || (v->soft[0].kind == UI_SOFT_BACK && v->soft[0].digit == 8u),
+			      "screen %d: 8 is not on M1", (int)m->screen);
+		} else if (!hidden && ui_view_tab(v) != UI_TAB_INSTALL) {
+			CHECK(item(v, d) != NULL, "screen %d: digit %u has no item", (int)m->screen, d);
+		}
+		if (item(v, d) != NULL)
+			CHECK((item(v, d)->value == UI_VAL_HOLD) == (arm != S15_ARM_NONE),
+			      "screen %d digit %u: hold shown %d, arm %d", (int)m->screen, d,
+			      item(v, d)->value == UI_VAL_HOLD, (int)arm);
+		/* the query against the menu's own key handler */
+		c = *u;
+		wire(&c);
+		s15_menu_event(&c.m, digit_key(d), true);
+		CHECK(c.m.armed == arm, "screen %d digit %u: arm_of %d, armed %d",
+		      (int)m->screen, d, (int)arm, (int)c.m.armed);
+	}
+	/* a knob click arms nothing */
+	for (unsigned k = K1; k <= K4; k++) {
+		struct unit c = *u;
+
+		wire(&c);
+		ui_view_key(&c.v, k, true);
+		CHECK(c.m.armed == S15_ARM_NONE, "screen %d: a knob click armed",
+		      (int)m->screen);
+	}
+}
+
+/* Every item's screen from here: knob 1 to it and its click, no hold. */
+static void walk(struct unit *u, unsigned depth)
+{
+	const unsigned page = u->v.page * 8u + (unsigned)ui_view_tab(&u->v) % 8u;
+
+	check_model(u);
+	if (u->v.passthrough || seen_before(page) || depth == 0u)
+		return;
+	for (unsigned i = 0; i < u->v.nitems; i++) {
+		struct unit c = *u;
+		const struct ui_row *r = &u->v.row[u->v.item[i]];
+
+		if (r->value == UI_VAL_HOLD)
+			continue;
+		wire(&c);
+		if (!to(&c, r->digit))
+			continue;
+		press(&c, K1);
+		walk(&c, depth - 1u);
+	}
+	if (u->v.top)
+		for (unsigned t = 0; t < UI_TAB_COUNT; t++) {
+			struct unit c = *u;
+
+			wire(&c);
+			press(&c, M1 + t);
+			walk(&c, depth - 1u);
+		}
+}
+
+static void test_screens(void)
+{
+	static struct unit u;
+
+	setup(&u, 3);
+	start(&u);
+	walk(&u, 5);
+	CHECK(screens_checked > 20u, "%u screens checked", screens_checked);
+	/* the approval, the trusted key's offer */
+	setup(&u, 0);
+	start(&u);
+	CHECK(s15_menu_approve_open(&u.m), "approve");
+	check_model(&u);
+	CHECK(item(&u.v, 1) != NULL && item(&u.v, 1)->value == UI_VAL_HOLD, "Allow holds");
+	CHECK(u.v.soft[0].kind == UI_SOFT_BACK && strcmp(u.v.soft[0].label, "Cancel") == 0,
+	      "Cancel on M1");
+}
+
+/* ---- tabs ----------------------------------------------------------- */
+
+static void same_menu(const struct unit *a, const struct unit *b, const char *what)
+{
+	bool rows = a->m.con.count == b->m.con.count;
+
+	for (unsigned i = 0; rows && i < a->m.con.count; i++) {
+		size_t na, nb;
+		const char *sa = s15_console_row(&a->m.con, i, &na);
+		const char *sb = s15_console_row(&b->m.con, i, &nb);
+
+		rows = mem_eq(sa, na, sb, nb);
+	}
+	CHECK(a->m.screen == b->m.screen, "%s: screens %d, %d", what, (int)a->m.screen,
+	      (int)b->m.screen);
+	CHECK(rows, "%s: rows differ", what);
+	CHECK(a->r.n_usb == b->r.n_usb && memcmp(a->r.usb, b->r.usb, sizeof a->r.usb) == 0,
+	      "%s: USB sets differ (%u, %u)", what, a->r.n_usb, b->r.n_usb);
+}
+
+static void test_goto(void)
+{
+	static struct unit a, b;
+	static const struct {
+		enum s15_screen to;
+		unsigned keys[2];
+	} route[] = {
+		{ S15_SCR_SETTINGS, { M2, 0 } },
+		{ S15_SCR_SYSTEM, { D8, D5 } },
+		{ S15_SCR_SETTINGS, { D8, M2 } },
+		{ S15_SCR_MAIN, { D8, 0 } },
+		{ S15_SCR_SYSTEM, { D5, 0 } },
+		{ S15_SCR_MAIN, { D8, 0 } },
+	};
+
+	setup(&a, 0);
+	setup(&b, 0);
+	start(&a);
+	start(&b);
+	for (size_t i = 0; i < sizeof route / sizeof route[0]; i++) {
+		CHECK(s15_menu_goto(&a.m, route[i].to), "goto %d", (int)route[i].to);
+		for (unsigned k = 0; k < 2u && route[i].keys[k] != 0u; k++) {
+			s15_menu_event(&b.m, route[i].keys[k], true);
+			s15_menu_event(&b.m, route[i].keys[k], false);
+		}
+		same_menu(&a, &b, "goto");
+	}
+	/* not from another screen, not to one, not with a hold armed */
+	CHECK(!s15_menu_goto(&a.m, S15_SCR_INFO), "goto Device Info");
+	s15_menu_event(&a.m, D5, true);
+	s15_menu_event(&a.m, D5, false);
+	s15_menu_event(&a.m, D7, true);
+	CHECK(a.m.armed == S15_ARM_RESET, "armed");
+	CHECK(!s15_menu_goto(&a.m, S15_SCR_MAIN), "goto while armed");
+	s15_menu_event(&a.m, D7, false);
+	press(&b, M4);	/* through the view: an M key, not the menu's 4 */
+	CHECK(b.m.screen == S15_SCR_SYSTEM, "M4 went to %d", (int)b.m.screen);
+}
+
+static void test_tabs(void)
+{
+	static struct unit u;
+
+	setup(&u, 0);
+	start(&u);
+	CHECK(ui_view_tab(&u.v) == UI_TAB_BOOT && u.v.top, "Boot");
+	CHECK(ui_view_selected(&u.v) == 7u, "Continue to OS first: %u", ui_view_selected(&u.v));
+	CHECK(item(&u.v, 1) == NULL && item(&u.v, 2) == NULL && item(&u.v, 5) == NULL,
+	      "Boot hides the tabs' items");
+	press(&u, M2);
+	CHECK(ui_view_tab(&u.v) == UI_TAB_INSTALL && u.m.screen == S15_SCR_MAIN, "Install");
+	CHECK(u.v.nitems == 1u && item(&u.v, 1) != NULL &&
+	      strcmp(item(&u.v, 1)->text, "Install firmware") == 0, "Install's row");
+	press(&u, M3);
+	CHECK(ui_view_tab(&u.v) == UI_TAB_SETTINGS && u.m.screen == S15_SCR_SETTINGS, "Settings");
+	CHECK(item(&u.v, 8) == NULL, "no back row on a tab");
+	press(&u, M4);
+	CHECK(ui_view_tab(&u.v) == UI_TAB_SYSTEM && u.m.screen == S15_SCR_SYSTEM, "System");
+	press(&u, M2);
+	press(&u, K1);		/* Install firmware */
+	CHECK(u.m.screen == S15_SCR_UPGRADE && ui_view_tab(&u.v) == UI_TAB_INSTALL, "upgrade");
+	CHECK(!u.v.top && u.v.soft[0].kind == UI_SOFT_BACK, "upgrade's Back");
+	press(&u, M1);
+	CHECK(u.m.screen == S15_SCR_MAIN && ui_view_tab(&u.v) == UI_TAB_INSTALL,
+	      "back to the Install tab");
+	press(&u, M1);
+	CHECK(ui_view_tab(&u.v) == UI_TAB_BOOT, "Boot again");
+}
+
+static void test_selection_kept(void)
+{
+	static struct unit u;
+
+	setup(&u, 0);
+	start(&u);
+	press(&u, M3);
+	CHECK(to(&u, 4), "Power");
+	press(&u, K1);
+	CHECK(u.m.screen == S15_SCR_POWER, "Power opened");
+	press(&u, M1);
+	CHECK(u.m.screen == S15_SCR_SETTINGS && ui_view_selected(&u.v) == 4u,
+	      "back on Power: %u", ui_view_selected(&u.v));
+	press(&u, M4);
+	press(&u, M3);
+	CHECK(ui_view_selected(&u.v) == 4u, "Settings again on Power: %u",
+	      ui_view_selected(&u.v));
+	/* a row that changes keeps the selection on its digit */
+	CHECK(to(&u, 1), "Developer mode");
+	press(&u, K1);
+	CHECK(u.r.saves == 1u && !u.r.saved.dev_mode, "Developer mode off");
+	CHECK(ui_view_selected(&u.v) == 1u, "still on Developer mode");
+}
+
+/* ---- holds ---------------------------------------------------------- */
+
+/* The sheet of the item d opened by a knob click; then M4 held ms. */
+static void sheet_hold(struct unit *u, unsigned d, uint32_t ms, bool release)
+{
+	CHECK(to(u, d), "item %u", d);
+	press(u, K1);
+	CHECK(ui_view_sheet(&u->v) == d && u->m.armed == S15_ARM_NONE,
+	      "sheet %u open, nothing armed", d);
+	key(u, M4, true);
+	CHECK(u->m.armed != S15_ARM_NONE, "M4 armed %u", d);
+	later(u, ms);
+	if (release)
+		key(u, M4, false);
+}
+
+static void test_factory_reset(void)
+{
+	static struct unit u;
+
+	setup(&u, 0);
+	start(&u);
+	press(&u, M4);
+	/* a knob turn and click never arm or act */
+	CHECK(to(&u, 7), "Factory reset");
+	ui_view_turn(&u.v, 2, 1);
+	ui_view_turn(&u.v, 2, -1);
+	CHECK(u.m.armed == S15_ARM_NONE && u.r.clears == 0u, "knob 2 left it");
+	/* released early: nothing, and the sheet closes */
+	sheet_hold(&u, 7, S15_HOLD_MS - 1u, true);
+	CHECK(u.r.clears == 0u && u.m.armed == S15_ARM_NONE, "early release: nothing");
+	CHECK(ui_view_sheet(&u.v) == 0u, "sheet closed");
+	/* M1 cancels a hold under way */
+	sheet_hold(&u, 7, 2000, false);
+	press(&u, M1);
+	later(&u, S15_HOLD_MS);
+	key(&u, M4, false);
+	CHECK(u.r.clears == 0u && u.m.armed == S15_ARM_NONE, "M1 canceled");
+	CHECK(ui_view_sheet(&u.v) == 0u, "sheet closed by M1");
+	/* M1 before the hold closes the sheet */
+	CHECK(to(&u, 7), "Factory reset");
+	press(&u, K1);
+	press(&u, M1);
+	CHECK(ui_view_sheet(&u.v) == 0u && u.m.screen == S15_SCR_SYSTEM, "M1 closed it");
+	/* a knob click on the sheet does nothing */
+	press(&u, K1);
+	press(&u, K1);
+	CHECK(u.m.armed == S15_ARM_NONE, "knob click on the sheet");
+	press(&u, M1);
+	/* the digit key's own hold shows the sheet; M1 cancels it */
+	key(&u, D7, true);
+	CHECK(u.m.armed == S15_ARM_RESET && ui_view_sheet(&u.v) == 7u, "7's hold, its sheet");
+	press(&u, M1);
+	CHECK(u.m.armed == S15_ARM_NONE && ui_view_sheet(&u.v) == 0u &&
+	      u.m.screen == S15_SCR_SYSTEM, "M1 canceled 7's hold");
+	later(&u, S15_HOLD_MS);
+	key(&u, D7, false);
+	CHECK(u.r.clears == 0u, "no reset");
+	/* held through: the reset */
+	sheet_hold(&u, 7, S15_HOLD_MS, true);
+	CHECK(u.r.clears == 1u, "reset: %u clears", u.r.clears);
+	CHECK(ui_view_sheet(&u.v) == 0u, "sheet closed after");
+}
+
+static void test_format(void)
+{
+	static struct unit u;
+
+	setup(&u, 0);
+	start(&u);
+	press(&u, M4);
+	CHECK(to(&u, 5), "Format drive");
+	press(&u, K1);
+	CHECK(u.m.screen == S15_SCR_FORMAT, "Format screen");
+	CHECK(u.v.soft[3].kind == UI_SOFT_SELECT, "M4 selects");
+	press(&u, M4);		/* Select: the sheet */
+	CHECK(ui_view_sheet(&u.v) == 1u && u.r.format == 0u, "sheet");
+	key(&u, M4, true);
+	later(&u, 3000);
+	key(&u, M4, false);
+	CHECK(u.r.format == 0u, "early: no format");
+	press(&u, M4);
+	key(&u, M4, true);
+	later(&u, S15_HOLD_MS);
+	key(&u, M4, false);
+	CHECK(u.r.format == 1u, "format: %u", u.r.format);
+}
+
+static void test_protected_writes(void)
+{
+	static struct unit u;
+
+	setup(&u, 0);
+	start(&u);
+	press(&u, M3);
+	CHECK(to(&u, 2), "Protected writes");
+	/* knob 2 never turns it on */
+	ui_view_turn(&u.v, 2, 1);
+	CHECK(u.m.screen == S15_SCR_SETTINGS && u.r.option_on == 0u, "knob 2 left it");
+	press(&u, K1);
+	CHECK(u.m.screen == S15_SCR_OPTION, "option screen");
+	sheet_hold(&u, 2, 1000, true);
+	CHECK(u.r.option_on == 0u, "early release");
+	sheet_hold(&u, 2, S15_HOLD_MS, true);
+	CHECK(u.r.option_on == 1u, "on: %u", u.r.option_on);
+}
+
+static void test_os_file(void)
+{
+	static struct unit u;
+
+	setup(&u, 0);
+	start(&u);
+	CHECK(to(&u, 6), "OS files");
+	press(&u, K1);
+	CHECK(u.m.screen == S15_SCR_OS_FILES && u.v.nitems == 2u, "two files: %u", u.v.nitems);
+	press(&u, M4);
+	CHECK(u.m.screen == S15_SCR_OS_FILE, "a file");
+	sheet_hold(&u, 1, 4000, true);
+	CHECK(u.r.osw == 0u, "install: early");
+	sheet_hold(&u, 1, S15_HOLD_MS, true);
+	CHECK(u.r.osw == 1u, "install: %u", u.r.osw);
+
+	setup(&u, 0);
+	start(&u);
+	CHECK(to(&u, 6), "OS files");
+	press(&u, K1);
+	press(&u, K1);
+	CHECK(u.m.screen == S15_SCR_OS_FILE, "a file");
+	sheet_hold(&u, 5, 4999, true);
+	CHECK(u.r.removes == 0u, "remove: early");
+	sheet_hold(&u, 5, S15_HOLD_MS, true);
+	CHECK(u.r.removes == 1u, "remove: %u", u.r.removes);
+}
+
+/* The upgrade's selection, keyed through the view as the board routes the
+ * view's keys to it. */
+static struct s15_select sel;
+static struct s15_select_info sel_info;
+static struct unit sel_u;
+
+static void sel_emit(void *c, unsigned k, bool down)
+{
+	(void)c;
+	s15_select_key(&sel, k, down, sel_u.now);
+	s15_up_select(&sel_u.m, &sel_info, &sel, sel_u.now);
+}
+
+static void test_select(void)
+{
+	struct unit *u = &sel_u;
+
+	for (unsigned i = 0; i < S15_STEP_COUNT; i++) {
+		sel_info.row[i].kind = S15_ROW_PICK;
+		sel_info.row[i].installed = "1.0.0";
+		sel_info.row[i].package = "1.0.1";
+	}
+	sel_info.slot = 1;
+	sel_info.valid = true;
+	setup(u, 0);
+	start(u);
+	press(u, M2);
+	press(u, K1);
+	CHECK(u->m.screen == S15_SCR_UPGRADE, "upgrade");
+	s15_up_released(&u->m, 1000);
+	s15_up_tick(&u->m, 3000);
+	s15_up_phase(&u->m, S15_PH_EXTRACT_FIRMWARE);
+	s15_select_open(&sel, &wb_device_opxy, 0x3Fu, NULL, u->now);
+	s15_up_select(&u->m, &sel_info, &sel, u->now);
+	ui_view_set_emit(&u->v, sel_emit, NULL);
+	ui_view_set_select(&u->v, &sel);
+	ui_view_sync(&u->v);
+	CHECK(item(&u->v, 1) != NULL && item(&u->v, 1)->value != UI_VAL_HOLD,
+	      "nothing picked: no hold");
+	CHECK(item(&u->v, 2) != NULL && item(&u->v, 2)->value == UI_VAL_PICK, "row 2 a pick");
+	CHECK(to(u, 2), "row 2");
+	press(u, K1);
+	CHECK(sel.selected != 0u && item(&u->v, 2)->on, "row 2 picked");
+	CHECK(item(&u->v, 1)->value == UI_VAL_HOLD, "install now holds");
+	/* a knob click on Install opens the sheet, never a hold */
+	CHECK(to(u, 1), "Install selected");
+	press(u, K1);
+	CHECK(ui_view_sheet(&u->v) == 1u && !sel.holding, "sheet, no hold");
+	key(u, M4, true);
+	CHECK(sel.holding, "M4 holds");
+	u->now += 3000;
+	key(u, M4, false);
+	CHECK(s15_select_tick(&sel, u->now) == S15_SELECT_WAIT && !sel.holding, "early release");
+	press(u, M4);
+	key(u, M4, true);
+	u->now += S15_HOLD_MS;
+	CHECK(s15_select_tick(&sel, u->now) == S15_SELECT_INSTALL, "held: install");
+}
+
+/* ---- knob 2, keys rows, pass-through, stale keys --------------------- */
+
+static void test_knob2(void)
+{
+	static struct unit u;
+
+	setup(&u, 0);
+	start(&u);
+	press(&u, M3);
+	CHECK(to(&u, 1) && item(&u.v, 1)->value == UI_VAL_SWITCH && item(&u.v, 1)->on,
+	      "Developer mode on");
+	ui_view_turn(&u.v, 2, 1);	/* toward on: already */
+	CHECK(u.r.saves == 0u, "no change");
+	ui_view_turn(&u.v, 2, -3);
+	CHECK(u.r.saves == 1u && !u.r.saved.dev_mode, "off once");
+	ui_view_turn(&u.v, 2, -1);
+	CHECK(u.r.saves == 1u, "off already");
+	ui_view_turn(&u.v, 2, 1);
+	CHECK(u.r.saves == 2u && u.r.saved.dev_mode, "on again");
+	/* not on an item that opens a screen */
+	CHECK(to(&u, 3), "Display");
+	ui_view_turn(&u.v, 2, 1);
+	CHECK(u.m.screen == S15_SCR_SETTINGS, "Display not opened");
+}
+
+static void test_keys_row(void)
+{
+	static struct unit u;
+
+	setup(&u, 0);
+	start(&u);
+	press(&u, M2);
+	press(&u, K1);
+	CHECK(u.m.screen == S15_SCR_UPGRADE, "upgrade");
+	s15_console_clear(&u.m.con);
+	s15_console_add(&u.m.con, S15_ST_TEXT, "A picture");
+	s15_console_add(&u.m.con, S15_ST_KEYS,
+			"`6` Restart   `shift` + `2` Other   `8` Cancel");
+	u.m.changes++;
+	ui_view_sync(&u.v);
+	CHECK(u.v.soft[0].kind == UI_SOFT_BACK && strcmp(u.v.soft[0].label, "Cancel") == 0,
+	      "8 on M1: \"%s\"", u.v.soft[0].label);
+	CHECK(u.v.soft[1].kind == UI_SOFT_KEY && u.v.soft[1].digit == 6u &&
+	      strcmp(u.v.soft[1].label, "Restart") == 0, "6 on M2: \"%s\"", u.v.soft[1].label);
+	CHECK(u.v.nrows == 2u && strcmp(u.v.row[1].text, "shift + 2 Other") == 0,
+	      "the chord stays text: \"%s\"", u.v.row[1].text);
+}
+
+static void test_passthrough(void)
+{
+	static struct unit u;
+
+	setup(&u, 0);
+	start(&u);
+	/* a key the view does not take: the menu's 5, System */
+	press(&u, D5);
+	CHECK(u.m.screen == S15_SCR_SYSTEM, "5 opened System");
+	CHECK(to(&u, 1), "Key test");
+	press(&u, K1);
+	CHECK(u.m.keytest && u.v.passthrough, "key test");
+	press(&u, M1);
+	press(&u, K2);
+	ui_view_turn(&u.v, 1, 3);
+	CHECK(u.m.keytest, "still in the key test");
+}
+
+static void test_stale(void)
+{
+	static struct unit u;
+	uint8_t down[(S15_NKEYS + 7u) / 8u];
+
+	setup(&u, 0);
+	memset(down, 0, sizeof down);
+	down[M4 / 8] = (uint8_t)(1u << (M4 % 8));
+	down[D5 / 8] = (uint8_t)(down[D5 / 8] | 1u << (D5 % 8));
+	down[K1 / 8] = (uint8_t)(down[K1 / 8] | 1u << (K1 % 8));
+	ui_view_keys_down(&u.v, down);
+	start(&u);
+	key(&u, M4, false);
+	key(&u, D5, false);
+	key(&u, K1, false);
+	CHECK(u.m.screen == S15_SCR_MAIN && ui_view_tab(&u.v) == UI_TAB_BOOT, "nothing acted");
+	press(&u, M4);
+	CHECK(u.m.screen == S15_SCR_SYSTEM, "M4 acts after its release");
+	/* before the first screen, a key does nothing */
+	setup(&u, 0);
+	key(&u, M4, true);
+	start(&u);
+	key(&u, M4, false);
+	CHECK(u.m.screen == S15_SCR_MAIN, "a key before the start");
+}
+
+/* ---- motion --------------------------------------------------------- */
+
+static void test_motion(void)
+{
+	static struct unit u;
+	uint32_t c;
+
+	setup(&u, 0);
+	start(&u);
+	press(&u, M3);
+	CHECK(ui_view_animating(&u.v), "the tab slides");
+	later(&u, 1000);
+	CHECK(!ui_view_animating(&u.v), "and stops");
+	c = ui_view_changes(&u.v);
+	later(&u, 1000);
+	CHECK(ui_view_changes(&u.v) == c, "no change at rest");
+	ui_view_turn(&u.v, 1, 1);
+	CHECK(ui_view_changes(&u.v) != c && ui_view_animating(&u.v), "a turn moves");
+	ui_view_set_motion(&u.v, false);
+	ui_view_turn(&u.v, 1, 1);
+	CHECK(!ui_view_animating(&u.v), "no motion");
+}
+
+int main(void)
+{
+	test_screens();
+	test_goto();
+	test_tabs();
+	test_selection_kept();
+	test_factory_reset();
+	test_format();
+	test_protected_writes();
+	test_os_file();
+	test_select();
+	test_knob2();
+	test_keys_row();
+	test_passthrough();
+	test_stale();
+	test_motion();
+	return check_done("test_ui_view");
+}
