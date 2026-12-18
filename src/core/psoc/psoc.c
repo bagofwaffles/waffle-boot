@@ -43,7 +43,7 @@
 #define ID_KEY_STATUS 0x41u
 #define ID_BITMAP 0x42u
 #define ID_SUBSCRIBE 0x43u
-#define ID_KEY_EVENT 0x45u
+#define ID_KNOB 0x45u
 #define ID_VOLCAL 0x48u
 #define ID_PORT 0x4Du
 #define ID_REPORT 0x51u
@@ -508,6 +508,34 @@ static void bitmap(struct s07_psoc *p, const uint8_t *bm)
 	}
 }
 
+/* S-07.091: count is the report's int16, sign applied, held within the
+ * limit. Nothing is sent or logged. */
+static void knob_turn(struct s07_psoc *p, uint8_t e, uint16_t raw)
+{
+	int32_t c = raw >= 0x8000u ? (int32_t)raw - 0x10000 : (int32_t)raw;
+	int32_t *t;
+
+	if (e < 1u || e > p->dev->knobs.count || e > S07_KNOBS)
+		return;
+	t = &p->knob[e - 1u];
+	*t += p->dev->knobs.sign < 0 ? -c : c;
+	if (*t > S07_KNOB_LIMIT)
+		*t = S07_KNOB_LIMIT;
+	else if (*t < -S07_KNOB_LIMIT)
+		*t = -S07_KNOB_LIMIT;
+}
+
+int s07_knob_take(struct s07_psoc *p, unsigned knob)
+{
+	int32_t per = (int32_t)p->dev->knobs.counts_per_step, steps;
+
+	if (knob < 1u || knob > p->dev->knobs.count || knob > S07_KNOBS || per < 1)
+		return 0;
+	steps = p->knob[knob - 1u] / per;	/* toward zero */
+	p->knob[knob - 1u] -= steps * per;
+	return (int)steps;
+}
+
 static int handle(struct s07_psoc *p, const struct s06_frame *f);
 
 /*
@@ -578,7 +606,11 @@ static int handle(struct s07_psoc *p, const struct s06_frame *f)
 		if (f->len >= p->dev->keys.bitmap_bytes)
 			bitmap(p, f->payload);
 		break;
-	case ID_KEY_EVENT:				/* S-07.075: ignored */
+	case ID_KNOB:
+		/* S-07.091: {e hi lo}, e a knob of the device; any other
+		 * payload is S-07.075's: ignored */
+		if (f->len == 3u)
+			knob_turn(p, f->payload[0], wb_get_be16(f->payload + 1));
 		break;
 	case ID_PORT:					/* logged */
 		log_ev(p, S07_LOG_PORT,
