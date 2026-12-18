@@ -23,13 +23,13 @@ _Static_assert(S15_SCR_POWER < PAGE_INSTALL && S15_SCR_NONE < PAGE_INSTALL,
 #define SHEET_MS 200u
 #define FULL 1024
 /* The highlight and the scroll follow their targets critically damped, at
- * omega 0.06 per ms: from rest about 26 % of the way after one TE period,
- * 59 % after two, 95 % at 80 ms. They are at rest once within their
- * tolerance: SEL_EPS of 1024 an item (well under a pixel of a row), and
- * half a pixel of the scroll. */
-#define SPRING_W16 3932			/* omega times 65536 */
-#define SPRING_Q30 1011211968u		/* exp(-omega * 1 ms) times 2^30 */
-#define SPRING_MIN_MS 17u		/* 1 / omega: the envelope falls from here */
+ * omega 0.075 per ms: from rest about 36 % of the way after one TE period,
+ * 71 % after two, 95 % at 64 ms, and a single item's move at rest by 82 ms.
+ * They are at rest once within their tolerance: SEL_EPS of 1024 an item
+ * (well under a pixel of a row), and half a pixel of the scroll. */
+#define SPRING_W16 4915			/* omega times 65536 */
+#define SPRING_Q30 996156983u		/* exp(-omega * 1 ms) times 2^30 */
+#define SPRING_MIN_MS 14u		/* past 1 / omega: the envelope falls from here */
 #define SPRING_MAX_MS 1000u
 #define SEL_EPS 16
 #define SCROLL_SUB 16			/* t_scroll's units a pixel */

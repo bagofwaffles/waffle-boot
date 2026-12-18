@@ -58,7 +58,7 @@ A screen opened from a tab's page is under that tab, and its bar has the soft ke
 
 Every motion is a function of time, never of a number of frames. The highlight and the scroll of a long
 list follow their target as a critically damped spring: from rest a single detent's move is about a
-quarter done after one TE period, more than half after two, 95 % done at 80 ms and at rest by about 130 ms,
+third done after one TE period, more than two thirds after two, 95 % done at 64 ms and at rest by about 85 ms,
 with no overshoot. A turn during a move retargets it from where it is with its speed kept, so a fast spin
 tracks the knob, a little behind it, and stops on the row. Several steps in one frame move the selection
 by all of them, held at the list's ends. The tab line slides in 180 ms and a sheet rises in 200 ms, each

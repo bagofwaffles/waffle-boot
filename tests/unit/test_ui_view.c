@@ -943,8 +943,8 @@ static void test_motion(void)
 }
 
 /* The highlight follows the selection critically damped: from rest a soft
- * start with no overshoot, about a quarter of the way after one TE period,
- * over half after two, nearly there at 80 ms and at rest by 130 ms;
+ * start with no overshoot, about a third of the way after one TE period,
+ * over two thirds after two, nearly there at 64 ms and at rest by 90 ms;
  * retargeted, it goes on from where it is with its velocity. */
 static void test_follow(void)
 {
@@ -963,12 +963,12 @@ static void test_follow(void)
 		CHECK(at >= last && at <= 1024, "%u ms: %d after %d", ms, (int)at, (int)last);
 		last = at;
 		if (ms == 17u)
-			CHECK(at > 220 && at < 320, "one period: %d", (int)at);
+			CHECK(at > 320 && at < 420, "one period: %d", (int)at);
 		if (ms == 33u)
-			CHECK(at > 560 && at < 660, "two: %d", (int)at);
-		if (ms == 80u)
-			CHECK(at > 950, "80 ms: %d", (int)at);
-		if (ms == 130u)
+			CHECK(at > 680 && at < 770, "two: %d", (int)at);
+		if (ms == 64u)
+			CHECK(at > 950, "64 ms: %d", (int)at);
+		if (ms == 90u)
 			CHECK(at == 1024 && !ui_view_animating(&u.v), "at rest");
 	}
 	/* a second turn mid-way: no jump, and still moving forward */
