@@ -61,7 +61,7 @@ enum ui_font {
 	UI_FONT_COUNT
 };
 
-/* Smooth: Inter Medium 13, Bold 13, Regular 11, Bold 11 and Bold 15 px.
+/* Smooth: Inter Medium 15, Bold 15, Regular 13, Bold 13 and Bold 17 px.
  * Spleen: the 8 x 16 font in each, the bold faces drawn twice a pixel
  * apart, and TITLE the title bar's 10 x 17 cut. */
 enum ui_face {

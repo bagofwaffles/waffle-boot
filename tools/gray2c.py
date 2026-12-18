@@ -20,11 +20,11 @@ OUT = os.path.join(ROOT, 'src', 'core', 'display', 'font_inter.c')
 FIRST, LAST = 0x20, 0x7E
 # (C name, glyph file, what it is), in enum ui_face's order.
 FACES = [
-    ('ui_inter_body', 'inter-medium-13.txt', 'Inter Medium 13 px'),
-    ('ui_inter_body_bold', 'inter-bold-13.txt', 'Inter Bold 13 px'),
-    ('ui_inter_small', 'inter-regular-11.txt', 'Inter Regular 11 px'),
-    ('ui_inter_small_bold', 'inter-bold-11.txt', 'Inter Bold 11 px'),
-    ('ui_inter_title', 'inter-bold-15.txt', 'Inter Bold 15 px'),
+    ('ui_inter_body', 'inter-medium-15.txt', 'Inter Medium 15 px'),
+    ('ui_inter_body_bold', 'inter-bold-15.txt', 'Inter Bold 15 px'),
+    ('ui_inter_small', 'inter-regular-13.txt', 'Inter Regular 13 px'),
+    ('ui_inter_small_bold', 'inter-bold-13.txt', 'Inter Bold 13 px'),
+    ('ui_inter_title', 'inter-bold-17.txt', 'Inter Bold 17 px'),
 ]
 
 
