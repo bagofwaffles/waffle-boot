@@ -22,7 +22,7 @@ The PSoC reports 72 keys and knob clicks by number. The bootloader uses few:
 | --- | --- |
 | M1 to M4 | In the boot menu, the four tabs on a top page, and below them the keys the bottom bar names (M1 Back or Cancel, M4 Select or a hold); keys 1 to 4 in the recovery menu. M4 at power-on is Power + M4 |
 | Knob 1 to 4 clicks | Choose the selected row in the boot menu. Knob 4 is the **white knob** |
-| Knob 1 to 4 turned | In the boot menu, knob 1, 3 or 4 moves the selection; knob 2 turns the selected switch on or off, or steps Color scheme or Font |
+| Knob 1 to 4 turned | In the boot menu, knob 1, 3 or 4 moves the selection; knob 2 turns the selected switch on or off |
 | Sound keys 1 to 8 | The number keys: digits 1 to 8 in the boot menu, which no screen shows; sound 8 is **Back** everywhere, recovery included |
 | com (`usb`, key `0x18`) and the white knob | Held at power-on: open the boot menu |
 | Shift | Held while opening Install firmware: writes the system information to the USB disk |

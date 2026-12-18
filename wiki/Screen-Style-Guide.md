@@ -23,8 +23,8 @@ Every screen is one frame on the 480 × 222 panel (S-13c); x counts from the lef
 
 | Part | Where | What |
 | --- | --- | --- |
-| Notice | y 0 to 24 (Spleen 23), while protected writes is on | `Protected writes on` with the lock, in the danger color |
-| Title | the next 22 pixels (Spleen 19), below a tab's page | the screen's name as a heading |
+| Notice | y 0 to 25, while protected writes is on | `Protected writes on` with the lock, in the danger color |
+| Title | the next 23 pixels, below a tab's page | the screen's name as a heading |
 | Rows | from the top (4 on a tab's page) to 196 over a bar, to 218 with none | sections, items and text, scrolled to keep the selection in view; a thin scroll bar at the right when they do not fit |
 | Bar | y 198–221 | the tab bar on a tab's page, the soft keys below it, nothing on a screen with no soft key |
 
@@ -34,8 +34,8 @@ Every screen is one frame on the 480 × 222 panel (S-13c); x counts from the lef
 - **Protected writes on** is always shown: on every screen of the view, a notice pinned at the top, the
   lock and `Protected writes on` on the danger color, over the title and the rows.
 - **Rows.** Every item is one row at all times: its icon, its label and, at the right, its value. The
-  selected item has a panel with an accent stripe at its left, and its label in bold. A section's heading
-  (`START`, `DEVICE`, `UNIT`, `ACCESS`) stands over its first item with a rule. Content lines (a result, a
+  selected item has a panel with an accent stripe at its left; its label keeps the body face. A section's
+  heading (`START`, `DEVICE`, `OS FILES`, `UNIT`, `ACCESS`) stands over its first row with a rule. Content lines (a result, a
   run's steps, Device Info's values, a dim line under an item) are text rows in their console style. A
   list longer than its room ends at the last row that fits whole.
 - **Bar.** On the four tab pages the tab bar names the tabs, the current one in the accent with a line
@@ -47,12 +47,19 @@ Every screen is one frame on the 480 × 222 panel (S-13c); x counts from the lef
 
 | Tab | M key | Page |
 | --- | --- | --- |
-| Boot | M1 | the main screen: Continue to OS, OS files, Device info, Developer menu |
+| Boot | M1 | the main screen: Continue to OS, Device info, Developer menu, then the OS files of `/os` |
 | Install | M2 | Install firmware, from a computer (the main screen's 1) |
 | Settings | M3 | Settings |
 | System | M4 | System |
 
 A screen opened from a tab's page is under that tab, and its bar has the soft keys.
+
+The Boot page's last section, `OS files`, has a row for each OS file of `/os` with its size, as the OS
+Files screen lists them, or that screen's line when there are none or the folder cannot be read. `/os` is
+read once the page's first frame has gone out (`Reading /os...` until then), and again when the page comes
+back from a screen below it, never on a tab change. A file's row opens its OS File screen, whose back key,
+and the back key on its install's or removal's result, return to the Boot page. The menu's 6 still opens
+the OS Files screen.
 
 ### Motion
 
@@ -93,7 +100,7 @@ sheet closes and nothing is done.
 | M1 to M4 | the tab | the soft keys: M1 Back (the screen's 8), M2 and M3 the screen's other keys, M4 Select or the item's hold | M1 Cancel, M4 held 5 s confirms |
 | Knob click (any of the four) | chooses the selected item | the same | nothing; during the hold it cancels |
 | Knob 1, 3 or 4 turned | moves the selection | the same | nothing |
-| Knob 2 turned | turns the selected switch on (clockwise) or off, or steps Color scheme or Font | the same | nothing |
+| Knob 2 turned | turns the selected switch on (clockwise) or off; on the scheme picker it moves the selection | the same | nothing |
 | Number keys | as the menu reads them | as the menu reads them | as the menu reads them |
 
 Choosing an item is its digit pressed. Choosing an item that a hold confirms opens its sheet; it never
@@ -102,8 +109,13 @@ but the holding one cancels it and does nothing else.
 
 ## Color schemes
 
-Display's Color scheme (Settings, Display) picks one of four. With no saved setting it is Mono on the
+Display's Color scheme (Settings, Display) picks one of sixteen. With no saved setting it is Mono on the
 OP-XY and Amber on the OP-1F. The constants are in `src/core/ui/gfx.c`.
+
+Selecting Color scheme opens a list of the sixteen, the one in force marked `In use` and selected. Turning
+a knob moves the selection and shows its scheme on the whole screen at once; Select (M4 or a knob's click)
+keeps it and saves it with the other settings, Back (M1) leaves the scheme as it was and writes nothing.
+The menu's 3 on Display steps to the next scheme in the table's order, round from Mint to Amber.
 
 | Scheme | Background | Text | Accent | Danger | Done |
 | --- | --- | --- | --- | --- | --- |
@@ -111,9 +123,33 @@ OP-XY and Amber on the OP-1F. The constants are in `src/core/ui/gfx.c`.
 | Mono | `000000` | `F0F0F0` | `E8E8E8` | `BDBDBD` | `A5A5A5` |
 | Paper | `E9E6DC` | `16150F` | `E2571C` | `C81E1E` | `1F8A4C` |
 | Night | `0B1020` | `E6ECFF` | `6EE7C8` | `FF6B7D` | `6EE7C8` |
+| Ember | `140C08` | `F4E8E0` | `FF7A1F` | `FF3366` | `8FD870` |
+| Moss | `141A15` | `E4EDE5` | `8FD694` | `FF6B5E` | `D2E870` |
+| Glacier | `0A1424` | `E6F2FF` | `8CD8FF` | `FF6F7A` | `7FE3B0` |
+| Phosphor | `000000` | `66FF66` | `A8FFA8` | `FF5533` | `66FF66` |
+| Grape | `1A1024` | `F0E8FA` | `C9A2FF` | `FF6B8A` | `7FE0A6` |
+| Cobalt | `101722` | `FFFFFF` | `3D8BFF` | `FF5C5C` | `5CD6A0` |
+| Copper | `1C130E` | `F5E9DE` | `DB8E50` | `FF4A6A` | `9FD68A` |
+| Neon | `050308` | `F5F0FF` | `FF2BD6` | `FF5A2B` | `2BF0FF` |
+| Slate | `2B3138` | `EEF2F5` | `5FB3A8` | `FF7A70` | `9BD88E` |
+| Dune | `EFE3CC` | `3A2616` | `B84F2A` | `9E1240` | `2E7D4A` |
+| Sakura | `FBF1F3` | `3A1730` | `BF3385` | `B71C1C` | `2F7D5B` |
+| Mint | `E6F5EE` | `1F302A` | `0B7A72` | `C62828` | `2E7D32` |
 
 Each scheme also has a panel (the selected item), a line, a dim and a faint gray, and the ink that reads
-on its accent.
+on its accent. A unit test (`tests/unit/test_ui_gfx.c`) holds every scheme, as RGB565 shows it, to text at
+4.5:1 on the background and on the panel, dim text at 3:1, the ink on the accent at 3:1, and the danger
+color at least 60 apart from the accent in RGB.
+
+| | | | |
+| --- | --- | --- | --- |
+| <img src="../docs/ui/view-boot-ember.png" width="240" alt="Ember"> | <img src="../docs/ui/view-boot-moss.png" width="240" alt="Moss"> | <img src="../docs/ui/view-boot-glacier.png" width="240" alt="Glacier"> | <img src="../docs/ui/view-boot-phosphor.png" width="240" alt="Phosphor"> |
+| Ember | Moss | Glacier | Phosphor |
+| <img src="../docs/ui/view-boot-grape.png" width="240" alt="Grape"> | <img src="../docs/ui/view-boot-cobalt.png" width="240" alt="Cobalt"> | <img src="../docs/ui/view-boot-copper.png" width="240" alt="Copper"> | <img src="../docs/ui/view-boot-neon.png" width="240" alt="Neon"> |
+| Grape | Cobalt | Copper | Neon |
+| <img src="../docs/ui/view-boot-slate.png" width="240" alt="Slate"> | <img src="../docs/ui/view-boot-dune.png" width="240" alt="Dune"> | <img src="../docs/ui/view-boot-sakura.png" width="240" alt="Sakura"> | <img src="../docs/ui/view-boot-mint.png" width="240" alt="Mint"> |
+| Slate | Dune | Sakura | Mint |
+
 
 ### Grayscale
 
@@ -123,23 +159,18 @@ layout and keys do not change. The installer, which reads no saved setting, draw
 default: in gray on the OP-XY, in color on the OP-1F; its display check's strip of colors, which tests
 that the panel shows them, is in color on both.
 
-## Fonts
+## Type
 
-Display's Font picks one of two; with no saved setting it is Smooth.
-
-- **Smooth:** Inter 4.1 (`src/third_party/inter`, SIL Open Font License 1.1), anti-aliased: Medium 15 px
-  for labels, Bold 15 px for the selected item, Regular and Bold 13 px for headings, values, dim lines,
-  the bars and the sheets' lines, Bold 17 px for a sheet's question. Line boxes (height, baseline, capital
-  height): 19, 15, 11 for 15 px; 17, 13, 11 for 13 px; 22, 17, 13 for 17 px. An item's row is 24 pixels,
-  a text row 20, a heading 22. `tools/ttf2gray.py` rasterized the glyph files and `tools/gray2c.py` turns
-  them into `src/core/display/font_inter.c`.
-- **Spleen:** the 8 × 16 pixel font (`src/third_party/spleen`, BSD-2-Clause) in every face, the bold ones
-  drawn twice a pixel apart, and a sheet's question in its 10 × 17 bold cut. Rows keep Spleen's 19-pixel
-  pitch.
+The view draws in Inter 4.1 (`src/third_party/inter`, SIL Open Font License 1.1), anti-aliased: Medium
+16 px for labels, Bold 16 px for a `head` line, Regular and Bold 14 px for headings, values, dim lines, the bars and the sheets' lines,
+Bold 18 px for a sheet's question. Line boxes (height, baseline, capital height): 20, 16, 12 for 16 px;
+18, 14, 11 for 14 px; 23, 18, 13 for 18 px. An item's row is 26 pixels, a text row 21, a heading 23: a
+tab's page shows seven item rows, a screen below it six under its title. `tools/ttf2gray.py` rasterized
+the glyph files and `tools/gray2c.py` turns them into `src/core/display/font_inter.c`. The console look
+keeps Spleen.
 
 The row heights come from the faces' line boxes (`src/core/ui/view_draw.c`). Do not shrink text to fit:
-reword, or split the screen. A sheet's line is at most 50 characters, which fits on one line in either
-font.
+reword, or split the screen. A sheet's line is at most 50 characters, which fits on one line.
 
 ## Icons
 
@@ -248,14 +279,14 @@ number keys; the view shows the items without them.
 
 | Screen | Items |
 | --- | --- |
-| Main Menu (Boot) | 1 Install firmware (the Install tab), 2 Settings (the Settings tab), 3 Developer menu (while developer mode is on), 4 and the help key Device Info, 5 System (the System tab), 6 OS files (no item where the board lists none, as in the test OS), 7 Continue to OS; the failed-start notice above 7 when this boot's start failed |
+| Main Menu (Boot) | 1 Install firmware (the Install tab), 2 Settings (the Settings tab), 3 Developer menu (while developer mode is on), 4 and the help key Device Info, 5 System (the System tab), 6 OS files (no item where the board lists none, as in the test OS; the view lists the files themselves in its last section), 7 Continue to OS; the failed-start notice above 7 when this boot's start failed |
 | OS Files | 1 to 7 the OS files of `/os`, each with its size, in name order (a header says when there are more), 8 Back to Main Menu; an empty or unreadable folder says so |
-| OS File | 1 Install (hold to select), 2 Boot once, 5 Remove (hold to select), 8 Back to OS Files; Install is the OS write, and 8 on its result goes back to OS Files; a removal's result is a view left with 8 alone |
+| OS File | 1 Install (hold to select), 2 Boot once, 5 Remove (hold to select), 8 Back to OS Files (Back to Main Menu when opened from the main screen's section); Install is the OS write, and 8 on its result goes back the same way; a removal's result is a view left with 8 alone |
 | Device Info | 1 More (Device Info 2), 2 Battery, 8 Back to Main Menu; above them the failed start's `OS start` row, or else the unknown device's line |
 | Battery | 8 Back to Device Info alone; its rows are values, read again each second while it shows and drawn in place (not logged); without the fuel gauge's reads (the OP-1F) no capacity rows |
 | Settings | 1 Developer mode, 2 Protected writes, 3 Display, 4 Power (with power-settings, once the PSoC has answered its read this start; not opened by the white knob), 5 MTP target (with mtp-two-items), 6 Start in boot menu, 7 Host link (`On, no hold` in the danger color while Developer's 4 is on; `On, trusted` while a trusted session is live) |
 | Power | 1 Confirm power-on every boot, 2 Auto power-off (`Off`, `15 min`, `30 min`, `1 hour`, one step per press), 8 Back to Settings; saved with Settings' items |
-| Display | 3 Color scheme (`Amber`, `Mono`, `Paper`, `Night`, the next at each press), 5 Font (`Smooth`, `Spleen`), 6 Boot logo (its state as the value: `Built-in`, `Custom`, `No room`, `Unavailable`; the last two open nothing; no item without the logo's store, as in the test OS), 8 Back to Settings; knob 2 steps Color scheme and Font either way; both are saved with Settings' items |
+| Display | 3 Color scheme (one of the sixteen, the next at each press; in the view it opens the scheme picker), 6 Boot logo (its state as the value: `Built-in`, `Custom`, `No room`, `Unavailable`; the last two open nothing; no item without the logo's store, as in the test OS), 8 Back to Settings; the scheme is saved with Settings' items |
 | Protected Writes | 2 Turn on (hold to select), 8 Back to Settings; off again after every restart; while it is on, Settings' 2 turns it off at once |
 | System | 1 Key test, 2 Reset volume calibration, 3 Remove content packs (when there are packs), 5 Format drive, 7 Factory reset (6 is no item); the format is shown on every unit, whatever developer mode is |
 | Boot Logo | 5 Remove (hold to select, while one is stored), 8 Back to Display; the disk offered, a picture dropped and ejected opens its view: 1 Save (hold to select) saves it, 8 cancels; the result is a view left with 8 alone |
@@ -291,8 +322,8 @@ number keys; the view shows the items without them.
   scan: a scan starts only when the host releases the disk. A host install after reason 40, whose screen
   has no way back, runs with Protected writes off.
 - Developer mode is off by default. It shows the developer menu and adds the USB serial port.
-- Color scheme is Mono by default on the OP-XY and Amber on the OP-1F; Font is Smooth by default. The
-  look follows the settings at once when they change.
+- Color scheme is Mono by default on the OP-XY and Amber on the OP-1F. The look follows the settings at
+  once when they change.
 - The settings are kept per slot in the SPI flash, each at its default when the slot's settings sector
   holds no valid record for the image it runs (S-15.172).
 - The main screen shows the failed-start notice only when this boot's start of the OS failed (S-15.163):
@@ -342,20 +373,20 @@ few of them in turn, for the README. They show the tree's version, and each PNG 
 | Boot, the main screen (M1) | Install (M2) |
 | <img src="../docs/ui/view-settings.png" width="480" alt="Settings"> | <img src="../docs/ui/view-system.png" width="480" alt="System"> |
 | Settings (M3) | System (M4) |
-| <img src="../docs/ui/view-display.png" width="480" alt="Display"> | <img src="../docs/ui/view-display-font.png" width="480" alt="Display, Paper and Spleen"> |
-| Display, from Settings: Color scheme, Font and the boot logo | knob 2 stepped the scheme to Paper and the font to Spleen |
+| <img src="../docs/ui/view-display.png" width="480" alt="Display"> | <img src="../docs/ui/view-display-picker.png" width="480" alt="The scheme picker, Glacier shown"> |
+| Display, from Settings: Color scheme and the boot logo | the scheme picker: Glacier selected and shown, not yet kept |
 | <img src="../docs/ui/view-settings-mono.png" width="480" alt="Settings in Mono"> | <img src="../docs/ui/view-settings-paper.png" width="480" alt="Settings in Paper"> |
 | Mono, the OP-XY's default | Paper |
-| <img src="../docs/ui/view-settings-night.png" width="480" alt="Settings in Night"> | <img src="../docs/ui/view-settings-spleen.png" width="480" alt="Settings in Spleen"> |
-| Night | Amber with the Spleen font |
+| <img src="../docs/ui/view-settings-night.png" width="480" alt="Settings in Night"> | <img src="../docs/ui/view-os-files-none.png" width="480" alt="Boot with no OS files"> |
+| Night | Boot with no OS file in `/os` |
 | <img src="../docs/ui/view-power.png" width="480" alt="Power"> | <img src="../docs/ui/view-protected.png" width="480" alt="Protected writes on"> |
 | Power: a dim line under an item is a row | protected writes on: the notice at the top |
 | <img src="../docs/ui/view-result.png" width="480" alt="A factory reset's result"> | <img src="../docs/ui/view-format.png" width="480" alt="Format Drive"> |
 | the factory reset's result, left with Back alone | Format Drive |
 | <img src="../docs/ui/view-info.png" width="480" alt="Device Info"> | <img src="../docs/ui/view-developer.png" width="480" alt="Developer"> |
 | Device Info, with the running slot | Developer |
-| <img src="../docs/ui/view-os-files.png" width="480" alt="OS Files"> | <img src="../docs/ui/view-os-file.png" width="480" alt="OS File"> |
-| OS Files | an OS file |
+| <img src="../docs/ui/view-os-files.png" width="480" alt="Boot's OS files"> | <img src="../docs/ui/view-os-file.png" width="480" alt="OS File"> |
+| Boot scrolled to its OS files | an OS file, from its row |
 | <img src="../docs/ui/view-upgrade-wait.png" width="480" alt="Waiting for a package"> | <img src="../docs/ui/view-upgrade-select.png" width="480" alt="The parts of a package"> |
 | Install Firmware, waiting for a package | the parts of a package: a click sets the selected row to Yes |
 | <img src="../docs/ui/view-upgrade-held.png" width="480" alt="Install selected held"> | <img src="../docs/ui/view-upgrade-run.png" width="480" alt="A run"> |
@@ -364,8 +395,8 @@ few of them in turn, for the README. They show the tree's version, and each PNG 
 | a run done | a run failed: no soft key, so no bar |
 | <img src="../docs/ui/view-approve.png" width="480" alt="Host Link"> | <img src="../docs/ui/view-trusted-key.png" width="480" alt="Trusted Key"> |
 | Host Link: a computer asks for the session | Trusted Key, a computer's offer |
-| <img src="../docs/ui/view-system-spleen.png" width="480" alt="System in Spleen"> | <img src="../docs/ui/view-starting.png" width="480" alt="Starting the OS"> |
-| System in the Spleen font | restarting into the OS: no key acts |
+| <img src="../docs/ui/view-starting.png" width="480" alt="Starting the OS"> | |
+| restarting into the OS: no key acts | |
 
 ### The console look
 
@@ -393,5 +424,5 @@ few of them in turn, for the README. They show the tree's version, and each PNG 
    with `8 Back to …` last, and their test data (`tests/vectors/s15/ui/screens.json`).
 3. Give each item an entry in the view's table (`src/core/ui/view.c`): its icon and its section, and for
    an item a hold confirms, the sheet's question and its line of at most 50 characters.
-4. Render it with `tools/ui-shots.sh` and check it by eye in each scheme and both fonts; if it does not
+4. Render it with `tools/ui-shots.sh` and check it by eye in a dark and a light scheme; if it does not
    fit, split the screen or reword, never shrink the font.

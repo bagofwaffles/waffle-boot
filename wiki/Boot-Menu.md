@@ -29,7 +29,7 @@ keys. A screen below the top pages has its name over its rows. The selected row 
 | M1 to M4 | On the four top pages, the tabs: **Boot**, **Install**, **Settings**, **System**. Below them, the keys named in the bottom bar: M1 **Back** (or **Cancel**), M2 and M3 a screen's other keys (such as **Restart**), M4 **Select** or a hold |
 | Knob click (any of the four) | Chooses the selected row |
 | Knob 1, 3 or 4 turned | Moves the selection |
-| Knob 2 turned | Turns the selected On/Off switch on (clockwise) or off, or steps Color scheme or Font |
+| Knob 2 turned | Turns the selected On/Off switch on (clockwise) or off; in the color scheme list it moves the selection |
 
 Whatever removes, erases, formats or overwrites, and turning Protected writes on, asks first: choosing it
 opens a sheet with its question. Hold **M4** for 5 s: the bar fills, and the action runs once when it is
@@ -51,7 +51,7 @@ The main screen, the first tab (M1 on a top page).
 | Item | What it does |
 | --- | --- |
 | Continue to OS | At the top, under `START`. Restarts the unit into the OS from the eMMC's boot partition, also with Start in boot menu on. Nothing is written. With DSP2 not answering, the restart is the one that restarts DSP2 too, after which Start in boot menu applies |
-| OS files | The OS files kept on the internal drive, below |
+| OS files | The last section: the OS files kept on the internal drive, one row each ([below](#os-files)) |
 | Device info | Serial numbers, versions, the second processor's state, and why the OS did not start. The help key opens it too. Its **More** opens a second page: the selected slot's start log, with the starts it holds, the unfinished ones at its end and the count it is erased at, read again each time the page opens, and the boot logo: built-in or custom, and the bytes this image leaves for one. Its **Battery** shows the battery's charge, voltage, current, power and temperature, whether it is charging, and the USB input limit; on the OP-XY also the fuel gauge's remaining, full and design capacity, the health (full against design) and an estimate of the time left or to full. It reads them again each second while it shows |
 | Developer menu | Shown only while developer mode is on |
 
@@ -71,17 +71,19 @@ The second tab (M2 on a top page).
 
 ## OS files
 
-<img src="../docs/ui/view-os-files.png" width="480" alt="OS Files">
+<img src="../docs/ui/view-os-files.png" width="480" alt="Boot's OS files">
 
-The files in the folder `os` on the internal drive whose names end in `.ldr`, in name order, each with its
-size: the first seven (a line says how many more there are). Copy files there with MTP
-(the developer menu's MTP file transfer) or the host link; the folder is not made for you. Choosing a file opens its screen:
+The Boot page's last section lists the files in the folder `os` on the internal drive whose names end in
+`.ldr`, in name order, each with its size: the first seven (a line says how many more there are). The
+folder is read once the page shows (`Reading /os...` until then) and again each time the page comes back
+from a screen below it. Copy files there with MTP (the developer menu's MTP file transfer) or the host
+link; the folder is not made for you. Choosing a file opens its screen, whose **Back** returns to Boot:
 
 <img src="../docs/ui/view-os-file.png" width="480" alt="OS File">
 
 | Item | What it does |
 | --- | --- |
-| Install | A hold: M4 for 5 s on its sheet. Writes the file to the eMMC's inactive boot partition, the same steps as the developer menu's Write /os.ldr to boot partition: the partition is made active only after the copy checks out, so a failed install leaves the OS that was there. After a success, **Restart** restarts into the new OS and **Back** goes back to the list |
+| Install | A hold: M4 for 5 s on its sheet. Writes the file to the eMMC's inactive boot partition, the same steps as the developer menu's Write /os.ldr to boot partition: the partition is made active only after the copy checks out, so a failed install leaves the OS that was there. After a success, **Restart** restarts into the new OS and **Back** goes back to Boot |
 | Boot once | Restarts the unit, and that one start loads the OS from this file instead of the eMMC's boot partition, also with Start in boot menu on. Nothing is written. Without a usable file, or with DSP2 not answering, it does not restart and says why; a file that fails at the start opens the boot menu with the reason |
 | Remove | A hold: M4 for 5 s on its sheet. Deletes the file from the drive. The OS on the eMMC is not changed |
 
@@ -96,7 +98,7 @@ The third tab (M3 on a top page).
 
 | Item | What it does |
 | --- | --- |
-| Display | The color scheme, the font and the boot logo ([below](#display)) |
+| Display | The color scheme and the boot logo ([below](#display)) |
 | Power | Confirm power-on and Auto-off ([below](#power)), when the PSoC keeps them |
 | Start in boot menu | Every start opens this menu |
 | Developer mode | Off by default. On: shows the developer menu and adds a USB serial port |
@@ -108,13 +110,13 @@ The third tab (M3 on a top page).
 
 These, the two under Display and the two under Power, are kept in the SPI flash, in the settings sector of the slot the unit is running
 ([Flash Layout](Flash-Layout-and-Write-Safety#the-areas)), and belong to that slot's image: the other slot
-has its own, and a new image starts on the defaults (Developer mode off, Color scheme Mono on the OP-XY and Amber on the OP-1F, Font Smooth, MTP target macOS, Start in
+has its own, and a new image starts on the defaults (Developer mode off, Color scheme Mono on the OP-XY and Amber on the OP-1F, MTP target macOS, Start in
 boot menu off, Host link on, Confirm power-on and Auto-off off). A change is saved at once, and only by a key pressed on the unit. A key a computer sends
-(a developer request) changes Developer mode, Color scheme, Font, the MTP target or Host link until the next start and saves
+(a developer request) changes Developer mode, Color scheme, the MTP target or Host link until the next start and saves
 nothing, and leaves Start in boot menu as it is. Nothing is written to the internal drive: a format leaves
 the settings, and a settings file on the drive (`bootloader.settings`) is not read or written.
 
-When a change cannot be saved, the screen it was made on says why. Developer mode, Color scheme, Font and the MTP target keep their new state
+When a change cannot be saved, the screen it was made on says why. Developer mode, Color scheme and the MTP target keep their new state
 until the next start; Start in boot menu shows what the next start will read.
 
 | Message | Meaning |
@@ -125,12 +127,11 @@ until the next start; Start in boot menu shows what the next start will read.
 
 ### Display
 
-<img src="../docs/ui/view-display.png" width="480" alt="Display">
+<img src="../docs/ui/view-display.png" width="480" alt="Display"> <img src="../docs/ui/view-display-picker.png" width="480" alt="The color scheme list">
 
 | Item | What it does |
 | --- | --- |
-| Color scheme | Amber, Mono, Paper or Night; Mono draws every screen in gray. Choosing it steps to the next; knob 2 steps it either way. The default is Mono on the OP-XY and Amber on the OP-1F; a saved setting wins. Kept with the settings above |
-| Font | Smooth (Inter) or Spleen (8 x 16 pixels). Choosing it, or knob 2, switches it. The default is Smooth. Kept with the settings above |
+| Color scheme | One of sixteen: Amber, Mono, Paper, Night, Ember, Moss, Glacier, Phosphor, Grape, Cobalt, Copper, Neon, Slate, Dune, Sakura and Mint ([the colors](Screen-Style-Guide#color-schemes)); Mono draws every screen in gray. Choosing it opens their list, the one in force marked `In use`: turning a knob shows the selected one on the whole screen, **Select** keeps it, **Back** leaves the scheme as it was. The number key 3 steps to the next. The default is Mono on the OP-XY and Amber on the OP-1F; a saved setting wins. Kept with the settings above |
 | Boot logo | Your own picture at the start in place of the built-in logo ([Boot Logo](Boot-Logo)). Its state: `Built-in`, `Custom`, `No room` when this image leaves no room for one, `Unavailable` when this start may not save one (as for the settings) |
 
 ### Power
