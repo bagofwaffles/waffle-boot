@@ -98,6 +98,38 @@ def key_status(payload):
     return {'hold': bool(p[3] & 1 or p[1] & 0x20), 'debug': bool(p[1] & 0x0C), 'precomp': bool(p[2] & 0x80)}
 
 
+# ---- knobs (S-07.091) ----
+
+KNOB_LIMIT = 32767                  # a knob's counts not yet taken stay within +-KNOB_LIMIT
+# device.knob.count, device.knob.sign, device.knob.counts_per_step (S-18.030); sign and counts per step are
+# provisional on the OP-XY (Q-ENCPINS, Q-DETENT), and the OP-1F has no knob read (Q-PSOC-1F)
+KNOB_PROFILES = {'OP-XY': {'count': 4, 'sign': 1, 'per_step': 1}, 'OP-1F': {'count': 0, 'sign': 0, 'per_step': 0}}
+
+
+def knob_turn(totals, knobs, payload):
+    """totals (one per knob 1-4) after a 0x45 payload: {e hi lo} with e 1 to the count adds sign x the int16
+    to knob e's total, held within the limit; any other payload changes nothing (S-07.075)."""
+    totals = list(totals)
+    if len(payload) != 3 or not 1 <= payload[0] <= knobs['count']:
+        return totals
+    c = int.from_bytes(payload[1:3], 'big', signed=True)
+    t = totals[payload[0] - 1] + (-c if knobs['sign'] < 0 else c)
+    totals[payload[0] - 1] = max(-KNOB_LIMIT, min(KNOB_LIMIT, t))
+    return totals
+
+
+def knob_take(totals, knobs, k):
+    """(totals, steps): knob k's whole steps, rounded toward zero, the rest kept; 0 for no such knob."""
+    totals = list(totals)
+    per = knobs['per_step']
+    if not 1 <= k <= knobs['count'] or per < 1:
+        return totals, 0
+    t = totals[k - 1]
+    steps = abs(t) // per * (1 if t >= 0 else -1)
+    totals[k - 1] = t - steps * per
+    return totals, steps
+
+
 # ---- LEDs (S-07.040-.045) ----
 
 class Leds:
@@ -611,6 +643,7 @@ class Sim:
         self.usb_configured = False
         self.last_usb = 0.0
         self.keys = [False] * 72
+        self.knob_totals = [0] * 4             # S-07.091
         self.leds = Leds(lambda p: self.send(0x40, p))
         self.charge_led_enabled = True
         self.key_test = None
@@ -743,7 +776,9 @@ class Sim:
                     self.key_test_event(k, down)
                 if self.prompt_on:
                     self.prompt_event(k, down)
-        elif mid in (0x45, 0x4D):
+        elif mid == 0x45:
+            self.knob_totals = knob_turn(self.knob_totals, KNOB_PROFILES['OP-XY'], payload)    # nothing sent (S-07.091)
+        elif mid == 0x4D:
             pass
         elif mid == 0x01:
             if self.k['common_held_only'] and not self.in_held:

@@ -103,6 +103,15 @@ const struct wb_device wb_device_opxy = {
 		.com = 0x18u,
 		.recovery = 0x09u,
 	},
+	.knobs = {
+		.count = 4u,
+		/* SPEC-Q: Q-ENCPINS: whether a clockwise turn counts up is
+		 * not measured; read as up */
+		.sign = 1,
+		/* SPEC-Q: Q-DETENT: counts per detent (1, 2 or 4) not
+		 * measured; read as 1 */
+		.counts_per_step = 1u,
+	},
 };
 
 const struct wb_device wb_device_op1f = {
@@ -166,6 +175,13 @@ const struct wb_device wb_device_op1f = {
 		.confirm = 0x39u,
 		.com = 0x2Cu,
 		.recovery = 0x09u,			/* provisional */
+	},
+	/* SPEC-Q: Q-PSOC-1F: the OP-1F's PSoC is not established to send
+	 * 0x45 {e hi lo}; no knob is read there */
+	.knobs = {
+		.count = 0u,
+		.sign = 0,
+		.counts_per_step = 0u,
 	},
 };
 

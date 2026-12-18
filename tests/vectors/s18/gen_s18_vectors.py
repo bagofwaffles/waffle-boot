@@ -141,6 +141,7 @@ def profile(lines):
     lines.append('\tunsigned key_count, bitmap_bytes; uint8_t hold[2], debug[2]; int debug_both; '
                  'unsigned precomp;')
     lines.append('\tuint8_t digit[8][3]; unsigned digit_knob, shift, confirm, com, recovery;')
+    lines.append('\tunsigned knob_count; int knob_sign; unsigned knob_counts_per_step;')
     lines.append('\tconst char *device_id, *contract;')
     lines.append('};')
     lines.append('static const struct s18v_profile s18v_profiles[2] = {')
@@ -191,6 +192,8 @@ def profile(lines):
             ', '.join('{ %s }' % hexes(x, 2) for x in digits), p['digit_knob'][d],
             v('device.key.shift', d), v('device.key.confirm', d), v('device.key.com', d),
             v('device.key.recovery', d)))
+        sign, per = v('device.knob.sign', d), v('device.knob.counts_per_step', d)
+        lines.append('\t\t%du, %d, %du,' % (v('device.knob.count', d), sign or 0, per or 0))
         lines.append('\t\t%s, %s,' % (c_str(p['device_id'][d]), c_str(p['contract'][d])))
         lines.append('\t},')
         # rows the C struct has no field for

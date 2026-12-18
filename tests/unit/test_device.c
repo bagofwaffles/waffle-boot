@@ -76,6 +76,11 @@ static void test_profiles(void)
 		CHECK(dev->keys.digit_knob == p->digit_knob);
 		CHECK(dev->keys.shift == p->shift && dev->keys.confirm == p->confirm);
 		CHECK(dev->keys.com == p->com && dev->keys.recovery == p->recovery);
+		/* knobs */
+		CHECK(dev->knobs.count == p->knob_count && dev->knobs.sign == p->knob_sign &&
+		      dev->knobs.counts_per_step == p->knob_counts_per_step);
+		CHECK(dev->knobs.count == 0u || dev->knobs.counts_per_step >= 1u);
+		CHECK(dev->knobs.count == 0u || dev->knobs.sign == 1 || dev->knobs.sign == -1);
 		/* the com key is one of the two hold keys (S-18.030) */
 		CHECK(dev->keys.com == dev->keys.hold[0] || dev->keys.com == dev->keys.hold[1]);
 		/* every key named is one the device has */

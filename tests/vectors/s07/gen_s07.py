@@ -93,6 +93,29 @@ def rules(h):
     h.table('struct s07v_chord', 's07v_chords', rows,
             'struct s07v_chord { const char *name; int none; const uint8_t *p; size_t len; int chord; };')
 
+    # knobs.json (S-07.091): per case its knob profile and ops, in order; a take names the knob and its steps
+    kn = load('vectors/knobs.json')
+    op_rows, case_rows = [], []
+    for c in kn['cases']:
+        first = len(op_rows)
+        for op in c['ops']:
+            if op[0] == 'msg':
+                pl = bytes.fromhex(op[1])
+                assert len(pl) <= 4
+                op_rows.append('0, %d, { %s }, 0, 0' % (len(pl), ', '.join('0x%02x' % b for b in pl) or '0'))
+            else:
+                op_rows.append('1, 0, { 0 }, %du, %d' % (op[1], op[2]))
+        k = c['knobs']
+        case_rows.append('"%s", %d, %du, %d, %du, %d, %d' % (
+            c['name'], {'OP-XY': 0, 'OP-1F': 1, None: -1}[c['device']], k['count'], k['sign'], k['per_step'],
+            first, len(op_rows) - first))
+    h.table('struct s07v_knob_op', 's07v_knob_ops', op_rows,
+            'struct s07v_knob_op { int take; uint8_t len; uint8_t p[4]; unsigned knob; int steps; };')
+    h.table('struct s07v_knob_case', 's07v_knob_cases', case_rows,
+            'struct s07v_knob_case { const char *name; int device; unsigned count; int sign; unsigned per_step; '
+            'int first, n; };')
+    h.lines.append('#define S07V_KNOB_LIMIT %d' % kn['limit'])
+
     # LED requests: op 0 bar(n), 1 key(k, a, b), 2 rgb(r, g, b, forced)
     leds = load('vectors/leds.json')
     rows = []
