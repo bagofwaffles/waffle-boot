@@ -562,12 +562,23 @@ static void content(struct ui_gfx *g, const struct ui_palette *p, const struct u
 	}
 }
 
+/* Whether the screen has a bar under its rows: the tabs or a soft key. */
+static bool has_bar(const struct ui_view *v)
+{
+	if (v->top)
+		return true;
+	for (unsigned i = 0; !v->no_keys && i < 4u; i++)
+		if (v->soft[i].kind != UI_SOFT_NONE)
+			return true;
+	return false;
+}
+
 /* The rows under the header: the highlight, then each row; a thin bar at
  * the right when they do not fit. */
 static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p)
 {
 	const struct metrics *mt = metrics_of(g->font);
-	const int y1 = v->no_keys ? Y1_BARE : Y1, view = y1 - Y0;
+	const int y1 = has_bar(v) ? Y1 : Y1_BARE, view = y1 - Y0;
 	const int u = ui_tween_at(&v->t_sel, v->now);
 	const int ox = ui_tween_at(&v->t_slide, v->now);
 	int top[UI_VIEW_ROWS], h[UI_VIEW_ROWS], ftop[UI_VIEW_ROWS], fh[UI_VIEW_ROWS];
@@ -764,7 +775,7 @@ void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 		sheet(v, &g, &p, e);
 	} else if (v->top) {
 		tab_bar(v, &g, &p);
-	} else if (!v->no_keys) {
+	} else if (has_bar(v)) {
 		soft_bar(v, &g, &p, v->soft);
 	}
 }
