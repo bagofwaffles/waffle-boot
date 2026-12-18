@@ -428,6 +428,19 @@ static int view_shots(const char *d)
 	 * Settings in each look, System */
 	setup(); vstart(A);
 	bad |= vshot(d, "view-boot");
+	/* the main screen in each scheme past Night */
+	for (unsigned s = UI_SCHEME_EMBER; s < UI_SCHEME_COUNT; s++) {
+		char name[32] = "view-boot-";
+		const char *n = ui_scheme_name((enum ui_scheme)s);
+		size_t o = strlen(name);
+
+		for (size_t i = 0; n[i] != '\0' && o + 1u < sizeof name; i++)
+			name[o++] = (char)(n[i] >= 'A' && n[i] <= 'Z' ? n[i] - 'A' + 'a' : n[i]);
+		name[o] = '\0';
+		setup(); vstart((enum ui_scheme)s);
+		bad |= vshot(d, name);
+	}
+	setup(); vstart(A);
 	vpress(0x07);
 	bad |= vshot(d, "view-install");
 	for (size_t i = 0; i < sizeof looks / sizeof looks[0]; i++) {
@@ -470,10 +483,10 @@ static int view_shots(const char *d)
 	vto(3);
 	vpress(0x0A);
 	bad |= vshot(d, "view-display");
-	/* knob 2 steps the scheme to Paper */
-	vturn(2, 1);
-	vturn(2, 1);
-	bad |= vshot(d, "view-display-paper");
+	/* the scheme picker (S-15.218), Glacier selected and shown */
+	vpress(0x0A);
+	vturn(1, 6);
+	bad |= vshot(d, "view-display-picker");
 	setup(); vstart(A);
 	vpress(0x08);
 	vto(4);

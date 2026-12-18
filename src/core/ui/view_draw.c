@@ -755,7 +755,8 @@ void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 	ui_fill(&g, 0, 0, g.width, g.height, pd.bg);
 	rows(v, &g, &pd, &mt, rows_top(v, &mt, &f), rows_bottom(v, &g));
 	if (!v->top)
-		heading(&g, &pd, f.title != NULL ? f.title : "", f.option_on ? mt.notice : 0, mt.sec);
+		heading(&g, &pd, v->pick ? "Color scheme" : f.title != NULL ? f.title : "",
+			f.option_on ? mt.notice : 0, mt.sec);
 	if (f.option_on)
 		notice(&g, &pd, &mt);
 	if (e > 0) {

@@ -2055,6 +2055,8 @@ SET_DEFAULTS = 0x04                          # developer mode off, color off, MT
 SET_CONFIRM = 0x20                           # S-02.115: Confirm power-on on (payload byte 3 + L is 1)
 SET_AUTO_OFF = (15, 30, 60)                 # S-02.115: Auto-off's minutes, in flags bits 8 to 15; 0 off
 SET_SCHEMES = ("by_color", "paper", "night")  # S-02.116: byte 0's bits 4 and 5, in flags bits 16 and 17
+SET_SCHEMES2 = ("none", "ember", "moss", "glacier", "phosphor", "grape", "cobalt", "copper", "neon", "slate",
+                "dune", "sakura", "mint")    # S-02.117: byte 1's bits 1 to 4, in flags bits 18 to 21
 
 
 def set_byte0(flags):
@@ -2062,6 +2064,22 @@ def set_byte0(flags):
     written as 0) in bits 4 and 5, bits 6 and 7 clear."""
     field = (flags >> 16) & 3
     return (flags & 0x0F) | ((field if field < len(SET_SCHEMES) else 0) << 4)
+
+
+def set_byte1(flags):
+    """S-02.096, S-02.117: payload byte 1 a writer writes: bit 0 the host link off, bits 1 to 4 a scheme past
+    Night (1 to 12; any other written as 0), bits 5 to 7 clear."""
+    s2 = (flags >> 18) & 0x0F
+    return (0x01 if flags & 0x10 else 0) | ((s2 if s2 < len(SET_SCHEMES2) else 0) << 1)
+
+
+def set_look2_of(page):
+    """S-02.117: the flags bits 18 to 21 a valid record gives: byte 1's bits 1 to 4, 13 to 15 or no byte 1
+    reading as 0."""
+    if int.from_bytes(page[6:8], "little") < 2:
+        return 0
+    s2 = (page[SET_HEADER + 1] >> 1) & 0x0F
+    return (s2 if s2 < len(SET_SCHEMES2) else 0) << 18
 
 
 def set_look_of(b0):
@@ -2086,11 +2104,11 @@ def set_record(flags, stamp, payload=None, version=1, length=None, magic=SET_MAG
         pl = payload
     elif confirm or minutes:
         k = key or b""
-        pl = bytes([set_byte0(flags), 0x01 if flags & 0x10 else 0x00, len(k)]) + k + bytes([int(confirm), minutes])
+        pl = bytes([set_byte0(flags), set_byte1(flags), len(k)]) + k + bytes([int(confirm), minutes])
     elif key is not None:
-        pl = bytes([set_byte0(flags), 0x01 if flags & 0x10 else 0x00, len(key)]) + key
+        pl = bytes([set_byte0(flags), set_byte1(flags), len(key)]) + key
     else:
-        pl = bytes([set_byte0(flags)]) + (b"\x01" if flags & 0x10 else b"")
+        pl = bytes([set_byte0(flags)]) + (bytes([set_byte1(flags)]) if set_byte1(flags) else b"")
     n = len(pl) if length is None else length
     head = magic + version.to_bytes(2, "little") + n.to_bytes(2, "little") + stamp.to_bytes(4, "little") + pl
     c = zlib.crc32(head) if crc is None else crc
@@ -2111,7 +2129,8 @@ def set_decode(page, stamp):
     if int.from_bytes(page[8:12], "little") != stamp:
         return None, "stamp"
     host_off = 0x10 if n >= 2 and page[SET_HEADER + 1] & 0x01 else 0
-    return (page[SET_HEADER] & 0x0F) | host_off | set_power_of(page) | set_look_of(page[SET_HEADER]), "valid"
+    return ((page[SET_HEADER] & 0x0F) | host_off | set_power_of(page) | set_look_of(page[SET_HEADER]) |
+            set_look2_of(page)), "valid"
 
 
 def set_power_of(page):
@@ -2313,7 +2332,10 @@ def settings_sector():
                ("power_with_key", set_record(0x05 | SET_CONFIRM | 30 << 8, st, key=key16)),
                ("look_paper", set_record(0x07 | 1 << 16, st)),
                ("look_night_host_link_off", set_record(0x17 | 2 << 16, st)),
-               ("look_with_key_and_power", set_record(0x05 | 1 << 16 | SET_CONFIRM | 60 << 8, st, key=key16))]
+               ("look_with_key_and_power", set_record(0x05 | 1 << 16 | SET_CONFIRM | 60 << 8, st, key=key16)),
+               ("look_ember", set_record(0x07 | 1 << 18, st)),
+               ("look_mint_host_link_off", set_record(0x17 | 12 << 18, st)),
+               ("look_dune_with_key", set_record(0x07 | 10 << 18, st, key=key16))]
     # reads: (name, the sector, its stamp) -> flags and the page that gave them
     full = {i: set_record(i & 0x0F, st) for i in range(SET_PAGES)}
     reads = [
@@ -2383,6 +2405,12 @@ def settings_sector():
         ("look_field_3", set_sector_of({0: set_record(0, st, payload=b"\x37")})),
         ("look_bit_7", set_sector_of({0: set_record(0, st, payload=b"\xa5")})),
         ("look_then_none", set_sector_of({0: set_record(0x07 | 2 << 16, st), 1: dev})),
+        # S-02.117: a scheme past Night in byte 1's bits 1 to 4; 13 to 15 read as none
+        ("look_ember", set_sector_of({0: set_record(0x07 | 1 << 18, st)})),
+        ("look_glacier_host_link_off", set_sector_of({0: set_record(0, st, payload=b"\x06\x07")})),
+        ("look_mint_with_power", set_sector_of({0: set_record(0x05 | 12 << 18 | SET_CONFIRM, st)})),
+        ("look_byte1_13", set_sector_of({0: set_record(0, st, payload=b"\x26\x1a")})),
+        ("look_byte1_15_bits_5_to_7", set_sector_of({0: set_record(0, st, payload=b"\x06\xfe")})),
     ]
     for k in range(len(menu)):                      # a torn program: the first k bytes on page 1, page 0 older
         reads.append(("torn_%d" % k, set_sector_of({0: dflt, 1: menu[:k]})))
@@ -2459,7 +2487,11 @@ def settings_sector():
                 # S-02.116: the look saved, again, and back to the color bit's
                 ("look", set_sector_of({0: dflt}), 0x07 | 1 << 16, None),
                 ("look_same", set_sector_of({0: dflt, 1: set_record(0x07 | 1 << 16, st)}), 0x07 | 1 << 16, None),
-                ("look_off", set_sector_of({0: set_record(0x07 | 2 << 16, st)}), 0x07, None)):
+                ("look_off", set_sector_of({0: set_record(0x07 | 2 << 16, st)}), 0x07, None),
+                # S-02.117: a scheme past Night saved, again, and back to none
+                ("look2", set_sector_of({0: dflt}), 0x07 | 5 << 18, None),
+                ("look2_same", set_sector_of({0: dflt, 1: set_record(0x07 | 5 << 18, st)}), 0x07 | 5 << 18, None),
+                ("look2_off", set_sector_of({0: set_record(0x07 | 5 << 18, st)}), 0x07, None)):
             ops, after, used = set_save_ops(slot, sec, flags, st, key=key)
             saves.append({"name": name, "slot": slot, "stamp": "0x%08x" % st, "flags": flags,
                           "before": set_hex_pages(sec), "before_pattern": None,
@@ -2505,7 +2537,8 @@ def settings_sector():
         "max_payload": SET_MAX_PAYLOAD, "flag_bits": list(SET_FLAGS), "defaults": SET_DEFAULTS,
         "power_flags": {"confirm_power_on": SET_CONFIRM, "auto_off_minutes": "bits 8 to 15",
                         "auto_off_choices": list(SET_AUTO_OFF)},
-        "look_flags": {"scheme_field": "bits 16 and 17", "scheme_values": list(SET_SCHEMES)},
+        "look_flags": {"scheme_field": "bits 16 and 17", "scheme_values": list(SET_SCHEMES),
+                       "scheme2_field": "bits 18 to 21", "scheme2_values": list(SET_SCHEMES2)},
         "sectors": [{"slot": k, "start": "0x%05x" % SET_SECTOR[k], "end": "0x%05x" % (SET_SECTOR[k] + SECTOR)}
                     for k in (0, 1)],
         "slot_max_length": "0x%x" % SET_SLOT_MAX,

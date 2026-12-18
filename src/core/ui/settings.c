@@ -35,7 +35,10 @@ void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev)
 void s15_settings_of_store(struct s15_settings *s, const struct s02_store *st)
 {
 	s->dev_mode = st->dev_mode;
-	if (st->scheme == S02_STORE_SCHEME_PAPER)
+	if (st->scheme2 >= 1u && st->scheme2 <= S02_STORE_SCHEME2_MAX &&
+	    UI_SCHEME_NIGHT + st->scheme2 < UI_SCHEME_COUNT)
+		s->scheme = (uint8_t)(UI_SCHEME_NIGHT + st->scheme2);	/* S-02.117 */
+	else if (st->scheme == S02_STORE_SCHEME_PAPER)
 		s->scheme = UI_SCHEME_PAPER;
 	else if (st->scheme == S02_STORE_SCHEME_NIGHT)
 		s->scheme = UI_SCHEME_NIGHT;
@@ -57,6 +60,9 @@ void s15_settings_to_store(const struct s15_settings *s, struct s02_store *st)
 	st->scheme = s->scheme == UI_SCHEME_PAPER ? S02_STORE_SCHEME_PAPER :
 		     s->scheme == UI_SCHEME_NIGHT ? S02_STORE_SCHEME_NIGHT :
 						    S02_STORE_SCHEME_BY_COLOR;
+	/* S-02.117: past Night in byte 1, byte 0 then the color bit's Amber */
+	st->scheme2 = (uint8_t)(s->scheme > UI_SCHEME_NIGHT && s->scheme < UI_SCHEME_COUNT ?
+				s->scheme - (unsigned)UI_SCHEME_NIGHT : 0u);
 	st->mtp_macos = s->mtp_macos;
 	st->start_menu = s->start_menu;
 	st->host_link = s->host_link;

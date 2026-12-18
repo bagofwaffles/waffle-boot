@@ -45,8 +45,8 @@ void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev);
 /* S-02.116: the settings a record's fields give (key_set from its key), and
  * the fields a record keeps for s (its key left as it is). The color bit
  * and the scheme's field give the scheme: Paper or Night by the field, else
- * Amber with the color bit and Mono without. A scheme out of range is kept
- * as Amber. */
+ * Amber with the color bit and Mono without; S-02.117: a scheme past Night
+ * by byte 1's number. A scheme out of range is kept as Amber. */
 void s15_settings_of_store(struct s15_settings *s, const struct s02_store *st);
 void s15_settings_to_store(const struct s15_settings *s, struct s02_store *st);
 

@@ -42,10 +42,95 @@ static const struct ui_palette palettes[UI_SCHEME_COUNT] = {
 		.acc = C565(0x6EE7C8u), .ink = C565(0x06231Cu),
 		.danger = C565(0xFF6B7Du), .ok = C565(0x6EE7C8u),
 	},
+	[UI_SCHEME_EMBER] = {
+		.bg = C565(0x140C08u), .panel = C565(0x2A1A12u),
+		.line = C565(0x3E2A20u), .text = C565(0xF4E8E0u),
+		.dim = C565(0xA89080u), .faint = C565(0x543E32u),
+		.acc = C565(0xFF7A1Fu), .ink = C565(0x180800u),
+		.danger = C565(0xFF3366u), .ok = C565(0x8FD870u),
+	},
+	[UI_SCHEME_MOSS] = {
+		.bg = C565(0x141A15u), .panel = C565(0x223024u),
+		.line = C565(0x344238u), .text = C565(0xE4EDE5u),
+		.dim = C565(0x92A696u), .faint = C565(0x48584Cu),
+		.acc = C565(0x8FD694u), .ink = C565(0x0E1F10u),
+		.danger = C565(0xFF6B5Eu), .ok = C565(0xD2E870u),
+	},
+	[UI_SCHEME_GLACIER] = {
+		.bg = C565(0x0A1424u), .panel = C565(0x16263Eu),
+		.line = C565(0x243852u), .text = C565(0xE6F2FFu),
+		.dim = C565(0x8AA2BEu), .faint = C565(0x364A62u),
+		.acc = C565(0x8CD8FFu), .ink = C565(0x04223Au),
+		.danger = C565(0xFF6F7Au), .ok = C565(0x7FE3B0u),
+	},
+	[UI_SCHEME_PHOSPHOR] = {
+		.bg = C565(0x000000u), .panel = C565(0x0C240Cu),
+		.line = C565(0x144014u), .text = C565(0x66FF66u),
+		.dim = C565(0x2FA82Fu), .faint = C565(0x1E501Eu),
+		.acc = C565(0xA8FFA8u), .ink = C565(0x002000u),
+		.danger = C565(0xFF5533u), .ok = C565(0x66FF66u),
+	},
+	[UI_SCHEME_GRAPE] = {
+		.bg = C565(0x1A1024u), .panel = C565(0x2C1E3Eu),
+		.line = C565(0x3E2E54u), .text = C565(0xF0E8FAu),
+		.dim = C565(0xA694BEu), .faint = C565(0x504068u),
+		.acc = C565(0xC9A2FFu), .ink = C565(0x1E0A36u),
+		.danger = C565(0xFF6B8Au), .ok = C565(0x7FE0A6u),
+	},
+	[UI_SCHEME_COBALT] = {
+		.bg = C565(0x101722u), .panel = C565(0x1E2A3Cu),
+		.line = C565(0x2D3C54u), .text = C565(0xFFFFFFu),
+		.dim = C565(0x96A4BAu), .faint = C565(0x3D4D66u),
+		.acc = C565(0x3D8BFFu), .ink = C565(0x000A1Fu),
+		.danger = C565(0xFF5C5Cu), .ok = C565(0x5CD6A0u),
+	},
+	[UI_SCHEME_COPPER] = {
+		.bg = C565(0x1C130Eu), .panel = C565(0x2E2018u),
+		.line = C565(0x453226u), .text = C565(0xF5E9DEu),
+		.dim = C565(0xB29C8Au), .faint = C565(0x5A463Cu),
+		.acc = C565(0xDB8E50u), .ink = C565(0x1C0E04u),
+		.danger = C565(0xFF4A6Au), .ok = C565(0x9FD68Au),
+	},
+	[UI_SCHEME_NEON] = {
+		.bg = C565(0x050308u), .panel = C565(0x1C1026u),
+		.line = C565(0x301C3Eu), .text = C565(0xF5F0FFu),
+		.dim = C565(0x6FCFDCu), .faint = C565(0x402E50u),
+		.acc = C565(0xFF2BD6u), .ink = C565(0x1A0014u),
+		.danger = C565(0xFF5A2Bu), .ok = C565(0x2BF0FFu),
+	},
+	[UI_SCHEME_SLATE] = {
+		.bg = C565(0x2B3138u), .panel = C565(0x3B444Eu),
+		.line = C565(0x4E5864u), .text = C565(0xEEF2F5u),
+		.dim = C565(0xAEB8C2u), .faint = C565(0x606B77u),
+		.acc = C565(0x5FB3A8u), .ink = C565(0x0F2522u),
+		.danger = C565(0xFF7A70u), .ok = C565(0x9BD88Eu),
+	},
+	[UI_SCHEME_DUNE] = {
+		.bg = C565(0xEFE3CCu), .panel = C565(0xE0CFAEu),
+		.line = C565(0xC9B795u), .text = C565(0x3A2616u),
+		.dim = C565(0x76604Cu), .faint = C565(0xBFAE8Eu),
+		.acc = C565(0xB84F2Au), .ink = C565(0xFFFFFFu),
+		.danger = C565(0x9E1240u), .ok = C565(0x2E7D4Au),
+	},
+	[UI_SCHEME_SAKURA] = {
+		.bg = C565(0xFBF1F3u), .panel = C565(0xF0DCE3u),
+		.line = C565(0xDDC2CBu), .text = C565(0x3A1730u),
+		.dim = C565(0x7E5E78u), .faint = C565(0xD2B4C0u),
+		.acc = C565(0xBF3385u), .ink = C565(0xFFFFFFu),
+		.danger = C565(0xB71C1Cu), .ok = C565(0x2F7D5Bu),
+	},
+	[UI_SCHEME_MINT] = {
+		.bg = C565(0xE6F5EEu), .panel = C565(0xD1EADDu),
+		.line = C565(0xB5D6C6u), .text = C565(0x1F302Au),
+		.dim = C565(0x566C64u), .faint = C565(0xA9CBBBu),
+		.acc = C565(0x0B7A72u), .ink = C565(0xFFFFFFu),
+		.danger = C565(0xC62828u), .ok = C565(0x2E7D32u),
+	},
 };
 
 static const char *const scheme_names[UI_SCHEME_COUNT] = {
-	"Amber", "Mono", "Paper", "Night",
+	"Amber", "Mono", "Paper", "Night", "Ember", "Moss", "Glacier", "Phosphor",
+	"Grape", "Cobalt", "Copper", "Neon", "Slate", "Dune", "Sakura", "Mint",
 };
 
 const struct ui_palette *ui_palette(enum ui_scheme s)

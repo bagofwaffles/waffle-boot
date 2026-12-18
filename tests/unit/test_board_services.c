@@ -754,7 +754,7 @@ static void test_view_show(void)
 	opxy_menu_show(&m);
 	CHECK(twin.on && m.sv.view_twin);
 	opxy_menu_tick(&m);
-	ui_view_turn(&m.sv.view, 1, 1);
+	ui_view_turn(&m.sv.view, 1, -1);	/* back: the main screen has two items here */
 	blends = m.sv.drawn.blends;
 	twin.waiting = true;
 	opxy_menu_show(&m);

@@ -2489,8 +2489,8 @@ static void test_screens(void)
 	CHECK(F.saves == 1u && F.saved.dev_mode && M.dev_mode, "S-15.193 the unit's key saves");
 
 	/* S-15.173: Settings' 3 opens Display, whose digit 3 steps the scheme
-	 * Amber, Mono, Paper, Night and round, each change saved; its digit 5
-	 * does nothing */
+	 * in enum ui_scheme's order, Amber, Mono, Paper, Night, the twelve
+	 * after them and round, each change saved; its digit 5 does nothing */
 	reset_fake(); default_boot(); start();
 	press(0x07);
 	CHECK(M.scheme == UI_SCHEME_MONO, "S-15.173 Mono by default");
@@ -2505,51 +2505,60 @@ static void test_screens(void)
 	press(0x08);
 	CHECK(M.scheme == UI_SCHEME_NIGHT && F.saves == 2u && F.saved.scheme == UI_SCHEME_NIGHT,
 	      "S-15.173 Night");
+	for (unsigned s = UI_SCHEME_EMBER; s < UI_SCHEME_COUNT; s++) {
+		press(0x08);
+		CHECK(M.scheme == s && F.saves == s - 1u && F.saved.scheme == s, "S-15.173 %s",
+		      ui_scheme_name((enum ui_scheme)s));
+	}
 	press(0x08);
 	expect_screen("display_amber");
-	CHECK(M.scheme == UI_SCHEME_AMBER && F.saves == 3u && F.saved.scheme == UI_SCHEME_AMBER,
-	      "S-15.173 Amber");
+	CHECK(M.scheme == UI_SCHEME_AMBER && F.saves == UI_SCHEME_COUNT - 1u &&
+	      F.saved.scheme == UI_SCHEME_AMBER, "S-15.173 Amber after Mint");
 	press(0x08);
 	expect_screen("display");
-	CHECK(M.scheme == UI_SCHEME_MONO && F.saves == 4u && F.saved.scheme == UI_SCHEME_MONO,
-	      "S-15.173 Mono again");
+	CHECK(M.scheme == UI_SCHEME_MONO && F.saves == UI_SCHEME_COUNT &&
+	      F.saved.scheme == UI_SCHEME_MONO, "S-15.173 Mono again");
 	press(0x12);
 	expect_screen("display");
-	CHECK(M.screen == S15_SCR_DISPLAY && F.saves == 4u, "Display's 5: nothing");
+	CHECK(M.screen == S15_SCR_DISPLAY && F.saves == UI_SCHEME_COUNT, "Display's 5: nothing");
 	F.store_rc = S15_STORE_FAILED;
 	press(0x08);
 	CHECK(M.scheme == UI_SCHEME_PAPER && appended(s15_settings_failed),
 	      "S-15.172 changed for this start, the line");
 	F.store_rc = S15_STORE_UNUSABLE;
 	press(0x08);
-	CHECK(M.scheme == UI_SCHEME_NIGHT && F.saves == 6u && appended(s15_settings_unusable),
-	      "S-15.172 refused: this start only, the line");
+	CHECK(M.scheme == UI_SCHEME_NIGHT && F.saves == UI_SCHEME_COUNT + 2u &&
+	      appended(s15_settings_unusable), "S-15.172 refused: this start only, the line");
 	/* host keys for the scheme and the MTP target: this start only */
 	F.store_rc = S15_STORE_SAVED;
 	s15_menu_host_event(&M, 0x08, true);
 	s15_menu_host_event(&M, 0x08, false);
-	CHECK(M.scheme == UI_SCHEME_AMBER && F.saves == 6u && appended(s15_settings_host),
-	      "S-15.193 scheme");
+	CHECK(M.scheme == UI_SCHEME_EMBER && F.saves == UI_SCHEME_COUNT + 2u &&
+	      appended(s15_settings_host), "S-15.193 scheme");
 	press(0x15);
 	CHECK(M.screen == S15_SCR_SETTINGS, "Display: 8 back to Settings");
 	s15_menu_host_event(&M, 0x12, true);
 	s15_menu_host_event(&M, 0x12, false);
-	CHECK(!M.mtp_macos && F.saves == 6u && appended(s15_settings_host), "S-15.193 MTP");
+	CHECK(!M.mtp_macos && F.saves == UI_SCHEME_COUNT + 2u && appended(s15_settings_host),
+	      "S-15.193 MTP");
 	reset_fake(); default_boot(); BOOT.settings.scheme = UI_SCHEME_AMBER; start();
 	press(0x07);
 	press(0x08);
 	expect_screen("display_amber");
-	/* the view's step (s15_menu_step()): Display's 3 alone, either way,
-	 * saved as the key saves */
-	CHECK(s15_menu_step(&M, 3, -1) && M.scheme == UI_SCHEME_NIGHT && F.saves == 1u &&
-	      F.saved.scheme == UI_SCHEME_NIGHT, "step back: Night");
-	CHECK(s15_menu_step(&M, 3, 1) && M.scheme == UI_SCHEME_AMBER && F.saves == 2u,
-	      "step on: Amber");
-	CHECK(!s15_menu_step(&M, 5, 1) && !s15_menu_step(&M, 6, 1) && !s15_menu_step(&M, 4, 1) &&
-	      !s15_menu_step(&M, 3, 0) && F.saves == 2u, "no other item, no step of 0");
+	/* S-15.218: the view's picker (s15_menu_set_scheme()): on Display
+	 * alone, saved as the key saves, the one in force nothing */
+	CHECK(s15_menu_set_scheme(&M, UI_SCHEME_MINT) && M.scheme == UI_SCHEME_MINT &&
+	      F.saves == 1u && F.saved.scheme == UI_SCHEME_MINT &&
+	      on_screen("item:3 Color scheme\tMint"), "set: Mint");
+	CHECK(s15_menu_set_scheme(&M, UI_SCHEME_MINT) && F.saves == 1u, "the same: no save");
+	CHECK(!s15_menu_set_scheme(&M, UI_SCHEME_COUNT) && M.scheme == UI_SCHEME_MINT,
+	      "out of range");
+	/* the key cycles on from the last, back to the first */
+	press(0x08);
+	CHECK(M.scheme == UI_SCHEME_AMBER && F.saves == 2u, "3 after Mint: Amber");
 	press(0x15);
-	CHECK(!s15_menu_step(&M, 3, 1) && M.scheme == UI_SCHEME_AMBER && F.saves == 2u,
-	      "Display alone");
+	CHECK(!s15_menu_set_scheme(&M, UI_SCHEME_NIGHT) && M.scheme == UI_SCHEME_AMBER &&
+	      F.saves == 2u, "Display alone");
 
 	/* S-15.060, S-15.050 */
 	reset_fake(); default_boot(); start();

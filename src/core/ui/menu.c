@@ -745,8 +745,8 @@ static void open_display(struct s15_menu *m)
 	sline(m, S15_ST_BACK, "8 Back to Settings");
 }
 
-/* S-15.173: the scheme dir steps from the one in force, in the order
- * Amber, Mono, Paper, Night. */
+/* S-15.173: the scheme dir steps from the one in force, in the order of
+ * enum ui_scheme, Amber, Mono, Paper, Night and the twelve after them. */
 static void step_scheme(struct s15_menu *m, int dir)
 {
 	const unsigned n = UI_SCHEME_COUNT, at = m->scheme < n ? m->scheme : 0u;
@@ -3352,14 +3352,18 @@ enum s15_arm s15_menu_arm_of(const struct s15_menu *m, unsigned digit)
 	}
 }
 
-/* Display's scheme (3) one step in dir, as its digit's key changes it,
- * only where that key would act now. */
-bool s15_menu_step(struct s15_menu *m, unsigned digit, int dir)
+/* S-15.218: Display's scheme set to one of them, changed and saved as its
+ * digit's key changes and saves it, only where that key would act now. */
+bool s15_menu_set_scheme(struct s15_menu *m, unsigned scheme)
 {
 	if (m->screen != S15_SCR_DISPLAY || m->keytest || m->hold || m->busy ||
-	    m->armed != S15_ARM_NONE || dir == 0 || digit != 3u)
+	    m->armed != S15_ARM_NONE || scheme >= UI_SCHEME_COUNT)
 		return false;
-	step_scheme(m, dir);
+	if (scheme == m->scheme)
+		return true;
+	m->scheme = (uint8_t)scheme;
+	m->changes++;   /* every pixel changes, not only the lines */
+	settings_changed(m);
 	return true;
 }
 

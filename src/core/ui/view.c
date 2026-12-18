@@ -12,10 +12,13 @@
 
 const char *const ui_tab_names[UI_TAB_COUNT] = { "Boot", "Install", "Settings", "System" };
 
-/* The Install tab's own page, beside the menu's screens (each below it). */
+/* The Install tab's own page, and the scheme picker's over the Display
+ * screen (S-15.218), beside the menu's screens. */
 #define PAGE_INSTALL (UI_VIEW_SCREENS - 1u)
-_Static_assert(S15_SCR_POWER < PAGE_INSTALL && S15_SCR_NONE < PAGE_INSTALL,
-	       "a screen's page is the Install page's");
+#define PAGE_SCHEMES (UI_VIEW_SCREENS - 2u)
+_Static_assert(S15_SCR_POWER < PAGE_SCHEMES && S15_SCR_NONE < PAGE_SCHEMES,
+	       "a screen's page is one of the view's own");
+_Static_assert(UI_SCHEME_COUNT <= UI_VIEW_ROWS, "a row a scheme");
 
 /* The tab line's slide and a sheet's rise, eased out; about 11 and 12
  * frames at one each TE period. */
@@ -43,7 +46,7 @@ enum {
 	E_NO_TURN = 1u << 2,	/* knob 2 leaves it */
 	E_ANY = 1u << 3,	/* every digit of its page */
 	E_CYCLE = 1u << 4,	/* a value of several: text, never a switch */
-	E_STEP = 1u << 5	/* knob 2 steps its value (s15_menu_step()) */
+	E_PICK = 1u << 5	/* opens the scheme picker (S-15.218) */
 };
 
 struct entry {
@@ -71,7 +74,7 @@ static const struct entry table[] = {
 	{ S15_SCR_SETTINGS, 2, UI_ICON_LOCK, E_NO_TURN, 4, "Access", NULL, NULL },
 	{ S15_SCR_SETTINGS, 7, UI_ICON_LINK, 0, 5, "Access", NULL, NULL },
 	{ S15_SCR_SETTINGS, 5, UI_ICON_FILE, 0, 6, "Access", NULL, NULL },
-	{ S15_SCR_DISPLAY, 3, UI_ICON_HALF, E_STEP, 0, NULL, NULL, NULL },
+	{ S15_SCR_DISPLAY, 3, UI_ICON_HALF, E_NEXT | E_PICK, 0, NULL, NULL, NULL },
 	{ S15_SCR_DISPLAY, 6, UI_ICON_FILE, E_NEXT, 0, NULL, NULL, NULL },
 	{ S15_SCR_POWER, 1, UI_ICON_POWER, 0, 0, NULL, NULL, NULL },
 	{ S15_SCR_POWER, 2, UI_ICON_POWER, E_CYCLE, 0, NULL, NULL, NULL },
@@ -557,7 +560,6 @@ static void add_item(struct ui_view *v, unsigned page, enum s15_style st, const 
 		r->value = UI_VAL_NEXT;
 	} else if (hn != 0u) {
 		r->value = UI_VAL_TEXT;
-		r->turn = e != NULL && (e->flags & E_STEP) != 0u;
 	}
 }
 
@@ -753,6 +755,29 @@ static void build_install(struct ui_view *v)
 	}
 }
 
+/* S-15.218: the scheme picker: a row a scheme, the one in force marked;
+ * back on M1, Select on M4. */
+static void build_schemes(struct ui_view *v)
+{
+	for (unsigned i = 0; i < UI_SCHEME_COUNT; i++) {
+		struct ui_row *r = new_row(v, UI_ROW_ITEM, S15_ST_ITEM);
+		const char *name = ui_scheme_name((enum ui_scheme)i);
+
+		if (r == NULL)
+			break;
+		copy(r->text, sizeof r->text, name, wb_strlen(name));
+		r->digit = (uint8_t)(i + 1u);
+		r->icon = UI_ICON_HALF;
+		if (i == v->menu->scheme) {
+			append(r->text, sizeof r->text, "\tIn use", 7);
+			r->value = UI_VAL_TEXT;
+		}
+	}
+	v->soft[0].kind = UI_SOFT_BACK;
+	v->soft[0].digit = 8;	/* the number key 8 is the menu's: Display's back */
+	copy(v->soft[0].label, sizeof v->soft[0].label, "Back", 4);
+}
+
 /* Section headings where an item's differs from the item's before it. */
 static void sections(struct ui_view *v)
 {
@@ -844,6 +869,7 @@ static void set_sel(struct ui_view *v, unsigned sel)
 }
 
 static void open_sheet(struct ui_view *v, const struct ui_row *r);
+static void end_pick(struct ui_view *v);
 
 /* Device Info: the running slot and whether the drive is shared over USB,
  * after the menu's values (the console look's bars show them). */
@@ -988,6 +1014,8 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 	v->top = top_page(page) && !v->no_keys;
 	if (page == PAGE_INSTALL)
 		build_install(v);
+	else if (page == PAGE_SCHEMES)
+		build_schemes(v);
 	else
 		build_console(v, page, holds, act, &nact);
 	if (v->no_keys) {
@@ -1054,10 +1082,13 @@ void ui_view_sync(struct ui_view *v)
 {
 	struct s15_menu *m = v->menu;
 	const enum ui_tab tab = tab_of(m->screen, v->tab);
-	const unsigned page = m->screen == S15_SCR_MAIN && tab == UI_TAB_INSTALL ? PAGE_INSTALL :
-			      (unsigned)m->screen;
 	const uint32_t stamp = s15_menu_changes(m);
+	unsigned page;
 
+	/* the picker ends as the screen under it changes */
+	if (v->pick && (m->screen != S15_SCR_DISPLAY || m->scheme != v->look_scheme ||
+			passthrough(m) || s15_menu_held(m) || m->armed != S15_ARM_NONE))
+		end_pick(v);
 	/* the look follows the settings as they change (S-15.173) */
 	if (m->scheme != v->look_scheme)
 		ui_view_set_look(v, (enum ui_scheme)m->scheme);
@@ -1066,6 +1097,9 @@ void ui_view_sync(struct ui_view *v)
 		close_sheet(v);
 		return;
 	}
+	page = v->pick ? PAGE_SCHEMES :
+	       m->screen == S15_SCR_MAIN && tab == UI_TAB_INSTALL ? PAGE_INSTALL :
+								    (unsigned)m->screen;
 	if (!v->built_once || v->dirty || stamp != v->built || page != v->page || tab != v->tab) {
 		rebuild(v, page, tab);
 		v->built = stamp;
@@ -1093,6 +1127,52 @@ void ui_view_sync(struct ui_view *v)
 		else if (v->sheet_armed || !there)
 			close_sheet(v);
 	}
+}
+
+/* ---- the scheme picker (S-15.218) ---- */
+
+/* The look of the scheme selected, on the whole screen. */
+static void preview(struct ui_view *v)
+{
+	const unsigned s = ui_view_selected(v);
+
+	if (s >= 1u && s <= UI_SCHEME_COUNT && v->scheme != (enum ui_scheme)(s - 1u)) {
+		v->scheme = (enum ui_scheme)(s - 1u);
+		ui_view_repaint(v);
+		touch(v);
+	}
+}
+
+/* The picker opens on the scheme in force. */
+static void start_pick(struct ui_view *v)
+{
+	v->pick = true;
+	v->sel_digit[PAGE_SCHEMES] = (uint8_t)(v->menu->scheme + 1u);
+	v->dirty = true;
+	ui_view_sync(v);
+}
+
+/* The picker closes; the look is the menu's scheme again, kept or not. */
+static void end_pick(struct ui_view *v)
+{
+	v->pick = false;
+	v->dirty = true;
+	if (v->scheme != (enum ui_scheme)v->menu->scheme) {
+		v->scheme = (enum ui_scheme)v->menu->scheme;
+		ui_view_repaint(v);
+	}
+	touch(v);
+}
+
+/* Select: the scheme selected kept, through the menu's own save. */
+static void keep_pick(struct ui_view *v)
+{
+	const unsigned s = ui_view_selected(v);
+
+	if (s >= 1u && s <= UI_SCHEME_COUNT && !s15_menu_set_scheme(v->menu, s - 1u))
+		return;
+	end_pick(v);
+	ui_view_sync(v);
 }
 
 /* ---- the view's calls ---- */
@@ -1206,6 +1286,15 @@ static void choose(struct ui_view *v)
 	if (v->nitems == 0u || v->sel >= v->nitems)
 		return;
 	r = &v->row[v->item[v->sel]];
+	if (v->pick) {
+		keep_pick(v);
+		return;
+	}
+	if (v->page == S15_SCR_DISPLAY && (lookup(v->page, r->digit) != NULL) &&
+	    (lookup(v->page, r->digit)->flags & E_PICK) != 0u) {
+		start_pick(v);
+		return;
+	}
 	if (r->digit >= UI_VIEW_FILE) {
 		/* an OS file: its screen, as the OS Files screen opens it */
 		if (s15_menu_os_file(v->menu, r->digit - UI_VIEW_FILE))
@@ -1273,6 +1362,15 @@ static void m_down(struct ui_view *v, unsigned i)
 	}
 	if (v->top) {
 		tab_to(v, (enum ui_tab)i);
+		return;
+	}
+	if (v->pick) {
+		if (i == 0u) {
+			end_pick(v);
+			ui_view_sync(v);
+		} else if (i == 3u) {
+			keep_pick(v);
+		}
 		return;
 	}
 	switch (k->kind) {
@@ -1373,6 +1471,14 @@ void ui_view_turn(struct ui_view *v, unsigned knob, int steps)
 	    s15_menu_held(v->menu) || v->nitems == 0u)
 		return;
 	r = &v->row[v->item[v->sel]];
+	if (v->pick) {
+		/* any knob: the next or the one before, shown at once */
+		int s = (int)v->sel + steps;
+
+		set_sel(v, (unsigned)(s < 0 ? 0 : s >= (int)v->nitems ? (int)v->nitems - 1 : s));
+		preview(v);
+		return;
+	}
 	if (knob == 2u) {
 		/* toward the other state of an On/Off item, once */
 		if (r->value == UI_VAL_SWITCH && r->turn && !hold_digit(v, r->digit) &&
@@ -1380,11 +1486,6 @@ void ui_view_turn(struct ui_view *v, unsigned knob, int steps)
 			press_digit(v, r->digit);
 			ui_view_sync(v);
 		}
-		/* the scheme one step, through the menu's own
-		 * change; never an item that holds */
-		if (r->value == UI_VAL_TEXT && r->turn && !hold_digit(v, r->digit) &&
-		    s15_menu_step(v->menu, r->digit, steps))
-			ui_view_sync(v);
 		return;
 	}
 	{

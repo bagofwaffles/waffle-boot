@@ -826,6 +826,10 @@ static void test_knob2(void)
  * knob 2 steps it, either way, through the menu's own
  * change and save, once per turn; the look follows the settings; no other
  * item of the screen moves on knob 2. */
+/* S-15.218: the scheme picker. Select on Color scheme opens it on the
+ * scheme in force; a turn shows the one selected on the whole screen;
+ * Select keeps it, written once through the menu; back leaves the look as
+ * it was and writes nothing. */
 static void test_display(void)
 {
 	static struct unit u;
@@ -839,40 +843,84 @@ static void test_display(void)
 	press(&u, K1);
 	CHECK(u.m.screen == S15_SCR_DISPLAY, "Display opened");
 	r = item(&u.v, 3);
-	CHECK(r != NULL && r->value == UI_VAL_TEXT && r->turn &&
+	CHECK(r != NULL && r->value == UI_VAL_NEXT && !r->turn &&
 	      strcmp(r->text, "Color scheme\tMono") == 0, "the scheme's row: \"%s\"",
 	      r != NULL ? r->text : "");
 	CHECK(item(&u.v, 5) == NULL, "no font's row");
 	CHECK(item(&u.v, 6) != NULL && !item(&u.v, 6)->turn, "the boot logo: no turn");
 	CHECK(to(&u, 3), "on the scheme");
 	ui_view_turn(&u.v, 2, 3);
-	CHECK(u.m.scheme == UI_SCHEME_PAPER && u.r.saves == 1u &&
-	      u.r.saved.scheme == UI_SCHEME_PAPER, "one step on, saved");
-	CHECK(u.v.scheme == UI_SCHEME_PAPER, "the view follows");
-	CHECK(strcmp(item(&u.v, 3)->text, "Color scheme\tPaper") == 0, "the row says so");
-	ui_view_turn(&u.v, 2, -1);
-	ui_view_turn(&u.v, 2, -1);
-	CHECK(u.m.scheme == UI_SCHEME_AMBER && u.r.saves == 3u && u.v.scheme == UI_SCHEME_AMBER,
-	      "back two: Amber");
-	ui_view_turn(&u.v, 2, -1);
-	CHECK(u.m.scheme == UI_SCHEME_NIGHT && u.v.scheme == UI_SCHEME_NIGHT, "and round: Night");
-	/* the knob's click on the row is the digit's key: one step on */
+	CHECK(u.m.scheme == UI_SCHEME_MONO && u.r.saves == 0u && !u.v.pick, "knob 2: nothing");
+	/* the picker: sixteen, the one in force marked and selected */
 	press(&u, K1);
-	CHECK(u.m.scheme == UI_SCHEME_AMBER && u.v.scheme == UI_SCHEME_AMBER && u.r.saves == 5u,
-	      "a click steps");
+	CHECK(u.v.pick && u.m.screen == S15_SCR_DISPLAY && u.v.nitems == UI_SCHEME_COUNT &&
+	      ui_view_selected(&u.v) == UI_SCHEME_MONO + 1u && u.v.soft[0].kind == UI_SOFT_BACK &&
+	      u.v.soft[3].kind == UI_SOFT_SELECT, "the picker, on Mono");
+	for (unsigned i = 0; i < UI_SCHEME_COUNT; i++) {
+		const char *name = ui_scheme_name((enum ui_scheme)i);
+
+		r = item(&u.v, i + 1u);
+		CHECK(r != NULL && strncmp(r->text, name, strlen(name) ) == 0 &&
+		      (strstr(r->text, "In use") != NULL) == (i == UI_SCHEME_MONO),
+		      "row %u: \"%s\"", i, r != NULL ? r->text : "");
+	}
+	/* a turn shows the scheme, writes nothing */
+	ui_view_turn(&u.v, 1, 2);
+	CHECK(u.v.scheme == UI_SCHEME_NIGHT && u.m.scheme == UI_SCHEME_MONO && u.r.saves == 0u,
+	      "Night shown, not kept");
+	ui_view_turn(&u.v, 2, 40);
+	CHECK(u.v.scheme == UI_SCHEME_MINT && ui_view_selected(&u.v) == UI_SCHEME_COUNT,
+	      "knob 2 too, to the last");
+	/* back: the look as it was */
+	press(&u, M1);
+	CHECK(!u.v.pick && u.m.screen == S15_SCR_DISPLAY && u.v.scheme == UI_SCHEME_MONO &&
+	      u.m.scheme == UI_SCHEME_MONO && u.r.saves == 0u && ui_view_selected(&u.v) == 3u,
+	      "back: Mono, nothing written");
+	/* Select keeps it, once */
+	press(&u, K1);
+	CHECK(u.v.pick && ui_view_selected(&u.v) == UI_SCHEME_MONO + 1u, "on Mono again");
+	ui_view_turn(&u.v, 1, 5);
+	CHECK(u.v.scheme == UI_SCHEME_GLACIER, "Glacier shown");
+	press(&u, M4);
+	CHECK(!u.v.pick && u.m.scheme == UI_SCHEME_GLACIER && u.v.scheme == UI_SCHEME_GLACIER &&
+	      u.r.saves == 1u && u.r.saved.scheme == UI_SCHEME_GLACIER &&
+	      strcmp(item(&u.v, 3)->text, "Color scheme\tGlacier") == 0, "kept: Glacier, saved");
+	/* the knob's click keeps as well; the one in force writes nothing */
+	press(&u, K1);
+	CHECK(strstr(item(&u.v, UI_SCHEME_GLACIER + 1u)->text, "In use") != NULL, "marked");
+	press(&u, K1);
+	CHECK(!u.v.pick && u.r.saves == 1u, "the same kept: nothing written");
+	/* M2 and M3 do nothing there; a host's 3 under the picker steps the
+	 * menu's scheme (this start only), and the picker ends */
+	press(&u, K1);
+	ui_view_turn(&u.v, 1, 1);
+	CHECK(u.v.scheme == UI_SCHEME_PHOSPHOR, "Phosphor shown");
+	press(&u, M2);
+	press(&u, M3);
+	CHECK(u.v.pick && u.r.saves == 1u, "M2, M3: nothing");
+	s15_menu_host_event(&u.m, digit_key(3), true);
+	s15_menu_host_event(&u.m, digit_key(3), false);
+	ui_view_sync(&u.v);
+	CHECK(!u.v.pick && u.m.scheme == UI_SCHEME_PHOSPHOR && u.v.scheme == UI_SCHEME_PHOSPHOR &&
+	      u.r.saves == 1u, "a host's 3: the next after Glacier, the picker gone");
 	/* a look set by hand stands until the settings change */
 	ui_view_set_look(&u.v, UI_SCHEME_PAPER);
 	ui_view_sync(&u.v);
 	CHECK(u.v.scheme == UI_SCHEME_PAPER, "set by hand");
-	ui_view_turn(&u.v, 2, -1);
-	CHECK(u.v.scheme == UI_SCHEME_NIGHT && u.m.scheme == UI_SCHEME_NIGHT && u.r.saves == 6u,
+	press(&u, K1);
+	press(&u, M4);
+	CHECK(u.v.scheme == UI_SCHEME_PHOSPHOR && u.r.saves == 1u, "the picker kept the same");
+	press(&u, K1);
+	ui_view_turn(&u.v, 1, 1);
+	press(&u, M4);
+	CHECK(u.v.scheme == UI_SCHEME_GRAPE && u.m.scheme == UI_SCHEME_GRAPE && u.r.saves == 2u,
 	      "the settings' again");
 	/* knob 2 on Settings' items that are no switch: nothing */
 	press(&u, M1);
 	CHECK(u.m.screen == S15_SCR_SETTINGS, "back on Settings");
 	CHECK(to(&u, 4), "Power");
 	ui_view_turn(&u.v, 2, 1);
-	CHECK(u.m.screen == S15_SCR_SETTINGS && u.r.saves == 6u, "no step off Display");
+	CHECK(u.m.screen == S15_SCR_SETTINGS && u.r.saves == 2u, "no step off Display");
 	/* the factory reset's clear: the defaults, and the look with them */
 	press(&u, M4);
 	CHECK(to(&u, 7), "factory reset");

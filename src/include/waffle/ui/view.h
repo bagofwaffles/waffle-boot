@@ -191,6 +191,10 @@ struct ui_view {
 	uint32_t last_ms;		/* from its first frame to its last */
 	uint32_t last_worst;		/* the longest time between two of them */
 
+	/* S-15.218: the scheme picker over the Display screen; the look shows
+	 * the scheme selected until it is kept or left */
+	bool pick;
+
 	/* the main screen's OS files: read once a frame of it went out */
 	uint8_t osf_scan;		/* enum in view.c */
 	bool osf_known;			/* read once: the list, or that it could not be */
@@ -224,9 +228,10 @@ void ui_view_key(struct ui_view *v, unsigned key, bool down);
 /* Whether key is one of the view's own: M1 to M4 or a knob's click. */
 bool ui_view_takes(const struct ui_view *v, unsigned key);
 /* Whole steps of knob 1 to 4 (s07_knob_take()), clockwise positive. Knob 2
- * turns a switch toward on (clockwise) or off, or steps the Display
- * screen's scheme (s15_menu_step()), once per call; the others move
- * the selection. A turn never begins or confirms a hold. */
+ * turns a switch toward on (clockwise) or off, once per call; the others
+ * move the selection. On the scheme picker (S-15.218) every knob moves the
+ * selection, and the look shows the scheme selected. A turn never begins
+ * or confirms a hold. */
 void ui_view_turn(struct ui_view *v, unsigned knob, int steps);
 /* The time, before each key event and on every pass, as the menu's. */
 void ui_view_tick(struct ui_view *v, uint32_t now_ms);

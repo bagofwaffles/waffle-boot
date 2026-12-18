@@ -24,6 +24,7 @@ void s02_store_defaults(struct s02_store *s)
 	s->power_confirm = false;
 	s->auto_off = 0u;
 	s->scheme = S02_STORE_SCHEME_BY_COLOR;
+	s->scheme2 = 0u;
 }
 
 /* S-02.116: a scheme field a record keeps; any other is the color bit's */
@@ -31,6 +32,12 @@ static uint8_t scheme_ok(uint32_t v)
 {
 	return v == S02_STORE_SCHEME_PAPER || v == S02_STORE_SCHEME_NIGHT ?
 	       (uint8_t)v : (uint8_t)S02_STORE_SCHEME_BY_COLOR;
+}
+
+/* S-02.117: a scheme past Night a record keeps; any other is none */
+static uint8_t scheme2_ok(uint32_t v)
+{
+	return v <= S02_STORE_SCHEME2_MAX ? (uint8_t)v : 0u;
 }
 
 bool s02_store_auto_off_ok(uint32_t m)
@@ -88,8 +95,12 @@ bool s02_store_decode(const uint8_t *p, size_t n, uint32_t stamp, struct s02_sto
 	out->start_menu = (f & S02_STORE_FLAG_START_MENU) != 0u;
 	/* S-02.116: the look; bits 6 and 7 are ignored */
 	out->scheme = scheme_ok(((uint32_t)f & S02_STORE_SCHEME_MASK) >> S02_STORE_SCHEME_SHIFT);
-	if (len >= 2u)
-		out->host_link = (p[S02_STORE_HEADER + 1u] & S02_STORE_FLAG2_HOST_OFF) == 0u;
+	if (len >= 2u) {
+		const uint32_t b1 = p[S02_STORE_HEADER + 1u];
+
+		out->host_link = (b1 & S02_STORE_FLAG2_HOST_OFF) == 0u;
+		out->scheme2 = scheme2_ok((b1 & S02_STORE_SCHEME2_MASK) >> S02_STORE_SCHEME2_SHIFT);
+	}
 	/* S-02.114: byte 2, the key's length, then the key; else no key */
 	if (len >= 3u) {
 		const uint32_t k = p[S02_STORE_HEADER + 2u];
@@ -115,7 +126,8 @@ size_t s02_store_encode(const struct s02_store *s, uint32_t stamp, uint8_t *buf,
 	const bool key = s02_store_key_ok(s->key, s->key_len);
 	const uint32_t l = key ? s->key_len : 0u;
 	const bool power = power_on(s);
-	const uint32_t n = power ? 5u + l : key ? 3u + l : s->host_link ? 1u : 2u;
+	const uint32_t s2 = scheme2_ok(s->scheme2);
+	const uint32_t n = power ? 5u + l : key ? 3u + l : s->host_link && s2 == 0u ? 1u : 2u;
 	uint8_t f = 0u;
 
 	if (cap < S02_STORE_HEADER + n + S02_STORE_CRC)
@@ -135,7 +147,8 @@ size_t s02_store_encode(const struct s02_store *s, uint32_t stamp, uint8_t *buf,
 	wb_put_le32(buf + 8, stamp);
 	buf[S02_STORE_HEADER] = f;
 	/* used when n is 2 or more */
-	buf[S02_STORE_HEADER + 1u] = (uint8_t)(s->host_link ? 0u : S02_STORE_FLAG2_HOST_OFF);
+	buf[S02_STORE_HEADER + 1u] = (uint8_t)((s->host_link ? 0u : S02_STORE_FLAG2_HOST_OFF) |
+					       s2 << S02_STORE_SCHEME2_SHIFT);
 	/* used when n is 3 or more */
 	buf[S02_STORE_HEADER + 2u] = (uint8_t)l;
 	if (key)
@@ -270,6 +283,7 @@ static bool same(const struct s02_store *a, const struct s02_store *b)
 	       (!ka || (a->key_len == b->key_len && wb_equal(a->key, b->key, a->key_len))) &&
 	       a->power_confirm == b->power_confirm &&
 	       scheme_ok(a->scheme) == scheme_ok(b->scheme) &&
+	       scheme2_ok(a->scheme2) == scheme2_ok(b->scheme2) &&
 	       (s02_store_auto_off_ok(a->auto_off) ? a->auto_off : 0u) ==
 		       (s02_store_auto_off_ok(b->auto_off) ? b->auto_off : 0u);
 }

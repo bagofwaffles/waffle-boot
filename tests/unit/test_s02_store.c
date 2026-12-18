@@ -124,7 +124,7 @@ static unsigned count(char kind)
 
 static struct s02_store st(bool dev, bool color, bool mtp, bool menu)
 {
-	const struct s02_store s = { dev, color, mtp, menu, true, 0u, { 0 }, false, 0u, 0u };
+	const struct s02_store s = { dev, color, mtp, menu, true, 0u, { 0 }, false, 0u, 0u, 0u };
 
 	return s;
 }
@@ -136,7 +136,7 @@ static bool eq(const struct s02_store *a, const struct s02_store *b)
 	       a->host_link == b->host_link && a->key_len == b->key_len &&
 	       memcmp(a->key, b->key, a->key_len) == 0 &&
 	       a->power_confirm == b->power_confirm && a->auto_off == b->auto_off &&
-	       a->scheme == b->scheme;
+	       a->scheme == b->scheme && a->scheme2 == b->scheme2;
 }
 
 static bool is_default(const struct s02_store *a)
@@ -212,20 +212,21 @@ static void test_decode(void)
 	memset(p, 0, sizeof(p));
 	p[0] = 0x08u;
 	n = build(b, S02_STORE_MAGIC, 1u, 1u, 9u, p, 0u);
-	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ false, false, false, true, true, 0u, { 0 }, false, 0u, 0u }));
+	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ false, false, false, true, true, 0u, { 0 }, false, 0u, 0u, 0u }));
 	/* the stamp: another image's record, so the defaults */
 	s.start_menu = true;
 	CHECK(!s02_store_decode(b, n, 10u, &s) && is_default(&s));
-	/* the bytes it does not know: flag bit 7, the scheme's field 3 (read
-	 * as 0, S-02.116), byte 1's bits 1 to 7 and a longer payload; byte 1's
-	 * bit 0 turns the host link off; bit 6 is reserved */
+	/* the bytes it does not know: flag bits 6 and 7, the scheme's field 3
+	 * (read as 0, S-02.116), byte 1's bits 5 to 7, its bits 1 to 4 past
+	 * 12 (read as 0, S-02.117), and a longer payload; byte 1's bit 0
+	 * turns the host link off, its bits 1 to 4 name a scheme past Night */
 	p[0] = 0xF1u;
-	p[1] = 0x55u;
+	p[1] = 0x55u;	/* host link off, scheme 10, bit 6 */
 	n = build(b, S02_STORE_MAGIC, 1u, 5u, 9u, p, 0u);
-	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ true, false, false, false, false, 0u, { 0 }, false, 0u, 0u }));
-	p[1] = 0xFEu;
+	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ true, false, false, false, false, 0u, { 0 }, false, 0u, 0u, 10u }));
+	p[1] = 0xFEu;	/* scheme 15 */
 	n = build(b, S02_STORE_MAGIC, 1u, 5u, 9u, p, 0u);
-	CHECK(s02_store_decode(b, n, 9u, &s) && s.host_link);
+	CHECK(s02_store_decode(b, n, 9u, &s) && s.host_link && s.scheme2 == 0u);
 	p[1] = 0x55u;
 	n = build(b, S02_STORE_MAGIC, 1u, (uint16_t)S02_STORE_PAYLOAD_MAX, 9u, p, 0u);
 	CHECK(n == S02_PAGE_SIZE && s02_store_decode(b, n, 9u, &s));
@@ -982,9 +983,72 @@ static void test_look(void)
 	CHECK(s02_store_read(&g_env, &g_run, &out) && eq(&out, &s) && only_store_written(0));
 }
 
+/*
+ * S-02.117: a scheme past Night in byte 1's bits 1 to 4. Each of 1 to 12
+ * round-trips at every record length, written with byte 1 (N 2 where it
+ * would be 1) and kept apart from byte 0's field and the host link's bit;
+ * 13 to 15 read as none and a value past 12 is written as none, N 1 again;
+ * a save of another writes a page, the same one nothing.
+ */
+static void test_look2(void)
+{
+	static const char key[] = "waffle bench key";
+	uint8_t b[S02_PAGE_SIZE], p[S02_STORE_PAYLOAD_MAX];
+	struct s02_store s = st(true, true, true, false), out;
+	size_t n;
+
+	s02_store_defaults(&out);
+	CHECK(out.scheme2 == 0u);
+	for (unsigned v = 1; v <= S02_STORE_SCHEME2_MAX; v++)
+		for (unsigned shape = 0; shape < 3u; shape++) {
+			struct s02_store w = s;
+
+			w.scheme2 = (uint8_t)v;
+			w.host_link = shape != 1u;
+			if (shape == 2u) {
+				w.key_len = 16u;
+				memcpy(w.key, key, 16u);
+				w.power_confirm = true;
+			}
+			n = s02_store_encode(&w, 7u, b, sizeof(b));
+			CHECK(n >= S02_STORE_WRITTEN + 1u && b[6] >= 2u &&
+			      (b[13] & S02_STORE_SCHEME2_MASK) >> S02_STORE_SCHEME2_SHIFT == v &&
+			      ((b[13] & S02_STORE_FLAG2_HOST_OFF) != 0u) == (shape == 1u) &&
+			      (b[13] & 0xE0u) == 0u &&
+			      (b[12] & S02_STORE_SCHEME_MASK) == 0u);
+			CHECK(s02_store_decode(b, n, 7u, &out) && eq(&out, &w));
+		}
+	s.scheme2 = 13u;
+	n = s02_store_encode(&s, 7u, b, sizeof(b));
+	CHECK(n == S02_STORE_WRITTEN && s02_store_decode(b, n, 7u, &out) && out.scheme2 == 0u);
+	s.scheme2 = 200u;
+	n = s02_store_encode(&s, 7u, b, sizeof(b));
+	CHECK(n == S02_STORE_WRITTEN);
+	memset(p, 0, sizeof(p));
+	for (unsigned v = 13; v <= 15u; v++) {
+		p[0] = 0x12u;	/* Paper, color */
+		p[1] = (uint8_t)(v << 1);
+		n = build(b, S02_STORE_MAGIC, 1u, 2u, 9u, p, 0u);
+		CHECK(s02_store_decode(b, n, 9u, &out) && out.scheme2 == 0u &&
+		      out.scheme == S02_STORE_SCHEME_PAPER && out.host_link);
+	}
+
+	setup(0);
+	s = st(false, true, true, false);
+	s.scheme2 = 1u;
+	CHECK(s02_store_write(&g_env, &g_run, &s) == S02_STORE_OK);
+	s.scheme2 = 12u;
+	ff_reset(&g_f);
+	CHECK(s02_store_write(&g_env, &g_run, &s) == S02_STORE_OK && count(FF_PROGRAM) == 1u);
+	ff_reset(&g_f);
+	CHECK(s02_store_write(&g_env, &g_run, &s) == S02_STORE_OK && g_f.nmut == 0u);
+	CHECK(s02_store_read(&g_env, &g_run, &out) && eq(&out, &s) && only_store_written(0));
+}
+
 int main(void)
 {
 	RUN(test_look);
+	RUN(test_look2);
 	RUN(test_power);
 	RUN(test_key);
 	RUN(test_host_link);

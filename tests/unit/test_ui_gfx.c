@@ -112,8 +112,23 @@ static void test_palettes(void)
 		{ 0x000000, 0x1e1e1e, 0x3a3a3a, 0xf0f0f0, 0x909090, 0x4a4a4a, 0xe8e8e8, 0x000000, 0xbdbdbd, 0xa5a5a5 },
 		{ 0xe9e6dc, 0xdad6c8, 0xb9b4a4, 0x16150f, 0x6a675b, 0xa8a493, 0xe2571c, 0xffffff, 0xc81e1e, 0x1f8a4c },
 		{ 0x0b1020, 0x151c36, 0x27325a, 0xe6ecff, 0x8794c4, 0x3d4877, 0x6ee7c8, 0x06231c, 0xff6b7d, 0x6ee7c8 },
+		{ 0x140c08, 0x2a1a12, 0x3e2a20, 0xf4e8e0, 0xa89080, 0x543e32, 0xff7a1f, 0x180800, 0xff3366, 0x8fd870 },
+		{ 0x141a15, 0x223024, 0x344238, 0xe4ede5, 0x92a696, 0x48584c, 0x8fd694, 0x0e1f10, 0xff6b5e, 0xd2e870 },
+		{ 0x0a1424, 0x16263e, 0x243852, 0xe6f2ff, 0x8aa2be, 0x364a62, 0x8cd8ff, 0x04223a, 0xff6f7a, 0x7fe3b0 },
+		{ 0x000000, 0x0c240c, 0x144014, 0x66ff66, 0x2fa82f, 0x1e501e, 0xa8ffa8, 0x002000, 0xff5533, 0x66ff66 },
+		{ 0x1a1024, 0x2c1e3e, 0x3e2e54, 0xf0e8fa, 0xa694be, 0x504068, 0xc9a2ff, 0x1e0a36, 0xff6b8a, 0x7fe0a6 },
+		{ 0x101722, 0x1e2a3c, 0x2d3c54, 0xffffff, 0x96a4ba, 0x3d4d66, 0x3d8bff, 0x000a1f, 0xff5c5c, 0x5cd6a0 },
+		{ 0x1c130e, 0x2e2018, 0x453226, 0xf5e9de, 0xb29c8a, 0x5a463c, 0xdb8e50, 0x1c0e04, 0xff4a6a, 0x9fd68a },
+		{ 0x050308, 0x1c1026, 0x301c3e, 0xf5f0ff, 0x6fcfdc, 0x402e50, 0xff2bd6, 0x1a0014, 0xff5a2b, 0x2bf0ff },
+		{ 0x2b3138, 0x3b444e, 0x4e5864, 0xeef2f5, 0xaeb8c2, 0x606b77, 0x5fb3a8, 0x0f2522, 0xff7a70, 0x9bd88e },
+		{ 0xefe3cc, 0xe0cfae, 0xc9b795, 0x3a2616, 0x76604c, 0xbfae8e, 0xb84f2a, 0xffffff, 0x9e1240, 0x2e7d4a },
+		{ 0xfbf1f3, 0xf0dce3, 0xddc2cb, 0x3a1730, 0x7e5e78, 0xd2b4c0, 0xbf3385, 0xffffff, 0xb71c1c, 0x2f7d5b },
+		{ 0xe6f5ee, 0xd1eadd, 0xb5d6c6, 0x1f302a, 0x566c64, 0xa9cbbb, 0x0b7a72, 0xffffff, 0xc62828, 0x2e7d32 },
 	};
-	static const char *const names[UI_SCHEME_COUNT] = { "Amber", "Mono", "Paper", "Night" };
+	static const char *const names[UI_SCHEME_COUNT] = {
+		"Amber", "Mono", "Paper", "Night", "Ember", "Moss", "Glacier", "Phosphor",
+		"Grape", "Cobalt", "Copper", "Neon", "Slate", "Dune", "Sakura", "Mint",
+	};
 
 	for (unsigned s = 0; s < UI_SCHEME_COUNT; s++) {
 		const struct ui_palette *p = ui_palette((enum ui_scheme)s);
@@ -132,6 +147,73 @@ static void test_palettes(void)
 	CHECK(ui_palette(UI_SCHEME_COUNT) == a);
 	CHECK(ui_palette((enum ui_scheme)99) == a);
 	CHECK(strcmp(ui_scheme_name(UI_SCHEME_COUNT), "Amber") == 0);
+}
+
+/* Linear light of each 5-bit and 6-bit level, the level scaled to 0 to 255
+ * and taken through the sRGB curve. */
+static const double lin5[32] = {
+	0.000000, 0.002497, 0.005371, 0.009529, 0.015134, 0.022299, 0.031130, 0.041723, 0.054165,
+	0.068538, 0.084921, 0.103387, 0.124004, 0.146839, 0.171956, 0.199415, 0.229275, 0.261592,
+	0.296421, 0.333816, 0.373826, 0.416503, 0.461894, 0.510046, 0.561007, 0.614820, 0.671530,
+	0.731180, 0.793811, 0.859464, 0.928181, 1.000000,
+};
+static const double lin6[64] = {
+	0.000000, 0.001229, 0.002457, 0.003725, 0.005261, 0.007113, 0.009300, 0.011835, 0.014732,
+	0.018007, 0.021671, 0.025736, 0.030215, 0.035118, 0.040456, 0.046240, 0.052479, 0.059184,
+	0.066364, 0.074027, 0.082184, 0.090842, 0.100010, 0.109696, 0.119908, 0.130654, 0.141942,
+	0.153780, 0.166174, 0.179132, 0.192661, 0.206769, 0.221461, 0.236744, 0.252626, 0.269113,
+	0.286211, 0.303926, 0.322265, 0.341233, 0.360838, 0.381084, 0.401978, 0.423525, 0.445731,
+	0.468602, 0.492144, 0.516361, 0.541259, 0.566845, 0.593122, 0.620096, 0.647772, 0.676156,
+	0.705253, 0.735067, 0.765604, 0.796868, 0.828865, 0.861599, 0.895074, 0.929297, 0.964270,
+	1.000000,
+};
+
+/* WCAG's relative luminance of an RGB565 color, as the panel shows it. */
+static double lum(uint16_t c)
+{
+	return 0.2126 * lin5[c >> 11] + 0.7152 * lin6[(c >> 5) & 0x3Fu] + 0.0722 * lin5[c & 0x1Fu];
+}
+
+static double ratio(uint16_t a, uint16_t b)
+{
+	const double la = lum(a), lb = lum(b);
+
+	return la > lb ? (la + 0.05) / (lb + 0.05) : (lb + 0.05) / (la + 0.05);
+}
+
+/* The squared distance of two RGB565 colors, each channel scaled to 0 to 255. */
+static unsigned rgb_dist2(uint16_t a, uint16_t b)
+{
+	const int d[3] = {
+		(int)((a >> 11) * 255u / 31u) - (int)((b >> 11) * 255u / 31u),
+		(int)(((a >> 5) & 0x3Fu) * 255u / 63u) - (int)(((b >> 5) & 0x3Fu) * 255u / 63u),
+		(int)((a & 0x1Fu) * 255u / 31u) - (int)((b & 0x1Fu) * 255u / 31u),
+	};
+
+	return (unsigned)(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+}
+
+/*
+ * Every scheme reads, as RGB565 shows it: text on the background and on
+ * the selected row's panel at 4.5:1 at least, the dim text on the
+ * background at 3:1, the ink on the accent (a Yes chip, bold) at 3:1, and
+ * the danger color at least 60 apart from the accent in RGB, so that a
+ * hold's red is not taken for a selection.
+ */
+static void test_contrast(void)
+{
+	for (unsigned s = 0; s < UI_SCHEME_COUNT; s++) {
+		const struct ui_palette *p = ui_palette((enum ui_scheme)s);
+		const double t = ratio(p->text, p->bg), sel = ratio(p->text, p->panel);
+		const double d = ratio(p->dim, p->bg), i = ratio(p->ink, p->acc);
+		const bool ok = t >= 4.5 && sel >= 4.5 && d >= 3.0 && i >= 3.0 &&
+				rgb_dist2(p->danger, p->acc) >= 60u * 60u;
+
+		if (!ok)
+			printf("  %s: text %.2f, on the selection %.2f, dim %.2f, ink %.2f\n",
+			       ui_scheme_name((enum ui_scheme)s), t, sel, d, i);
+		CHECK(ok);
+	}
 }
 
 /* ---- the blend ---- */
@@ -544,6 +626,7 @@ static void test_icons(void)
 int main(void)
 {
 	RUN(test_palettes);
+	RUN(test_contrast);
 	RUN(test_mix);
 	RUN(test_display_blend);
 	RUN(test_boxes);

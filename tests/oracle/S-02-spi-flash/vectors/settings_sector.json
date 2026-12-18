@@ -27,6 +27,22 @@
    "by_color",
    "paper",
    "night"
+  ],
+  "scheme2_field": "bits 18 to 21",
+  "scheme2_values": [
+   "none",
+   "ember",
+   "moss",
+   "glacier",
+   "phosphor",
+   "grape",
+   "cobalt",
+   "copper",
+   "neon",
+   "slate",
+   "dune",
+   "sakura",
+   "mint"
   ]
  },
  "sectors": [
@@ -119,6 +135,24 @@
    "name": "look_with_key_and_power",
    "length": 37,
    "bytes": "57425353010015003a2b0c1d150010776166666c652062656e6368206b6579013c18e06843",
+   "key": "waffle bench key"
+  },
+  {
+   "name": "look_ember",
+   "length": 18,
+   "bytes": "57425353010002003a2b0c1d07024e2165a5",
+   "key": null
+  },
+  {
+   "name": "look_mint_host_link_off",
+   "length": 18,
+   "bytes": "57425353010002003a2b0c1d0719a2e8002f",
+   "key": null
+  },
+  {
+   "name": "look_dune_with_key",
+   "length": 35,
+   "bytes": "57425353010013003a2b0c1d071410776166666c652062656e6368206b65796ceac69e",
    "key": "waffle bench key"
   }
  ],
@@ -846,6 +880,66 @@
    "fill": "ff",
    "flags": 7,
    "page": 1,
+   "gives": "a record",
+   "key": null
+  },
+  {
+   "name": "look_ember",
+   "stamp": "0x1d0c2b3a",
+   "pages": {
+    "0": "57425353010002003a2b0c1d07024e2165a5"
+   },
+   "fill": "ff",
+   "flags": 262151,
+   "page": 0,
+   "gives": "a record",
+   "key": null
+  },
+  {
+   "name": "look_glacier_host_link_off",
+   "stamp": "0x1d0c2b3a",
+   "pages": {
+    "0": "57425353010002003a2b0c1d060780e414cc"
+   },
+   "fill": "ff",
+   "flags": 786454,
+   "page": 0,
+   "gives": "a record",
+   "key": null
+  },
+  {
+   "name": "look_mint_with_power",
+   "stamp": "0x1d0c2b3a",
+   "pages": {
+    "0": "57425353010005003a2b0c1d051800010010394641"
+   },
+   "fill": "ff",
+   "flags": 3145765,
+   "page": 0,
+   "gives": "a record",
+   "key": null
+  },
+  {
+   "name": "look_byte1_13",
+   "stamp": "0x1d0c2b3a",
+   "pages": {
+    "0": "57425353010002003a2b0c1d261afbac963a"
+   },
+   "fill": "ff",
+   "flags": 131078,
+   "page": 0,
+   "gives": "a record",
+   "key": null
+  },
+  {
+   "name": "look_byte1_15_bits_5_to_7",
+   "stamp": "0x1d0c2b3a",
+   "pages": {
+    "0": "57425353010002003a2b0c1d06fe38ae7508"
+   },
+   "fill": "ff",
+   "flags": 6,
+   "page": 0,
    "gives": "a record",
    "key": null
   },
@@ -1736,6 +1830,123 @@
    "page": 1,
    "after": {
     "0": "57425353010001003a2b0c1d27566f786a",
+    "1": "57425353010001003a2b0c1d079e4f1651"
+   },
+   "key": null,
+   "footprint": [
+    "0x86000",
+    "0x87000"
+   ]
+  },
+  {
+   "name": "look2",
+   "slot": 0,
+   "stamp": "0x1d0c2b3a",
+   "flags": 1310727,
+   "before": {
+    "0": "57425353010001003a2b0c1d04241e1fc8"
+   },
+   "before_pattern": null,
+   "ops": [
+    [
+     "read",
+     "0x0e000",
+     12
+    ],
+    [
+     "read",
+     "0x86000",
+     4096
+    ],
+    [
+     "program",
+     "0x86100",
+     "57425353010002003a2b0c1d070a7ca9beab"
+    ],
+    [
+     "read",
+     "0x86100",
+     18
+    ]
+   ],
+   "page": 1,
+   "after": {
+    "0": "57425353010001003a2b0c1d04241e1fc8",
+    "1": "57425353010002003a2b0c1d070a7ca9beab"
+   },
+   "key": null,
+   "footprint": [
+    "0x86000",
+    "0x87000"
+   ]
+  },
+  {
+   "name": "look2_same",
+   "slot": 0,
+   "stamp": "0x1d0c2b3a",
+   "flags": 1310727,
+   "before": {
+    "0": "57425353010001003a2b0c1d04241e1fc8",
+    "1": "57425353010002003a2b0c1d070a7ca9beab"
+   },
+   "before_pattern": null,
+   "ops": [
+    [
+     "read",
+     "0x0e000",
+     12
+    ],
+    [
+     "read",
+     "0x86000",
+     4096
+    ]
+   ],
+   "page": null,
+   "after": {
+    "0": "57425353010001003a2b0c1d04241e1fc8",
+    "1": "57425353010002003a2b0c1d070a7ca9beab"
+   },
+   "key": null,
+   "footprint": [
+    "0x86000",
+    "0x87000"
+   ]
+  },
+  {
+   "name": "look2_off",
+   "slot": 0,
+   "stamp": "0x1d0c2b3a",
+   "flags": 7,
+   "before": {
+    "0": "57425353010002003a2b0c1d070a7ca9beab"
+   },
+   "before_pattern": null,
+   "ops": [
+    [
+     "read",
+     "0x0e000",
+     12
+    ],
+    [
+     "read",
+     "0x86000",
+     4096
+    ],
+    [
+     "program",
+     "0x86100",
+     "57425353010001003a2b0c1d079e4f1651"
+    ],
+    [
+     "read",
+     "0x86100",
+     17
+    ]
+   ],
+   "page": 1,
+   "after": {
+    "0": "57425353010002003a2b0c1d070a7ca9beab",
     "1": "57425353010001003a2b0c1d079e4f1651"
    },
    "key": null,
@@ -2661,6 +2872,123 @@
    "page": 1,
    "after": {
     "0": "57425353010001003a2b0c1d27566f786a",
+    "1": "57425353010001003a2b0c1d079e4f1651"
+   },
+   "key": null,
+   "footprint": [
+    "0xfe000",
+    "0xff000"
+   ]
+  },
+  {
+   "name": "look2",
+   "slot": 1,
+   "stamp": "0x1d0c2b3a",
+   "flags": 1310727,
+   "before": {
+    "0": "57425353010001003a2b0c1d04241e1fc8"
+   },
+   "before_pattern": null,
+   "ops": [
+    [
+     "read",
+     "0x0f000",
+     12
+    ],
+    [
+     "read",
+     "0xfe000",
+     4096
+    ],
+    [
+     "program",
+     "0xfe100",
+     "57425353010002003a2b0c1d070a7ca9beab"
+    ],
+    [
+     "read",
+     "0xfe100",
+     18
+    ]
+   ],
+   "page": 1,
+   "after": {
+    "0": "57425353010001003a2b0c1d04241e1fc8",
+    "1": "57425353010002003a2b0c1d070a7ca9beab"
+   },
+   "key": null,
+   "footprint": [
+    "0xfe000",
+    "0xff000"
+   ]
+  },
+  {
+   "name": "look2_same",
+   "slot": 1,
+   "stamp": "0x1d0c2b3a",
+   "flags": 1310727,
+   "before": {
+    "0": "57425353010001003a2b0c1d04241e1fc8",
+    "1": "57425353010002003a2b0c1d070a7ca9beab"
+   },
+   "before_pattern": null,
+   "ops": [
+    [
+     "read",
+     "0x0f000",
+     12
+    ],
+    [
+     "read",
+     "0xfe000",
+     4096
+    ]
+   ],
+   "page": null,
+   "after": {
+    "0": "57425353010001003a2b0c1d04241e1fc8",
+    "1": "57425353010002003a2b0c1d070a7ca9beab"
+   },
+   "key": null,
+   "footprint": [
+    "0xfe000",
+    "0xff000"
+   ]
+  },
+  {
+   "name": "look2_off",
+   "slot": 1,
+   "stamp": "0x1d0c2b3a",
+   "flags": 7,
+   "before": {
+    "0": "57425353010002003a2b0c1d070a7ca9beab"
+   },
+   "before_pattern": null,
+   "ops": [
+    [
+     "read",
+     "0x0f000",
+     12
+    ],
+    [
+     "read",
+     "0xfe000",
+     4096
+    ],
+    [
+     "program",
+     "0xfe100",
+     "57425353010001003a2b0c1d079e4f1651"
+    ],
+    [
+     "read",
+     "0xfe100",
+     17
+    ]
+   ],
+   "page": 1,
+   "after": {
+    "0": "57425353010002003a2b0c1d070a7ca9beab",
     "1": "57425353010001003a2b0c1d079e4f1651"
    },
    "key": null,

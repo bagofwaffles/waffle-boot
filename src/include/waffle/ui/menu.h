@@ -614,13 +614,13 @@ enum s15_arm s15_menu_arm_of(const struct s15_menu *m, unsigned digit);
  */
 bool s15_menu_goto(struct s15_menu *m, enum s15_screen s);
 /*
- * Knob 2 on the Display screen's Color scheme (digit 3): the value one step
- * in dir (dir > 0 the next, dir < 0 the one before), changed and saved as
- * the digit's key changes and saves it.
- * Only where that key would act now (no hold armed, not busy, no key test,
- * keys not held); false, and nothing changed, otherwise.
+ * S-15.218: the view's scheme picker kept a scheme (enum ui_scheme) on the
+ * Display screen: set and saved as the Color scheme item's key sets and
+ * saves one, nothing written when it is the one in force. Only where that
+ * key would act now (no hold armed, not busy, no key test, keys not held)
+ * and for a scheme in range; false, and nothing changed, otherwise.
  */
-bool s15_menu_step(struct s15_menu *m, unsigned digit, int dir);
+bool s15_menu_set_scheme(struct s15_menu *m, unsigned scheme);
 /*
  * S-15.203 for the view's main screen: the OS files read into m->osf (and
  * m->osf_read set) as the OS Files screen reads them, with the main screen
