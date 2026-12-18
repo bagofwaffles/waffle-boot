@@ -34,11 +34,11 @@ static void metrics_of(const struct ui_gfx *g, struct metrics *m)
 	const int body = ui_face_height(g, UI_FACE_BODY);
 	const int small = ui_face_height(g, UI_FACE_SMALL_BOLD);
 
-	m->row = body + 5;
+	m->row = body + 6;
 	m->text = body + 1;
 	m->sec = small + 5;
 	m->gap = 6;
-	m->chip = 18;
+	m->chip = small + 2;
 	m->line = ui_face_height(g, UI_FACE_SMALL) + 1;
 	m->notice = small + 7;
 }

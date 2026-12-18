@@ -55,8 +55,8 @@ const char *ui_scheme_name(enum ui_scheme s);
 
 /* ---- faces ---- */
 
-/* Inter, anti-aliased: Medium 15, Bold 15, Regular 13, Bold 13 and Bold
- * 17 px. */
+/* Inter, anti-aliased: Medium 16, Bold 16, Regular 14, Bold 14 and Bold
+ * 18 px. */
 enum ui_face {
 	UI_FACE_BODY,
 	UI_FACE_BODY_BOLD,
