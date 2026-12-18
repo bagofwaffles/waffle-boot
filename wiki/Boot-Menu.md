@@ -21,8 +21,8 @@ pack's removal) scans first, under `Checking files...`. A format and a settings 
 
 ## Keys
 
-Each screen has a header (the screen's or the tab's name, the running slot, `USB`, the version), a list
-of rows and, at the bottom, a bar. The selected row is open and shows a line of help.
+Each screen is a list of rows with a bar at the bottom: on the four top pages the tabs, below them the
+keys. A screen below the top pages has its name over its rows. The selected row is highlighted.
 
 | Key | What it does |
 | --- | --- |
@@ -55,9 +55,9 @@ The main screen, the first tab (M1 on a top page).
 | Device info | Serial numbers, versions, the second processor's state, and why the OS did not start. The help key opens it too. Its **More** opens a second page: the selected slot's start log, with the starts it holds, the unfinished ones at its end and the count it is erased at, read again each time the page opens, and the boot logo: built-in or custom, and the bytes this image leaves for one. Its **Battery** shows the battery's charge, voltage, current, power and temperature, whether it is charging, and the USB input limit; on the OP-XY also the fuel gauge's remaining, full and design capacity, the health (full against design) and an estimate of the time left or to full. It reads them again each second while it shows |
 | Developer menu | Shown only while developer mode is on |
 
-The header shows the running slot (`SLOT1` or `SLOT2`), `USB` while a disk is offered, and the version;
-with Protected writes on it turns red and says `Protected writes on` instead. Above the items, the page
-says when the OS could not be started, and why.
+Device info shows the version (`Bootloader`), the running slot (`Running`) and whether the drive is shared
+over USB. With Protected writes on, every screen says `Protected writes on` at the top, in red. Above the
+items, the page says when the OS could not be started, and why.
 
 ## Install
 
@@ -210,6 +210,9 @@ With the number keys, from Boot: **5** (sound key 5) opens System, and **7** (so
 | Write /os.ldr to boot partition | Writes the file `os.ldr` from the drive to the eMMC's inactive boot partition. After a success, **Restart** restarts into the OS |
 | Restart | Restarts the unit |
 | Trusted key | `Set` or `None`. Opens the Trusted Key screen ([below](#trusted-key)) |
+
+The last line, `Motion: 9 frames, 33 ms each`, counts the frames the last highlight, tab or sheet motion
+drew and their average time.
 
 ### Trusted key
 

@@ -23,20 +23,21 @@ Every screen is one frame on the 480 × 222 panel (S-13c); x counts from the lef
 
 | Part | Where | What |
 | --- | --- | --- |
-| Header | y 0–23, solid from side to side | the screen's or the tab's name at x 10; the status words ending at x 382; four 14 × 14 squares from x 392, 8 apart |
-| Rows | y 28 to 196 over a bar, to 218 with none | sections, items and text, scrolled to keep the selection in view; a thin scroll bar at the right when they do not fit |
+| Notice | y 0 to 24 (Spleen 23), while protected writes is on | `Protected writes on` with the lock, in the danger color |
+| Title | the next 22 pixels (Spleen 19), below a tab's page | the screen's name as a heading |
+| Rows | from the top (4 on a tab's page) to 196 over a bar, to 218 with none | sections, items and text, scrolled to keep the selection in view; a thin scroll bar at the right when they do not fit |
 | Bar | y 198–221 | the tab bar on a tab's page, the soft keys below it, nothing on a screen with no soft key |
 
-- **Header.** Solid in the scheme's accent, the name in the scheme's ink. The square of the tab the
-  screen is under is filled, the other three are outlines. The status words are `SLOT1` or `SLOT2` (a
-  bare `SLOT` when the running slot is not established), `USB` while the device offers the host a disk,
-  and the version (`v0.9.59`); what does not fit beside the name is left out, the version first. With
-  protected writes on, the header is in the danger color and says `Protected writes on` alone.
-- **Rows.** An item is one row: its icon, its label and, at the right, its value. The selected item is
-  open: a panel with an accent stripe at its left and its help (one or two short lines) under the
-  label. A section's heading (`START`, `DEVICE`, `UNIT`, `ACCESS`) stands over its first item with a
-  rule. Content lines (a result, a run's steps, Device Info's values) are text rows in their console
-  style.
+- **No header.** A tab's page starts its rows at the top: the tab bar names the page. A screen below a
+  tab's page has its name as its first line, in capitals with a rule like a section's heading, and it
+  stays there while the rows scroll. The running slot and the version are on Device Info.
+- **Protected writes on** is always shown: on every screen of the view, a notice pinned at the top, the
+  lock and `Protected writes on` on the danger color, over the title and the rows.
+- **Rows.** Every item is one row at all times: its icon, its label and, at the right, its value. The
+  selected item has a panel with an accent stripe at its left, and its label in bold. A section's heading
+  (`START`, `DEVICE`, `UNIT`, `ACCESS`) stands over its first item with a rule. Content lines (a result, a
+  run's steps, Device Info's values, a dim line under an item) are text rows in their console style. A
+  list longer than its room ends at the last row that fits whole.
 - **Bar.** On the four tab pages the tab bar names the tabs, the current one in the accent with a line
   over it. Below them each M key has a cell: `Back`, a key the screen names (`Restart`, `Other`),
   `Select` or a hold (`Hold 5 s`); a cell with nothing is empty, and a screen with no soft key at all has
@@ -51,14 +52,23 @@ Every screen is one frame on the 480 × 222 panel (S-13c); x counts from the lef
 | Settings | M3 | Settings |
 | System | M4 | System |
 
-A screen opened from a tab's page is under that tab: its square is filled, and its bar has the soft
-keys. A screen that moves to another page slides in; the highlight, the rows and the tab line ease to
-their places in 160 ms.
+A screen opened from a tab's page is under that tab, and its bar has the soft keys.
+
+### Motion
+
+Three things move, each eased out (cubic) over a time, never a number of frames: the highlight and the
+rows glide in 270 ms, the tab line slides in 270 ms, and a sheet rises in 300 ms. A turn during a glide
+goes on from where the highlight is. A new screen and a changed value appear at once. With one frame
+buffer, a frame waits for the panel's last transfer (about 15 ms) and then for its TE edge, so a motion
+gets about one frame each two TE periods, some 8 frames; a frame that only a motion changed redraws the
+band that moves. The Developer menu's last line, `Motion: 9 frames, 33 ms each`, counts the last
+motion's frames on the unit.
 
 ### Sheets
 
 An item that removes, erases, formats or overwrites opens a sheet when it is chosen: the item's question
-(`Factory reset?`) with its warning icon, a line on what it does, and a bar. The rows behind it dim. M4
+(`Factory reset?`) with its warning icon, a line on what it does (the view's own help for that item), and
+a bar. The rows behind it dim. M4
 held for 5 s confirms it: the bar fills in the danger color, `Keep holding. Release to cancel.` under
 it, and M4's cell says `Keep holding`. Released early, or any other key pressed (M1 is `Cancel`), the
 sheet closes and nothing is done.
@@ -91,8 +101,8 @@ OP-XY and Amber on the OP-1F. The constants are in `src/core/ui/gfx.c`.
 | Paper | `E9E6DC` | `16150F` | `E2571C` | `C81E1E` | `1F8A4C` |
 | Night | `0B1020` | `E6ECFF` | `6EE7C8` | `FF6B7D` | `6EE7C8` |
 
-Each scheme also has a panel (the open item), a line, a dim and a faint gray, and the ink that reads on
-its accent.
+Each scheme also has a panel (the selected item), a line, a dim and a faint gray, and the ink that reads
+on its accent.
 
 ### Grayscale
 
@@ -106,15 +116,19 @@ that the panel shows them, is in color on both.
 
 Display's Font picks one of two; with no saved setting it is Smooth.
 
-- **Smooth:** Inter 4.1 (`src/third_party/inter`, SIL Open Font License 1.1), anti-aliased: Medium 13 px
-  for labels, Bold 13 px for the open item, Regular and Bold 11 px for help, values and the bars, Bold
-  15 px for the header. `tools/ttf2gray.py` rasterized the glyph files and `tools/gray2c.py` turns them
-  into `src/core/display/font_inter.c`.
+- **Smooth:** Inter 4.1 (`src/third_party/inter`, SIL Open Font License 1.1), anti-aliased: Medium 15 px
+  for labels, Bold 15 px for the selected item, Regular and Bold 13 px for headings, values, dim lines,
+  the bars and the sheets' lines, Bold 17 px for a sheet's question. Line boxes (height, baseline, capital
+  height): 19, 15, 11 for 15 px; 17, 13, 11 for 13 px; 22, 17, 13 for 17 px. An item's row is 24 pixels,
+  a text row 20, a heading 22. `tools/ttf2gray.py` rasterized the glyph files and `tools/gray2c.py` turns
+  them into `src/core/display/font_inter.c`.
 - **Spleen:** the 8 × 16 pixel font (`src/third_party/spleen`, BSD-2-Clause) in every face, the bold ones
-  drawn twice a pixel apart, and the header in its 10 × 17 bold cut. Rows keep Spleen's 19-pixel pitch.
+  drawn twice a pixel apart, and a sheet's question in its 10 × 17 bold cut. Rows keep Spleen's 19-pixel
+  pitch.
 
-Do not shrink text to fit: reword, or split the screen. An item's help is at most 50 characters, which
-fits on one line in either font.
+The row heights come from the faces' line boxes (`src/core/ui/view_draw.c`). Do not shrink text to fit:
+reword, or split the screen. A sheet's line is at most 50 characters, which fits on one line in either
+font.
 
 ## Icons
 
@@ -172,7 +186,7 @@ the backquotes removed and each separating tab written as two spaces.
   as soft keys and leaves the digits out.
 - **Length.** A console line is at most 56 characters; an item's label and hint together at most 51.
   Shorter is better: say one thing per line.
-- **Punctuation.** Items, hints and headings carry no full stop; sentences and help lines do. `!` only in
+- **Punctuation.** Items, hints and headings carry no full stop; sentences and a sheet's line do. `!` only in
   `Done!`.
 - **Values** (versions, serials, pack names) are shown as they are, never re-cased.
 
@@ -324,11 +338,11 @@ few of them in turn, for the README. They show the tree's version, and each PNG 
 | <img src="../docs/ui/view-settings-night.png" width="480" alt="Settings in Night"> | <img src="../docs/ui/view-settings-spleen.png" width="480" alt="Settings in Spleen"> |
 | Night | Amber with the Spleen font |
 | <img src="../docs/ui/view-power.png" width="480" alt="Power"> | <img src="../docs/ui/view-protected.png" width="480" alt="Protected writes on"> |
-| Power | protected writes on: the header says so |
+| Power: a dim line under an item is a row | protected writes on: the notice at the top |
 | <img src="../docs/ui/view-result.png" width="480" alt="A factory reset's result"> | <img src="../docs/ui/view-format.png" width="480" alt="Format Drive"> |
 | the factory reset's result, left with Back alone | Format Drive |
 | <img src="../docs/ui/view-info.png" width="480" alt="Device Info"> | <img src="../docs/ui/view-developer.png" width="480" alt="Developer"> |
-| Device Info | Developer |
+| Device Info, with the running slot | Developer |
 | <img src="../docs/ui/view-os-files.png" width="480" alt="OS Files"> | <img src="../docs/ui/view-os-file.png" width="480" alt="OS File"> |
 | OS Files | an OS file |
 | <img src="../docs/ui/view-upgrade-wait.png" width="480" alt="Waiting for a package"> | <img src="../docs/ui/view-upgrade-select.png" width="480" alt="The parts of a package"> |
@@ -366,7 +380,7 @@ few of them in turn, for the README. They show the tree's version, and each PNG 
 1. Give it a title-case name.
 2. Write its lines in the styles above into the code (`src/core/ui/menu.c`), its items in digit order
    with `8 Back to …` last, and their test data (`tests/vectors/s15/ui/screens.json`).
-3. Give each item an entry in the view's table (`src/core/ui/view.c`): its icon, its section, a help line
-   of at most 50 characters, and for an item a hold confirms, the sheet's question.
+3. Give each item an entry in the view's table (`src/core/ui/view.c`): its icon and its section, and for
+   an item a hold confirms, the sheet's question and its line of at most 50 characters.
 4. Render it with `tools/ui-shots.sh` and check it by eye in each scheme and both fonts; if it does not
    fit, split the screen or reword, never shrink the font.

@@ -46,6 +46,6 @@ unit reports once connected.
 
 ## If it does not work
 
-- **No disk appears.** Use another cable or port. The header shows `USB` while the disk is offered.
+- **No disk appears.** Use another cable or port. Device info says `Drive shared` while the disk is offered.
 - **No `logs` folder.** The OS has written no logs yet.
 - **No serial port.** Developer mode must be on, and the unit in the boot menu.
