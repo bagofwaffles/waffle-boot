@@ -154,6 +154,29 @@ static void d_bold(void *ctx, uint16_t x, uint16_t y, const char *s,
 	}
 }
 
+/* rgb over the pixels at each one's alpha (waffle/ui/gfx.h). */
+static void d_blend(void *ctx, uint16_t x, uint16_t y, uint16_t w,
+		    uint16_t h, const uint8_t *alpha, uint16_t rgb565)
+{
+	struct wb_display *d = ctx;
+	unsigned i, j;
+
+	if (!settle(d))
+		return;
+	d->dirty = true;
+	for (j = 0; j < h && (unsigned)y + j < WB_DISPLAY_H; j++)
+		for (i = 0; i < w && (unsigned)x + i < WB_DISPLAY_W; i++) {
+			unsigned a = alpha[(size_t)j * w + i];
+			const uint8_t *p;
+
+			if (a == 0u)
+				continue;
+			p = pixel(d, (unsigned)x + i, (unsigned)y + j);
+			put(d, (unsigned)x + i, (unsigned)y + j,
+			    ui_mix((uint16_t)(p[0] << 8 | p[1]), rgb565, a));
+		}
+}
+
 void wb_display_init(struct wb_display *d, uint8_t *fb)
 {
 	memset(d, 0, sizeof *d);
@@ -164,12 +187,20 @@ void wb_display_init(struct wb_display *d, uint8_t *fb)
 	d->draw.ink = d_ink;
 	d->draw.bold = d_bold;
 	d->draw.ctx = d;
+	d->gfx.base = &d->draw;
+	d->gfx.blend = d_blend;
+	d->gfx.ctx = d;
 	memset(fb, 0, S13C_FRAME_BYTES);
 }
 
 const struct s15_draw_ops *wb_display_draw(struct wb_display *d)
 {
 	return &d->draw;
+}
+
+const struct ui_draw_ops *wb_display_gfx(struct wb_display *d)
+{
+	return &d->gfx;
 }
 
 /* ---- the panel ---- */

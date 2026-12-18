@@ -64,7 +64,7 @@ round on a unit before it is committed to a slot ([The Front](The-Front#changing
 | `src/front/` | The frozen front and recovery, by topic: `start/`, `slots/`, `psoc/`, `display/`, `recovery/`, `hw/` ([The Front](The-Front)) |
 | `src/stub/` | The stub that unpacks the main image, linked alone |
 | `src/testos/`, `src/include/waffle/testos/` | The test OS and the installer, their linker scripts, and the SPI driver's test-OS parts, which `spi.c` includes in that build only ([Test OS](Test-OS), [Installer Reference](Installer-Reference)) |
-| `src/glue/`, `src/third_party/` | Our glue, and the vendored picolibc, FatFs, yaffs2, zlib and minizip, BearSSL, micro-ecc, Spleen and TinyUSB (listed in `src/third_party/README.md`) |
+| `src/glue/`, `src/third_party/` | Our glue, and the vendored picolibc, FatFs, yaffs2, zlib and minizip, BearSSL, micro-ecc, Spleen, Inter and TinyUSB (listed in `src/third_party/README.md`) |
 
 File names say what the code does. The [requirement labels](Specification) (`S-NN.NNN`) in comments tie
 it to the requirements, so `git grep S-02.084` finds the code for one. Where each label number's code lives

@@ -1,0 +1,39 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * The smooth faces' glyph data (src/core/display/font_inter.c, written by
+ * tools/gray2c.py), for the drawing layer (waffle/ui/gfx.h) and its tests.
+ */
+#ifndef WAFFLE_UI_FONTS_H
+#define WAFFLE_UI_FONTS_H
+
+#include <stdint.h>
+
+#define UI_GLYPH_FIRST 0x20u
+#define UI_GLYPH_COUNT 95u   /* 0x20..0x7E */
+
+/* A glyph: its advance, and the tight box of its ink, x from the pen and
+ * y of its top row from the baseline (negative above it). Its pixels are
+ * w * h 4-bit coverages from bits[off], row by row, two to a byte, the
+ * left one in the high nibble. */
+struct ui_glyph {
+	uint16_t off;
+	uint8_t adv;
+	uint8_t w, h;
+	int8_t x, y;
+};
+
+/* A face: its glyphs, and its line box: height rows, the baseline base
+ * rows below the box's top; cap is the height of H. */
+struct ui_gray_font {
+	const struct ui_glyph *glyph;
+	const uint8_t *bits;
+	uint8_t height, base, cap;
+};
+
+extern const struct ui_gray_font ui_inter_body;       /* Medium 13 px */
+extern const struct ui_gray_font ui_inter_body_bold;  /* Bold 13 px */
+extern const struct ui_gray_font ui_inter_small;      /* Regular 11 px */
+extern const struct ui_gray_font ui_inter_small_bold; /* Bold 11 px */
+extern const struct ui_gray_font ui_inter_title;      /* Bold 15 px */
+
+#endif /* WAFFLE_UI_FONTS_H */

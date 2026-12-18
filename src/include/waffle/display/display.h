@@ -27,6 +27,7 @@
 
 #include "waffle/display/panel.h"
 #include "waffle/ui/console.h"
+#include "waffle/ui/gfx.h"
 
 #define WB_DISPLAY_W 480u		/* screen x */
 #define WB_DISPLAY_H 222u		/* screen y */
@@ -53,6 +54,7 @@ struct wb_display {
 	struct s13c_panel panel;
 	uint8_t *fb;			/* S13C_FRAME_BYTES */
 	struct s15_draw_ops draw;
+	struct ui_draw_ops gfx;		/* draw, with the blend */
 	bool stopped;			/* the fatal-error frame went out */
 	bool dirty;			/* drawn since the last frame */
 };
@@ -105,6 +107,8 @@ int wb_display_start(struct wb_display *d, bool gamma);
  * within S13C_FRAME_TIMEOUT_US, and marks the buffer drawn
  * (wb_display_update). */
 const struct s15_draw_ops *wb_display_draw(struct wb_display *d);
+/* The same with the alpha blend, for the drawing layer (waffle/ui/gfx.h). */
+const struct ui_draw_ops *wb_display_gfx(struct wb_display *d);
 
 /* Held mode (S-13c.017): the frame buffer as the next frame, after a TE
  * edge. Returns once it has started. */
