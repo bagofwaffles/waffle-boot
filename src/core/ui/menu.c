@@ -3299,8 +3299,8 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->host_link = true;
 	m->power_confirm = false;	/* S-15.210, S-15.211 */
 	m->auto_off = 0u;
-	m->text_size = UI_SIZE_NORMAL;
-	m->compact = false;
+	m->text_size = UI_SIZE_LARGE;	/* S-15.220: s15_settings_defaults()'s */
+	m->compact = true;		/* S-15.221 */
 	m->approve = S15_APPROVE_NONE;
 	m->approve_back = S15_SCR_MAIN;
 	m->approve_ms = 0;

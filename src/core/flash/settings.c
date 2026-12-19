@@ -25,8 +25,9 @@ void s02_store_defaults(struct s02_store *s)
 	s->auto_off = 0u;
 	s->scheme = S02_STORE_SCHEME_BY_COLOR;
 	s->scheme2 = 0u;
-	s->size = S02_STORE_SIZE_NORMAL;
-	s->compact = false;
+	/* S-02.118, S-02.119: no record gives Large and Compact */
+	s->size = S02_STORE_SIZE_LARGE;
+	s->compact = true;
 }
 
 /* S-02.116: a scheme field a record keeps; any other is the color bit's */
@@ -111,6 +112,10 @@ bool s02_store_decode(const uint8_t *p, size_t n, uint32_t stamp, struct s02_sto
 		out->scheme2 = scheme2_ok((b1 & S02_STORE_SCHEME2_MASK) >> S02_STORE_SCHEME2_SHIFT);
 		out->size = size_ok((b1 & S02_STORE_SIZE_MASK) >> S02_STORE_SIZE_SHIFT);
 		out->compact = (b1 & S02_STORE_FLAG2_COMPACT) != 0u;	/* S-02.119 */
+	} else {
+		/* S-02.118, S-02.119: a record without byte 1 is Normal, Normal */
+		out->size = S02_STORE_SIZE_NORMAL;
+		out->compact = false;
 	}
 	/* S-02.114: byte 2, the key's length, then the key; else no key */
 	if (len >= 3u) {

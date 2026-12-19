@@ -2521,6 +2521,7 @@ static void test_screens(void)
 	press(0x09);
 	expect_screen("display");
 	CHECK(M.screen == S15_SCR_DISPLAY && F.saves == UI_SCHEME_COUNT, "Display's 4: nothing");
+	n_app = 0;	/* the cycle above filled the line record */
 	F.store_rc = S15_STORE_FAILED;
 	press(0x08);
 	CHECK(M.scheme == UI_SCHEME_PAPER && appended(s15_settings_failed),
@@ -2561,45 +2562,46 @@ static void test_screens(void)
 	      F.saves == 2u, "Display alone");
 	/* S-15.220: Display's 7 steps the text size in size order, Small,
 	 * Normal, Large and round, saved as the others are; a host's key for
-	 * this start only */
+	 * this start only. No record: Large. */
 	press(0x08);
-	CHECK(M.text_size == UI_SIZE_NORMAL && on_screen("item:7 Text size\tNormal"), "Normal");
+	CHECK(M.text_size == UI_SIZE_LARGE && on_screen("item:7 Text size\tLarge"), "Large");
 	press(0x14);
-	CHECK(M.text_size == UI_SIZE_LARGE && F.saves == 3u && F.saved.text_size == UI_SIZE_LARGE &&
-	      on_screen("item:7 Text size\tLarge"), "7: Large, saved");
-	press(0x14);
-	CHECK(M.text_size == UI_SIZE_SMALL && F.saves == 4u && F.saved.text_size == UI_SIZE_SMALL &&
+	CHECK(M.text_size == UI_SIZE_SMALL && F.saves == 3u && F.saved.text_size == UI_SIZE_SMALL &&
 	      on_screen("item:7 Text size\tSmall"), "7: Small after Large, saved");
 	press(0x14);
-	CHECK(M.text_size == UI_SIZE_NORMAL && F.saves == 5u && F.saved.text_size == UI_SIZE_NORMAL &&
-	      on_screen("item:7 Text size\tNormal"), "7: Normal again, saved");
+	CHECK(M.text_size == UI_SIZE_NORMAL && F.saves == 4u && F.saved.text_size == UI_SIZE_NORMAL &&
+	      on_screen("item:7 Text size\tNormal"), "7: Normal, saved");
+	press(0x14);
+	CHECK(M.text_size == UI_SIZE_LARGE && F.saves == 5u && F.saved.text_size == UI_SIZE_LARGE &&
+	      on_screen("item:7 Text size\tLarge"), "7: Large again, saved");
 	CHECK(M.armed == S15_ARM_NONE, "no hold");
 	s15_menu_host_event(&M, 0x14, true);
 	s15_menu_host_event(&M, 0x14, false);
-	CHECK(M.text_size == UI_SIZE_LARGE && F.saves == 5u && appended(s15_settings_host),
+	CHECK(M.text_size == UI_SIZE_SMALL && F.saves == 5u && appended(s15_settings_host),
 	      "S-15.193 text size");
-	reset_fake(); default_boot(); BOOT.settings.text_size = UI_SIZE_LARGE; start();
-	CHECK(M.text_size == UI_SIZE_LARGE, "the size this start read");
+	reset_fake(); default_boot(); BOOT.settings.text_size = UI_SIZE_NORMAL; start();
+	CHECK(M.text_size == UI_SIZE_NORMAL, "the size this start read");
 	reset_fake(); default_boot(); BOOT.settings.text_size = 3u; start();
 	CHECK(M.text_size == UI_SIZE_NORMAL, "out of range: Normal");
 	/* S-15.221: Display's 5 toggles the row spacing, Normal and Compact,
-	 * saved as the others are; a host's key for this start only */
+	 * saved as the others are; a host's key for this start only. No
+	 * record: Compact. */
 	reset_fake(); default_boot(); start();
 	press(0x07);
 	press(0x08);
-	CHECK(!M.compact && on_screen("item:5 Row spacing\tNormal"), "row spacing Normal");
+	CHECK(M.compact && on_screen("item:5 Row spacing\tCompact"), "row spacing Compact");
 	press(0x12);
-	CHECK(M.compact && F.saves == 1u && F.saved.compact &&
-	      on_screen("item:5 Row spacing\tCompact"), "5: Compact, saved");
+	CHECK(!M.compact && F.saves == 1u && !F.saved.compact &&
+	      on_screen("item:5 Row spacing\tNormal"), "5: Normal, saved");
 	press(0x12);
-	CHECK(!M.compact && F.saves == 2u && !F.saved.compact &&
-	      on_screen("item:5 Row spacing\tNormal"), "5: Normal again, saved");
+	CHECK(M.compact && F.saves == 2u && F.saved.compact &&
+	      on_screen("item:5 Row spacing\tCompact"), "5: Compact again, saved");
 	CHECK(M.armed == S15_ARM_NONE, "no hold");
 	s15_menu_host_event(&M, 0x12, true);
 	s15_menu_host_event(&M, 0x12, false);
-	CHECK(M.compact && F.saves == 2u && appended(s15_settings_host), "S-15.193 row spacing");
-	reset_fake(); default_boot(); BOOT.settings.compact = true; start();
-	CHECK(M.compact, "the row spacing this start read");
+	CHECK(!M.compact && F.saves == 2u && appended(s15_settings_host), "S-15.193 row spacing");
+	reset_fake(); default_boot(); BOOT.settings.compact = false; start();
+	CHECK(!M.compact, "the row spacing this start read");
 
 	/* S-15.060, S-15.050 */
 	reset_fake(); default_boot(); start();

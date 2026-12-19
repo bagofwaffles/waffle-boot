@@ -140,10 +140,13 @@ static bool eq(const struct s02_store *a, const struct s02_store *b)
 	       a->compact == b->compact;
 }
 
+/* No record: Large and Compact (S-02.118, S-02.119) */
 static bool is_default(const struct s02_store *a)
 {
-	const struct s02_store d = st(false, false, true, false);
+	struct s02_store d = st(false, false, true, false);
 
+	d.size = S02_STORE_SIZE_LARGE;
+	d.compact = true;
 	return eq(a, &d);
 }
 
@@ -1051,7 +1054,8 @@ static void test_look2(void)
  * S-02.118: the text size in payload byte 1's bits 5 and 6: Small or Large
  * writes byte 1 (N 2 where it would be 1) beside the host link and a scheme
  * past Night, and every longer form keeps its length; Normal writes the
- * record as before; 3, or no byte 1, reads as Normal; a save of another
+ * record as before; 3, or no byte 1, reads as Normal, no record as Large
+ * with Compact, which a save then writes in byte 1; a save of another
  * writes a page, the same one nothing.
  */
 static void test_size(void)
@@ -1062,7 +1066,11 @@ static void test_size(void)
 	size_t n;
 
 	s02_store_defaults(&out);
-	CHECK(out.size == S02_STORE_SIZE_NORMAL);
+	CHECK(out.size == S02_STORE_SIZE_LARGE && is_default(&out));
+	/* the defaults saved keep Large and Compact in byte 1 */
+	n = s02_store_encode(&out, 7u, b, sizeof(b));
+	CHECK(n == S02_STORE_WRITTEN + 1u && b[6] == 2u && b[13] == 0xC0u);
+	CHECK(s02_store_decode(b, n, 7u, &out) && is_default(&out));
 	n = s02_store_encode(&s, 7u, b, sizeof(b));
 	CHECK(n == S02_STORE_WRITTEN);
 	for (unsigned v = S02_STORE_SIZE_SMALL; v <= S02_STORE_SIZE_LARGE; v++)
@@ -1099,7 +1107,7 @@ static void test_size(void)
 	CHECK(s02_store_decode(b, n, 9u, &out) && out.size == S02_STORE_SIZE_SMALL && !out.host_link &&
 	      out.compact);
 	n = build(b, S02_STORE_MAGIC, 1u, 1u, 9u, p, 0u);
-	CHECK(s02_store_decode(b, n, 9u, &out) && out.size == S02_STORE_SIZE_NORMAL);
+	CHECK(s02_store_decode(b, n, 9u, &out) && out.size == S02_STORE_SIZE_NORMAL && !out.compact);
 
 	setup(0);
 	s = st(false, true, true, false);
@@ -1128,7 +1136,7 @@ static void test_compact(void)
 	size_t n;
 
 	s02_store_defaults(&out);
-	CHECK(!out.compact);
+	CHECK(out.compact);
 	for (unsigned shape = 0; shape < 5u; shape++) {
 		struct s02_store w = s;
 

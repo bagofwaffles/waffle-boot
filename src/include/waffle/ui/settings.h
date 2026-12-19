@@ -42,7 +42,7 @@ bool s15_scheme_gray(unsigned scheme);
 /* The defaults on dev: developer mode off, the scheme by
  * s15_scheme_default(), MTP for macOS, start in boot menu off, host link
  * on, no trusted key, Confirm power-on and Auto-off off, the text size
- * and the row spacing Normal. */
+ * Large and the row spacing Compact. */
 void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev);
 
 /* S-02.116: the settings a record's fields give (key_set from its key), and

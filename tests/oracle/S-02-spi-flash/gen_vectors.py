@@ -2049,9 +2049,11 @@ SET_PAGES = SECTOR // PAGE                   # 16
 SET_SLOT_MAX = SLOT_MAX - 2 * SECTOR         # 0x76000: S-02.099, S-02.104
 SET_SECTOR = tuple(SLOT[k] + SET_SLOT_MAX for k in (0, 1))   # 0x86000, 0xfe000
 SET_FLAGS = ("developer_mode", "color", "mtp_macos", "start_in_boot_menu", "host_link_off")
-SET_DEFAULTS = 0x04                          # developer mode off, color off, MTP macOS, start in boot menu off,
-                                             # host link on (bit 4, 0x10, is payload byte 1's bit 0: off); the
-                                             # sector's own: the board then takes the color's by device (S-15.173)
+SET_DEFAULTS = 0x04 | 2 << 22 | 1 << 24       # developer mode off, color off, MTP macOS, start in boot menu off,
+                                             # host link on (bit 4, 0x10, is payload byte 1's bit 0: off), the
+                                             # text size Large and the row spacing Compact (S-02.118, S-02.119;
+                                             # a record of them has byte 1); the sector's own: the board then
+                                             # takes the color's by device (S-15.173)
 SET_CONFIRM = 0x20                           # S-02.115: Confirm power-on on (payload byte 3 + L is 1)
 SET_AUTO_OFF = (15, 30, 60)                 # S-02.115: Auto-off's minutes, in flags bits 8 to 15; 0 off
 SET_SCHEMES = ("by_color", "paper", "night")  # S-02.116: byte 0's bits 4 and 5, in flags bits 16 and 17
@@ -2346,7 +2348,7 @@ def settings_sector():
     longest = set_record(0, st, payload=bytes([0x0B]) + bytes((i * 7) & 0xFF for i in range(SET_MAX_PAYLOAD - 1)))
     key16, key32 = b"waffle bench key", b" " + bytes(range(0x60, 0x7E)) + b"~"   # 16 and 32 bytes
     with_key = set_record(0x05, st, key=key16)
-    records = [("defaults", dflt), ("all_on", allon), ("start_in_boot_menu", menu), ("developer_mode", dev),
+    records = [("defaults", dflt), ("normal_look", set_record(0x04, st)), ("all_on", allon), ("start_in_boot_menu", menu), ("developer_mode", dev),
                ("longer_unknown_bytes", longer), ("longest", longest), ("key16", with_key),
                ("key32_host_link_off", set_record(0x15, st, key=key32)),
                ("power_both", set_record(0x05 | SET_CONFIRM | 30 << 8, st)),
@@ -2542,7 +2544,10 @@ def settings_sector():
                 ("compact", set_sector_of({0: dflt}), 0x07 | SET_COMPACT, None),
                 ("compact_same", set_sector_of({0: dflt, 1: set_record(0x07 | SET_COMPACT, st)}),
                  0x07 | SET_COMPACT, None),
-                ("compact_off", set_sector_of({0: set_record(0x07 | SET_COMPACT, st)}), 0x07, None)):
+                ("compact_off", set_sector_of({0: set_record(0x07 | SET_COMPACT, st)}), 0x07, None),
+                # S-02.118, S-02.119: the defaults saved keep Large and Compact in byte 1
+                ("defaults", set_sector_of({}), SET_DEFAULTS, None),
+                ("defaults_after_normal", set_sector_of({0: set_record(0x04, st)}), SET_DEFAULTS, None)):
             ops, after, used = set_save_ops(slot, sec, flags, st, key=key)
             saves.append({"name": name, "slot": slot, "stamp": "0x%08x" % st, "flags": flags,
                           "before": set_hex_pages(sec), "before_pattern": None,

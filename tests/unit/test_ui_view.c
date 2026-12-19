@@ -869,7 +869,8 @@ static void test_display(void)
 	CHECK(r != NULL && r->value == UI_VAL_NEXT && !r->turn &&
 	      strcmp(r->text, "Color scheme\tMono") == 0, "the scheme's row: \"%s\"",
 	      r != NULL ? r->text : "");
-	CHECK(item(&u.v, 5) == NULL, "no font's row");
+	CHECK(item(&u.v, 5) != NULL && strcmp(item(&u.v, 5)->text, "Row spacing\tNormal") == 0,
+	      "the row spacing's row");
 	CHECK(item(&u.v, 6) != NULL && !item(&u.v, 6)->turn, "the boot logo: no turn");
 	CHECK(to(&u, 3), "on the scheme");
 	ui_view_turn(&u.v, 2, 3);

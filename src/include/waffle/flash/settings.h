@@ -23,6 +23,7 @@
  * none); S-02.118: bits 5 and 6 the text size (0 Normal, 1 Small, 2 Large;
  * 3, or no byte 1, reads as Normal); S-02.119: bit 7 the row spacing
  * Compact (0, or no byte 1, Normal). With no byte 1 the host link is on.
+ * No record at all gives Large and Compact (s02_store_defaults()).
  * Byte 2 (S-02.114): the trusted key's length L, 0 or S02_STORE_KEY_MIN to
  * S02_STORE_KEY_MAX; bytes 3 to 3 + L - 1: the key, each 0x20 to 0x7E.
  * S-02.115: byte 3 + L, Confirm power-on, 1 on and any other value off;
@@ -100,7 +101,7 @@ enum s02_store_scheme {
 /* S-02.115: Auto-off's minutes a record keeps, 0 for off */
 #define S02_STORE_AUTO_OFF    { 15u, 30u, 60u }
 /* The record a writer writes: one payload byte, two with the host link
- * off, 3 and the key's with a key, and 2 more with a power setting on. */
+ * off or byte 1's look not all 0, 3 and the key's with a key, and 2 more with a power setting on. */
 #define S02_STORE_WRITTEN     (S02_STORE_HEADER + 1u + S02_STORE_CRC)
 #define S02_STORE_WRITTEN_MAX (S02_STORE_HEADER + 5u + S02_STORE_KEY_MAX + S02_STORE_CRC)
 
@@ -142,7 +143,8 @@ enum s02_store_rc {
 uint32_t s02_store_off(unsigned slot);
 /* The defaults: developer mode off, color off, MTP for macOS, start in boot
  * menu off, host link on, no trusted key, Confirm power-on and Auto-off
- * off, the scheme by the color bit. The board takes the color's by
+ * off, the scheme by the color bit, the text size Large and the row
+ * spacing Compact (a record of them has byte 1). The board takes the color's by
  * device where no record gives it (opxy_store_defaults(), S-15.173). */
 void s02_store_defaults(struct s02_store *s);
 /* S-02.114: whether n bytes at k make a trusted key: S02_STORE_KEY_MIN to

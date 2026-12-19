@@ -34,8 +34,8 @@ void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev)
 	s->key_set = false;
 	s->power_confirm = false;
 	s->auto_off = 0u;
-	s->text_size = UI_SIZE_NORMAL;
-	s->compact = false;
+	s->text_size = UI_SIZE_LARGE;	/* S-15.220 */
+	s->compact = true;		/* S-15.221 */
 }
 
 void s15_settings_of_store(struct s15_settings *s, const struct s02_store *st)

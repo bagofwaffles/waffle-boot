@@ -26,8 +26,8 @@ static void test_defaults(void)
 	CHECK(!s.dev_mode && s.scheme == UI_SCHEME_MONO && s.mtp_macos && !s.start_menu &&
 	      s.host_link, "S-15.172 defaults");
 	CHECK(!s.power_confirm && s.auto_off == 0u, "S-15.210, S-15.211 defaults: off");
-	CHECK(s.text_size == UI_SIZE_NORMAL, "S-15.220 default: Normal");
-	CHECK(!s.compact, "S-15.221 default: the row spacing Normal");
+	CHECK(s.text_size == UI_SIZE_LARGE, "S-15.220 default: Large");
+	CHECK(s.compact, "S-15.221 default: the row spacing Compact");
 	s15_settings_defaults(&s, &wb_device_op1f);
 	CHECK(!s.dev_mode && s.scheme == UI_SCHEME_AMBER && s.mtp_macos && !s.start_menu &&
 	      s.host_link, "S-15.173 the OP-1F's default: Amber");
@@ -121,6 +121,23 @@ static void test_store(void)
 	s15_settings_to_store(&s, &st);
 	s15_settings_of_store(&back, &st);
 	CHECK(back.scheme == UI_SCHEME_AMBER, "out of range");
+	/* S-15.220, S-15.221: no record gives Large and Compact, and a save of
+	 * the defaults keeps them, through the record's bytes */
+	s02_store_defaults(&st);
+	s15_settings_of_store(&back, &st);
+	CHECK(back.text_size == UI_SIZE_LARGE && back.compact, "no record: Large, Compact");
+	s15_settings_defaults(&s, &wb_device_opxy);
+	s02_store_defaults(&st);
+	s15_settings_to_store(&s, &st);
+	{
+		uint8_t b[S02_PAGE_SIZE];
+		struct s02_store out;
+		const size_t n = s02_store_encode(&st, 5u, b, sizeof b);
+
+		CHECK(n == S02_STORE_WRITTEN + 1u && s02_store_decode(b, n, 5u, &out), "defaults: byte 1");
+		s15_settings_of_store(&back, &out);
+		CHECK(back.text_size == UI_SIZE_LARGE && back.compact, "defaults saved: Large, Compact");
+	}
 }
 
 static void test_gray(void)
