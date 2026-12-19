@@ -354,14 +354,14 @@ static void check_model(struct unit *u)
 	 * its sheet, and its release before the time cancels it */
 	for (unsigned k = K1; k <= K4; k++) {
 		struct unit c = *u;
-		const unsigned sel = ui_view_selected(v);
-		const enum s15_arm want = sel >= 1u && sel <= 8u && item(v, sel) != NULL &&
-					  item(v, sel)->value == UI_VAL_HOLD ?
-					  s15_menu_arm_of(m, sel) : S15_ARM_NONE;
+		const unsigned at = ui_view_selected(v);
+		const enum s15_arm want = at >= 1u && at <= 8u && item(v, at) != NULL &&
+					  item(v, at)->value == UI_VAL_HOLD ?
+					  s15_menu_arm_of(m, at) : S15_ARM_NONE;
 
 		wire(&c);
 		ui_view_key(&c.v, k, true);
-		CHECK(c.m.armed == want && (want == S15_ARM_NONE || ui_view_sheet(&c.v) == sel),
+		CHECK(c.m.armed == want && (want == S15_ARM_NONE || ui_view_sheet(&c.v) == at),
 		      "screen %d: a knob click armed %d, want %d", (int)m->screen,
 		      (int)c.m.armed, (int)want);
 		ui_view_key(&c.v, k, false);

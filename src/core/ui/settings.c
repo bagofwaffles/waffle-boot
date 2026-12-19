@@ -8,6 +8,8 @@
 _Static_assert((int)S02_STORE_SIZE_NORMAL == (int)UI_SIZE_NORMAL &&
 	       (int)S02_STORE_SIZE_SMALL == (int)UI_SIZE_SMALL &&
 	       (int)S02_STORE_SIZE_LARGE == (int)UI_SIZE_LARGE, "a record's text size is the view's");
+_Static_assert((int)UI_SCHEME_NIGHT + (int)S02_STORE_SCHEME2_MAX < (int)UI_SCHEME_COUNT,
+	       "every scheme past Night a record names is one of the view's");
 
 bool s15_color_default(const struct wb_device *dev)
 {
@@ -41,8 +43,7 @@ void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev)
 void s15_settings_of_store(struct s15_settings *s, const struct s02_store *st)
 {
 	s->dev_mode = st->dev_mode;
-	if (st->scheme2 >= 1u && st->scheme2 <= S02_STORE_SCHEME2_MAX &&
-	    UI_SCHEME_NIGHT + st->scheme2 < UI_SCHEME_COUNT)
+	if (st->scheme2 >= 1u && st->scheme2 <= S02_STORE_SCHEME2_MAX)
 		s->scheme = (uint8_t)(UI_SCHEME_NIGHT + st->scheme2);	/* S-02.117 */
 	else if (st->scheme == S02_STORE_SCHEME_PAPER)
 		s->scheme = UI_SCHEME_PAPER;
