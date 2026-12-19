@@ -840,8 +840,8 @@ static void test_os_file(void)
 	CHECK(ui_view_selected(&u.v) == 1u && item(&u.v, 1) != NULL &&
 	      strncmp(item(&u.v, 1)->text, "Boot once", 9) == 0, "opened on Boot once");
 	CHECK(item(&u.v, 2) != NULL && strncmp(item(&u.v, 2)->text, "Install", 7) == 0 &&
-	      item(&u.v, 5) != NULL && strncmp(item(&u.v, 5)->text, "Remove", 6) == 0,
-	      "Install on 2, Remove on 5");
+	      item(&u.v, 3) != NULL && strncmp(item(&u.v, 3)->text, "Remove", 6) == 0,
+	      "Install on 2, Remove on 3");
 	sheet_hold(&u, 2, 4000, true);
 	CHECK(u.r.osw == 0u, "install: early");
 	hold_by(&u, 2, K1, S15_HOLD_MS, true);
@@ -853,12 +853,12 @@ static void test_os_file(void)
 	CHECK(to(&u, UI_VIEW_FILE), "the first file");
 	press(&u, K1);
 	CHECK(ui_view_selected(&u.v) == 1u, "opened on Boot once again");
-	CHECK(to(&u, 5), "Remove");
+	CHECK(to(&u, 3), "Remove");
 	ui_view_turn(&u.v, 2, 1);
 	CHECK(u.m.armed == S15_ARM_NONE && ui_view_sheet(&u.v) == 0u, "a turn: nothing");
-	sheet_hold(&u, 5, 4999, true);
+	sheet_hold(&u, 3, 4999, true);
 	CHECK(u.r.removes == 0u, "remove: early");
-	sheet_hold(&u, 5, S15_HOLD_MS, true);
+	sheet_hold(&u, 3, S15_HOLD_MS, true);
 	CHECK(u.r.removes == 1u, "remove: %u", u.r.removes);
 	press(&u, M1);
 	CHECK(u.m.screen == S15_SCR_MAIN, "back on the main screen");

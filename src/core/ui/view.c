@@ -103,7 +103,7 @@ static const struct entry table[] = {
 	{ S15_SCR_OS_FILE, 1, UI_ICON_PLAY, 0, 0, NULL, NULL, NULL },
 	{ S15_SCR_OS_FILE, 2, UI_ICON_INSTALL, 0, 0, NULL,
 	  "Replaces the OS at restart.", "Install this OS file?" },
-	{ S15_SCR_OS_FILE, 5, UI_ICON_WARNING, 0, 0, NULL,
+	{ S15_SCR_OS_FILE, 3, UI_ICON_WARNING, 0, 0, NULL,
 	  "Delete the file from the drive.", "Remove this OS file?" },
 	{ S15_SCR_FACTORY, 2, UI_ICON_LINK, 0, 0, NULL, NULL, NULL },
 	{ S15_SCR_FACTORY, 3, UI_ICON_PLAY, 0, 0, NULL, NULL, NULL },
