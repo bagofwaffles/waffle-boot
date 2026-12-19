@@ -174,7 +174,7 @@ that the panel shows them, is in color on both.
 ## Type
 
 The view draws in Inter 4.1 (`src/third_party/inter`, SIL Open Font License 1.1), anti-aliased, at the
-text size Display's Text size sets: Normal by default, or Small. At Normal: Medium 16 px for
+text size Display's Text size sets: Normal by default, Small or Large. At Normal: Medium 16 px for
 labels, Bold 16 px for a `head` line, Regular and Bold 14 px for headings, values, dim lines, the bars and
 the sheets' lines, Bold 18 px for a sheet's question. Line boxes (height, baseline, capital height): 20,
 16, 12 for 16 px; 18, 14, 11 for 14 px; 23, 18, 13 for 18 px.
@@ -183,11 +183,16 @@ the sheets' lines, Bold 18 px for a sheet's question. Line boxes (height, baseli
 | --- | --- | --- | --- | --- | --- | --- |
 | Small | 15, 15, 13, 13, 17 px | 24 | 20 | 22 | 8 | 7 |
 | Normal | 16, 16, 14, 14, 18 px | 26 | 21 | 23 | 7 | 6 |
+| Large | 18, 18, 16, 16, 20 px | 29 | 24 | 25 | 6 | 5 |
 
-The bars, the sheet's box and the columns stay where they are at both sizes. Text wider than its place
-ends in `...`.
+The bars, the sheet's box and the columns stay where they are at every size. Text wider than its place
+ends in `...`: at Large, Device Info's `Backplane S/N` and `Bootloader`.
 
-<img src="../docs/ui/view-boot-small.png" width="480" alt="Boot at Small">
+| <img src="../docs/ui/view-boot-small.png" width="480" alt="Boot at Small"> | <img src="../docs/ui/view-boot-large.png" width="480" alt="Boot at Large"> |
+| --- | --- |
+| Small | Large |
+| | <img src="../docs/ui/view-info-large.png" width="480" alt="Device Info at Large"> |
+| | Device Info at Large |
 
 `tools/ttf2gray.py` rasterized
 the glyph files and `tools/gray2c.py` turns them into `src/core/display/font_inter.c`. The console look
@@ -310,7 +315,7 @@ number keys; the view shows them on request (shift or tempo).
 | Battery | 8 Back to Device Info alone; its rows are values, read again each second while it shows and drawn in place (not logged); without the fuel gauge's reads (the OP-1F) no capacity rows |
 | Settings | 1 Developer mode, 2 Protected writes, 3 Display, 4 Power (with power-settings, once the PSoC has answered its read this start; not opened by the white knob), 5 MTP target (with mtp-two-items), 6 Start in boot menu, 7 Host link (`On, no hold` in the danger color while Developer's 4 is on; `On, trusted` while a trusted session is live) |
 | Power | 1 Confirm power-on every boot, 2 Auto power-off (`Off`, `15 min`, `30 min`, `1 hour`, one step per press), 8 Back to Settings; saved with Settings' items |
-| Display | 3 Color scheme (one of the sixteen, the next at each press; in the view it opens the scheme picker), 6 Boot logo (its state as the value: `Built-in`, `Custom`, `No room`, `Unavailable`; the last two open nothing; no item without the logo's store, as in the test OS), 7 Text size (`Small` or `Normal`, the other at each press), 8 Back to Settings; the scheme and the text size are saved with Settings' items |
+| Display | 3 Color scheme (one of the sixteen, the next at each press; in the view it opens the scheme picker), 6 Boot logo (its state as the value: `Built-in`, `Custom`, `No room`, `Unavailable`; the last two open nothing; no item without the logo's store, as in the test OS), 7 Text size (`Small`, `Normal`, `Large`, the next at each press, round from Large to Small), 8 Back to Settings; the scheme and the text size are saved with Settings' items |
 | Protected Writes | 2 Turn on (hold to select), 8 Back to Settings; off again after every restart; while it is on, Settings' 2 turns it off at once |
 | System | 1 Key test, 2 Reset volume calibration, 3 Remove content packs (when there are packs), 5 Format drive, 7 Factory reset (6 is no item); the format is shown on every unit, whatever developer mode is |
 | Boot Logo | 5 Remove (hold to select, while one is stored), 8 Back to Display; the disk offered, a picture dropped and ejected opens its view: 1 Save (hold to select) saves it, 8 cancels; the result is a view left with 8 alone |
