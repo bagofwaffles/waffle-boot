@@ -9,11 +9,19 @@ kerning):
 
 | File | Face | Size | Used as |
 | --- | --- | --- | --- |
-| `inter-medium-16.txt` | Inter Medium | 16 px | body |
-| `inter-bold-16.txt` | Inter Bold | 16 px | bold body |
-| `inter-regular-14.txt` | Inter Regular | 14 px | small |
-| `inter-bold-14.txt` | Inter Bold | 14 px | bold small |
-| `inter-bold-18.txt` | Inter Bold | 18 px | titles |
+| `inter-medium-16.txt` | Inter Medium | 16 px | body (Normal) |
+| `inter-bold-16.txt` | Inter Bold | 16 px | bold body (Normal) |
+| `inter-regular-14.txt` | Inter Regular | 14 px | small (Normal) |
+| `inter-bold-14.txt` | Inter Bold | 14 px | bold small (Normal) |
+| `inter-bold-18.txt` | Inter Bold | 18 px | titles (Normal) |
+| `inter-medium-15.txt` | Inter Medium | 15 px | body (Small) |
+| `inter-bold-15.txt` | Inter Bold | 15 px | bold body (Small) |
+| `inter-regular-13.txt` | Inter Regular | 13 px | small (Small) |
+| `inter-bold-13.txt` | Inter Bold | 13 px | bold small (Small) |
+| `inter-bold-17.txt` | Inter Bold | 17 px | titles (Small) |
+
+Small and Normal are the Display screen's text sizes. All ten files were rasterized with Pillow 13.0.0 and
+FreeType 2.14.3.
 
 `tools/gray2c.py` turns them into `src/core/display/font_inter.c`; `tools/gray2c.py` without arguments
 checks that file, and `tools/regen.py --check` runs it. To change a face or a size, rasterize it again from
