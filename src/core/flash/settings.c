@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The settings sector, S-02.096 - S-02.099, S-02.105, S-02.114 - S-02.118
+/* The settings sector, S-02.096 - S-02.099, S-02.105, S-02.114 - S-02.119
  * (waffle/flash/settings.h). */
 #include "waffle/flash/settings.h"
 
@@ -26,6 +26,7 @@ void s02_store_defaults(struct s02_store *s)
 	s->scheme = S02_STORE_SCHEME_BY_COLOR;
 	s->scheme2 = 0u;
 	s->size = S02_STORE_SIZE_NORMAL;
+	s->compact = false;
 }
 
 /* S-02.116: a scheme field a record keeps; any other is the color bit's */
@@ -109,6 +110,7 @@ bool s02_store_decode(const uint8_t *p, size_t n, uint32_t stamp, struct s02_sto
 		out->host_link = (b1 & S02_STORE_FLAG2_HOST_OFF) == 0u;
 		out->scheme2 = scheme2_ok((b1 & S02_STORE_SCHEME2_MASK) >> S02_STORE_SCHEME2_SHIFT);
 		out->size = size_ok((b1 & S02_STORE_SIZE_MASK) >> S02_STORE_SIZE_SHIFT);
+		out->compact = (b1 & S02_STORE_FLAG2_COMPACT) != 0u;	/* S-02.119 */
 	}
 	/* S-02.114: byte 2, the key's length, then the key; else no key */
 	if (len >= 3u) {
@@ -138,7 +140,7 @@ size_t s02_store_encode(const struct s02_store *s, uint32_t stamp, uint8_t *buf,
 	const uint32_t s2 = scheme2_ok(s->scheme2);
 	const uint32_t sz = size_ok(s->size);
 	const uint32_t n = power ? 5u + l : key ? 3u + l :
-			   s->host_link && s2 == 0u && sz == 0u ? 1u : 2u;
+			   s->host_link && s2 == 0u && sz == 0u && !s->compact ? 1u : 2u;
 	uint8_t f = 0u;
 
 	if (cap < S02_STORE_HEADER + n + S02_STORE_CRC)
@@ -160,7 +162,8 @@ size_t s02_store_encode(const struct s02_store *s, uint32_t stamp, uint8_t *buf,
 	/* used when n is 2 or more */
 	buf[S02_STORE_HEADER + 1u] = (uint8_t)((s->host_link ? 0u : S02_STORE_FLAG2_HOST_OFF) |
 					       s2 << S02_STORE_SCHEME2_SHIFT |
-					       sz << S02_STORE_SIZE_SHIFT);
+					       sz << S02_STORE_SIZE_SHIFT |
+					       (s->compact ? S02_STORE_FLAG2_COMPACT : 0u));
 	/* used when n is 3 or more */
 	buf[S02_STORE_HEADER + 2u] = (uint8_t)l;
 	if (key)
@@ -296,7 +299,7 @@ static bool same(const struct s02_store *a, const struct s02_store *b)
 	       a->power_confirm == b->power_confirm &&
 	       scheme_ok(a->scheme) == scheme_ok(b->scheme) &&
 	       scheme2_ok(a->scheme2) == scheme2_ok(b->scheme2) &&
-	       size_ok(a->size) == size_ok(b->size) &&
+	       size_ok(a->size) == size_ok(b->size) && a->compact == b->compact &&
 	       (s02_store_auto_off_ok(a->auto_off) ? a->auto_off : 0u) ==
 		       (s02_store_auto_off_ok(b->auto_off) ? b->auto_off : 0u);
 }
