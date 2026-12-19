@@ -139,6 +139,7 @@ until the next start; Start in boot menu shows what the next start will read.
 | --- | --- |
 | Color scheme | One of sixteen: Amber, Mono, Paper, Night, Ember, Moss, Glacier, Phosphor, Grape, Cobalt, Copper, Neon, Slate, Dune, Sakura and Mint ([the colors](Screen-Style-Guide#color-schemes)); Mono draws every screen in gray. Choosing it opens their list, the one in force marked `In use`: turning a knob shows the selected one on the whole screen, **Select** keeps it, **Back** leaves the scheme as it was. The number key 3 steps to the next. The default is Mono on the OP-XY and Amber on the OP-1F; a saved setting wins. Kept with the settings above |
 | Boot logo | Your own picture at the start in place of the built-in logo ([Boot Logo](Boot-Logo)). Its state: `Built-in`, `Custom`, `No room` when this image leaves no room for one, `Unavailable` when this start may not save one (as for the settings) |
+| Text size | `Small` or `Normal`: the boot menu's type, at once ([the sizes](Screen-Style-Guide#type)). Each press takes the other; the number key 7 does the same. The default is Normal. Kept with the settings above |
 
 ### Power
 
