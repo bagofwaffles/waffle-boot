@@ -2,7 +2,8 @@
 /*
  * S-15.213 - S-15.217: the boot menu's view (waffle/ui/view.h) over the
  * menu: the model of every screen the view reaches, the tabs and the menu's route to them, the
- * selection kept, the holds confirmed on a sheet with M4 alone, knob 2 on
+ * selection kept, the holds started on a sheet by the control that chose
+ * the item and confirmed by it held (S-15.222), knob 2 on
  * a switch and on the Display screen's scheme, the look following
  * the settings, keys rows, the keys the view passes on, keys down
  * before the start, the scroll over rows that are no item, and the number
@@ -11,8 +12,8 @@
  * What the menu does is read back from the fake environment's records,
  * never from the view's account of it.
  *
- * Requirements: S-15.013, S-15.015, S-15.140, S-15.170, S-15.173, S-15.205,
- * S-15.212, S-15.216, S-15.219, S-02.105.
+ * Requirements: S-15.013, S-15.015, S-15.140, S-15.170, S-15.173, S-15.204,
+ * S-15.205, S-15.212, S-15.216, S-15.219, S-15.222, S-02.105.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -349,13 +350,22 @@ static void check_model(struct unit *u)
 		CHECK(c.m.armed == arm, "screen %d digit %u: arm_of %d, armed %d",
 		      (int)m->screen, d, (int)arm, (int)c.m.armed);
 	}
-	/* a knob click arms nothing */
+	/* S-15.222: a knob's click arms the selected item's hold alone, with
+	 * its sheet, and its release before the time cancels it */
 	for (unsigned k = K1; k <= K4; k++) {
 		struct unit c = *u;
+		const unsigned sel = ui_view_selected(v);
+		const enum s15_arm want = sel >= 1u && sel <= 8u && item(v, sel) != NULL &&
+					  item(v, sel)->value == UI_VAL_HOLD ?
+					  s15_menu_arm_of(m, sel) : S15_ARM_NONE;
 
 		wire(&c);
 		ui_view_key(&c.v, k, true);
-		CHECK(c.m.armed == S15_ARM_NONE, "screen %d: a knob click armed",
+		CHECK(c.m.armed == want && (want == S15_ARM_NONE || ui_view_sheet(&c.v) == sel),
+		      "screen %d: a knob click armed %d, want %d", (int)m->screen,
+		      (int)c.m.armed, (int)want);
+		ui_view_key(&c.v, k, false);
+		CHECK(c.m.armed == S15_ARM_NONE, "screen %d: released, still armed",
 		      (int)m->screen);
 	}
 }
@@ -539,53 +549,78 @@ static void test_selection_kept(void)
 
 /* ---- holds ---------------------------------------------------------- */
 
-/* The sheet of the item d opened by a knob click; then M4 held ms. */
-static void sheet_hold(struct unit *u, unsigned d, uint32_t ms, bool release)
+/* S-15.222: the item d selected, then the control `by` (M4 or a knob's
+ * click) down on it: its sheet and its hold at once; held ms, then let go
+ * when release. */
+static void hold_by(struct unit *u, unsigned d, unsigned by, uint32_t ms, bool release)
 {
 	CHECK(to(u, d), "item %u", d);
-	press(u, K1);
-	CHECK(ui_view_sheet(&u->v) == d && u->m.armed == S15_ARM_NONE,
-	      "sheet %u open, nothing armed", d);
-	key(u, M4, true);
-	CHECK(u->m.armed != S15_ARM_NONE, "M4 armed %u", d);
+	CHECK(ui_view_sheet(&u->v) == 0u && u->m.armed == S15_ARM_NONE, "no sheet before %u", d);
+	key(u, by, true);
+	CHECK(ui_view_sheet(&u->v) == d && u->m.armed != S15_ARM_NONE,
+	      "0x%02x: sheet %u open and its hold begun", by, d);
 	later(u, ms);
 	if (release)
-		key(u, M4, false);
+		key(u, by, false);
 }
 
+/* Select's control: M4 below a tab's page, knob 1's click on one (where
+ * the M keys are the tabs). */
+static unsigned select_key(const struct unit *u)
+{
+	return u->v.top ? K1 : M4;
+}
+
+static void sheet_hold(struct unit *u, unsigned d, uint32_t ms, bool release)
+{
+	hold_by(u, d, select_key(u), ms, release);
+}
+
+/* S-15.222: a knob's click on Factory reset (System is a tab's page, its
+ * M keys the tabs) opens its sheet and holds at once; the whole hold time
+ * confirms, an early release, any other key down or a knob turn cancels; a
+ * repeated down neither restarts nor extends it; the control still down
+ * after it does nothing more; a control down before the start, or across a
+ * screen change, starts nothing. */
 static void test_factory_reset(void)
 {
 	static struct unit u;
+	uint8_t down[(S15_NKEYS + 7u) / 8u];
 
 	setup(&u, 0);
 	start(&u);
 	press(&u, M4);
-	/* a knob turn and click never arm or act */
+	/* a knob turn never arms or acts */
 	CHECK(to(&u, 7), "Factory reset");
 	ui_view_turn(&u.v, 2, 1);
 	ui_view_turn(&u.v, 2, -1);
-	CHECK(u.m.armed == S15_ARM_NONE && u.r.clears == 0u, "knob 2 left it");
-	/* released early: nothing, and the sheet closes */
-	sheet_hold(&u, 7, S15_HOLD_MS - 1u, true);
+	CHECK(u.m.armed == S15_ARM_NONE && u.r.clears == 0u && ui_view_sheet(&u.v) == 0u,
+	      "knob 2 left it");
+	/* released early: nothing, and the sheet closes; it showed throughout */
+	sheet_hold(&u, 7, S15_HOLD_MS - 1u, false);
+	CHECK(ui_view_sheet(&u.v) == 7u && u.m.armed == S15_ARM_RESET && u.r.clears == 0u,
+	      "the sheet for the whole hold");
+	key(&u, K1, false);
 	CHECK(u.r.clears == 0u && u.m.armed == S15_ARM_NONE, "early release: nothing");
 	CHECK(ui_view_sheet(&u.v) == 0u, "sheet closed");
-	/* M1 cancels a hold under way */
+	/* each knob's click holds the same way */
+	{
+		static const unsigned clicks[] = { K1, K2, K3, K4 };
+
+		for (size_t i = 0; i < 4u; i++) {
+			hold_by(&u, 7, clicks[i], S15_HOLD_MS - 1u, true);
+			CHECK(u.r.clears == 0u && u.m.armed == S15_ARM_NONE &&
+			      ui_view_sheet(&u.v) == 0u, "0x%02x released early", clicks[i]);
+		}
+	}
+	/* M1 cancels a hold under way, and changes no tab */
 	sheet_hold(&u, 7, 2000, false);
 	press(&u, M1);
+	CHECK(u.m.armed == S15_ARM_NONE && ui_view_sheet(&u.v) == 0u &&
+	      u.m.screen == S15_SCR_SYSTEM, "M1 canceled");
 	later(&u, S15_HOLD_MS);
-	key(&u, M4, false);
-	CHECK(u.r.clears == 0u && u.m.armed == S15_ARM_NONE, "M1 canceled");
-	CHECK(ui_view_sheet(&u.v) == 0u, "sheet closed by M1");
-	/* M1 before the hold closes the sheet */
-	CHECK(to(&u, 7), "Factory reset");
-	press(&u, K1);
-	press(&u, M1);
-	CHECK(ui_view_sheet(&u.v) == 0u && u.m.screen == S15_SCR_SYSTEM, "M1 closed it");
-	/* a knob click on the sheet does nothing */
-	press(&u, K1);
-	press(&u, K1);
-	CHECK(u.m.armed == S15_ARM_NONE, "knob click on the sheet");
-	press(&u, M1);
+	key(&u, K1, false);
+	CHECK(u.r.clears == 0u, "M1: no reset");
 	/* the digit key's own hold shows the sheet; M1 cancels it */
 	key(&u, D7, true);
 	CHECK(u.m.armed == S15_ARM_RESET && ui_view_sheet(&u.v) == 7u, "7's hold, its sheet");
@@ -595,21 +630,37 @@ static void test_factory_reset(void)
 	later(&u, S15_HOLD_MS);
 	key(&u, D7, false);
 	CHECK(u.r.clears == 0u, "no reset");
-	/* any other key down cancels M4's hold and does nothing else: M2, M3
-	 * or a knob's click */
+	/* any other key down cancels and does nothing else: the M keys and
+	 * the other clicks */
 	{
-		static const unsigned other[] = { M2, M3, K1, K3 };
+		static const unsigned by[] = { K1, K4 };
+		static const unsigned other[] = { M1, M2, M3, M4, K1, K2, K3, K4 };
 
-		for (size_t i = 0; i < sizeof other / sizeof other[0]; i++) {
-			sheet_hold(&u, 7, 2000, false);
-			press(&u, other[i]);
-			CHECK(u.m.armed == S15_ARM_NONE && ui_view_sheet(&u.v) == 0u &&
-			      u.m.screen == S15_SCR_SYSTEM && ui_view_tab(&u.v) == UI_TAB_SYSTEM,
-			      "0x%02x canceled", other[i]);
-			later(&u, S15_HOLD_MS);
-			key(&u, M4, false);
-			CHECK(u.r.clears == 0u, "0x%02x: no reset", other[i]);
-		}
+		for (size_t h = 0; h < 2u; h++)
+			for (size_t i = 0; i < sizeof other / sizeof other[0]; i++) {
+				if (other[i] == by[h])
+					continue;
+				hold_by(&u, 7, by[h], 2000, false);
+				press(&u, other[i]);
+				CHECK(u.m.armed == S15_ARM_NONE && ui_view_sheet(&u.v) == 0u &&
+				      u.m.screen == S15_SCR_SYSTEM &&
+				      ui_view_tab(&u.v) == UI_TAB_SYSTEM,
+				      "0x%02x canceled 0x%02x's hold", other[i], by[h]);
+				later(&u, S15_HOLD_MS);
+				key(&u, by[h], false);
+				CHECK(u.r.clears == 0u && u.m.screen == S15_SCR_SYSTEM,
+				      "0x%02x: no reset", other[i]);
+			}
+	}
+	/* a knob turn cancels, whichever knob */
+	for (unsigned k = 1; k <= 4u; k++) {
+		sheet_hold(&u, 7, 2000, false);
+		ui_view_turn(&u.v, k, k == 2u ? 1 : -1);
+		CHECK(u.m.armed == S15_ARM_NONE && ui_view_sheet(&u.v) == 0u &&
+		      ui_view_selected(&u.v) == 7u, "knob %u's turn canceled", k);
+		later(&u, S15_HOLD_MS);
+		key(&u, K1, false);
+		CHECK(u.r.clears == 0u, "turn %u: no reset", k);
 	}
 	/* and a knob's click cancels 7's own hold */
 	key(&u, D7, true);
@@ -619,12 +670,63 @@ static void test_factory_reset(void)
 	later(&u, S15_HOLD_MS);
 	key(&u, D7, false);
 	CHECK(u.r.clears == 0u, "no reset after the click");
+	/* a repeated down neither restarts nor extends it */
+	hold_by(&u, 7, K3, 3000, false);
+	key(&u, K3, true);
+	later(&u, S15_HOLD_MS - 3000u - 1u);
+	CHECK(u.r.clears == 0u && u.m.armed == S15_ARM_RESET, "not yet");
+	key(&u, K3, true);
+	later(&u, 1u);
+	CHECK(u.r.clears == 1u && u.m.armed == S15_ARM_NONE, "at the first down's time");
+	CHECK(ui_view_sheet(&u.v) == 0u, "sheet closed after");
+	/* still down after it: nothing more, its release nothing */
+	{
+		const enum s15_screen after = u.m.screen;
+
+		key(&u, K3, true);
+		later(&u, 2u * S15_HOLD_MS);
+		key(&u, K3, false);
+		later(&u, S15_HOLD_MS);
+		CHECK(u.r.clears == 1u && u.m.screen == after && u.m.armed == S15_ARM_NONE &&
+		      ui_view_sheet(&u.v) == 0u, "the held click did nothing more");
+	}
 	/* held through: the reset */
+	setup(&u, 0);
+	start(&u);
+	press(&u, M4);
 	sheet_hold(&u, 7, S15_HOLD_MS, true);
 	CHECK(u.r.clears == 1u, "reset: %u clears", u.r.clears);
 	CHECK(ui_view_sheet(&u.v) == 0u, "sheet closed after");
+
+	/* a click down before the start starts nothing until let go */
+	setup(&u, 0);
+	memset(down, 0, sizeof down);
+	down[K1 / 8u] = (uint8_t)(1u << (K1 % 8u));
+	ui_view_keys_down(&u.v, down);
+	start(&u);
+	press(&u, M4);
+	CHECK(to(&u, 7), "Factory reset");
+	key(&u, K1, true);
+	later(&u, S15_HOLD_MS);
+	CHECK(u.m.armed == S15_ARM_NONE && ui_view_sheet(&u.v) == 0u && u.r.clears == 0u,
+	      "down at the start: nothing");
+	key(&u, K1, false);
+	hold_by(&u, 7, K1, S15_HOLD_MS - 1u, true);
+	CHECK(u.r.clears == 0u, "after its release: a hold again, released early");
+
+	/* a click held across a screen change starts nothing there */
+	CHECK(to(&u, 5), "Format drive");
+	key(&u, K1, true);
+	CHECK(u.m.screen == S15_SCR_FORMAT && ui_view_selected(&u.v) == 1u,
+	      "Format's screen, on its hold");
+	later(&u, S15_HOLD_MS);
+	CHECK(u.m.armed == S15_ARM_NONE && ui_view_sheet(&u.v) == 0u && u.r.format == 0u,
+	      "the click still down: nothing");
+	key(&u, K1, false);
+	CHECK(u.r.format == 0u && u.m.armed == S15_ARM_NONE, "its release: nothing");
 }
 
+/* S-15.222: Select on Format holds at once; the hold's time formats. */
 static void test_format(void)
 {
 	static struct unit u;
@@ -636,15 +738,16 @@ static void test_format(void)
 	press(&u, K1);
 	CHECK(u.m.screen == S15_SCR_FORMAT, "Format screen");
 	CHECK(u.v.soft[3].kind == UI_SOFT_SELECT, "M4 selects");
-	press(&u, M4);		/* Select: the sheet */
-	CHECK(ui_view_sheet(&u.v) == 1u && u.r.format == 0u, "sheet");
+	CHECK(ui_view_selected(&u.v) == 1u, "on Format");
 	key(&u, M4, true);
+	CHECK(ui_view_sheet(&u.v) == 1u && u.m.armed == S15_ARM_FORMAT, "sheet and hold");
 	later(&u, 3000);
 	key(&u, M4, false);
-	CHECK(u.r.format == 0u, "early: no format");
-	press(&u, M4);
+	CHECK(u.r.format == 0u && ui_view_sheet(&u.v) == 0u, "early: no format");
 	key(&u, M4, true);
-	later(&u, S15_HOLD_MS);
+	later(&u, S15_HOLD_MS - 1u);
+	CHECK(u.r.format == 0u, "not before its time");
+	later(&u, 1u);
 	key(&u, M4, false);
 	CHECK(u.r.format == 1u, "format: %u", u.r.format);
 }
@@ -662,6 +765,9 @@ static void test_protected_writes(void)
 	CHECK(u.m.screen == S15_SCR_SETTINGS && u.r.option_on == 0u, "knob 2 left it");
 	press(&u, K1);
 	CHECK(u.m.screen == S15_SCR_OPTION, "option screen");
+	/* knob 2 on the screen's item: never a hold */
+	ui_view_turn(&u.v, 2, 1);
+	CHECK(u.m.armed == S15_ARM_NONE && u.r.option_on == 0u, "a turn: nothing");
 	sheet_hold(&u, 2, 1000, true);
 	CHECK(u.r.option_on == 0u, "early release");
 	sheet_hold(&u, 2, S15_HOLD_MS, true);
@@ -727,7 +833,8 @@ static void test_os_file(void)
 	CHECK(ui_view_selected(&u.v) == UI_VIEW_FILE + 1u, "on its row again");
 	shown(&u);
 	CHECK(u.r.lists == 2u, "read again after a screen below");
-	/* install: early release, then the whole hold; back to the main screen */
+	/* S-15.204: opened on Boot once, Install on 2; install: early release,
+	 * then the whole hold, by a knob's click; back to the main screen */
 	press(&u, K1);
 	CHECK(u.m.screen == S15_SCR_OS_FILE, "a file");
 	CHECK(ui_view_selected(&u.v) == 1u && item(&u.v, 1) != NULL &&
@@ -737,11 +844,11 @@ static void test_os_file(void)
 	      "Install on 2, Remove on 5");
 	sheet_hold(&u, 2, 4000, true);
 	CHECK(u.r.osw == 0u, "install: early");
-	sheet_hold(&u, 2, S15_HOLD_MS, true);
+	hold_by(&u, 2, K1, S15_HOLD_MS, true);
 	CHECK(u.r.osw == 1u, "install: %u", u.r.osw);
 	press(&u, M1);
 	CHECK(u.m.screen == S15_SCR_MAIN, "the result's back: the main screen");
-	/* a knob turn or click starts no hold; remove, then back */
+	/* a knob turn starts no hold; remove, then back */
 	shown(&u);
 	CHECK(to(&u, UI_VIEW_FILE), "the first file");
 	press(&u, K1);
@@ -811,17 +918,17 @@ static void test_select(void)
 	press(u, K1);
 	CHECK(sel.selected != 0u && item(&u->v, 2)->on, "row 2 picked");
 	CHECK(item(&u->v, 1)->value == UI_VAL_HOLD, "install now holds");
-	/* a knob click on Install opens the sheet, never a hold */
+	/* S-15.222: a knob's click on Install opens the sheet and holds */
 	CHECK(to(u, 1), "Install selected");
-	press(u, K1);
-	CHECK(ui_view_sheet(&u->v) == 1u && !sel.holding, "sheet, no hold");
+	key(u, K1, true);
+	CHECK(ui_view_sheet(&u->v) == 1u && sel.holding, "the click: sheet and hold");
+	u->now += 3000;
+	key(u, K1, false);
+	CHECK(s15_select_tick(&sel, u->now) == S15_SELECT_WAIT && !sel.holding, "early release");
+	ui_view_sync(&u->v);
+	CHECK(ui_view_sheet(&u->v) == 0u, "the sheet closed");
 	key(u, M4, true);
 	CHECK(sel.holding, "M4 holds");
-	u->now += 3000;
-	key(u, M4, false);
-	CHECK(s15_select_tick(&sel, u->now) == S15_SELECT_WAIT && !sel.holding, "early release");
-	press(u, M4);
-	key(u, M4, true);
 	u->now += S15_HOLD_MS;
 	CHECK(s15_select_tick(&sel, u->now) == S15_SELECT_INSTALL, "held: install");
 }
@@ -954,10 +1061,9 @@ static void test_display(void)
 	/* the factory reset's clear: the defaults, and the look with them */
 	press(&u, M4);
 	CHECK(to(&u, 7), "factory reset");
-	press(&u, K1);
-	key(&u, M4, true);
+	key(&u, K1, true);
 	later(&u, S15_HOLD_MS);
-	key(&u, M4, false);
+	key(&u, K1, false);
 	CHECK(u.r.clears == 1u && u.m.scheme == UI_SCHEME_MONO && u.v.scheme == UI_SCHEME_MONO,
 	      "the defaults' look after a clear");
 }
@@ -1621,7 +1727,7 @@ static void test_digits(void)
 	CHECK(u.r.clears == 0u, "no reset");
 	press(&u, SHIFT);	/* off again */
 	CHECK(!ui_view_digits(&u.v), "off");
-	/* during M4's hold: each ends it and turns nothing */
+	/* during a click's hold: each ends it and turns nothing */
 	{
 		static const unsigned keys[] = { SHIFT, TEMPO };
 
@@ -1629,9 +1735,10 @@ static void test_digits(void)
 			sheet_hold(&u, 7, 2000, false);
 			press(&u, keys[i]);
 			CHECK(u.m.armed == S15_ARM_NONE && ui_view_sheet(&u.v) == 0u &&
-			      !ui_view_digits(&u.v), "0x%02x ended M4's hold, no digits", keys[i]);
+			      !ui_view_digits(&u.v), "0x%02x ended the click's hold, no digits",
+			      keys[i]);
 			later(&u, S15_HOLD_MS);
-			key(&u, M4, false);
+			key(&u, K1, false);
 			CHECK(u.r.clears == 0u, "0x%02x: no reset", keys[i]);
 		}
 	}
@@ -1722,8 +1829,10 @@ static void test_top(void)
 	press(&u, M1);
 	press(&u, M4);
 	CHECK(to(&u, 7), "factory reset");
-	press(&u, K1);
+	key(&u, K1, true);
 	CHECK(ui_view_sheet(&u.v) == 7u && u.v.sheet_help[0] != '\0', "the sheet's line");
+	key(&u, K1, false);
+	CHECK(ui_view_sheet(&u.v) == 0u && u.r.clears == 0u, "let go: closed");
 	/* Device Info names the running slot, which no header shows */
 	press(&u, M1);
 	press(&u, M1);

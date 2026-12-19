@@ -686,8 +686,10 @@ static void soft_bar(struct ui_view *v, struct ui_gfx *g, const struct ui_palett
 	for (int i = 0; i < 4; i++) {
 		const int x = 120 * i;
 		const bool hold = k[i].kind == UI_SOFT_HOLD;
-		const bool running = hold && v->held_key != WB_KEY_NONE &&
-				     v->held_m == (unsigned)i && fill > 0u;
+		/* the sheet's hold cell fills whichever key holds it */
+		const bool running = hold && fill > 0u &&
+				     (v->sheet != 0u ||
+				      (v->held_key != WB_KEY_NONE && v->held_m == (unsigned)i));
 		const char *s = running ? "Keep holding" : k[i].label;
 		uint16_t c = hold ? p->danger : v->pressed[i] ? p->acc : p->text;
 
@@ -724,7 +726,7 @@ static void sheet(const struct ui_view *v, struct ui_gfx *g, const struct ui_pal
 	const int y = BAR_Y + (SHEET_Y - BAR_Y) * e / FULL;
 	const unsigned fill = v->sheet != 0u ? ui_view_hold_fill(v) : 0u;
 	const char *t = fill > 0u ? "Keep holding. Release to cancel." :
-				    "Hold M4 for 5 s to confirm.";
+				    "Keep holding to confirm.";
 	size_t cut[4];
 	const size_t hn = wb_strlen(v->sheet_help);
 	const unsigned k = wrap(g, UI_FACE_SMALL, v->sheet_help, hn, 370, cut, 2);
@@ -829,7 +831,7 @@ void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 		k[0].kind = UI_SOFT_CANCEL;
 		wb_copy((uint8_t *)k[0].label, (const uint8_t *)"Cancel", 7);
 		k[3].kind = UI_SOFT_HOLD;
-		wb_copy((uint8_t *)k[3].label, (const uint8_t *)"Hold 5 s", 9);
+		wb_copy((uint8_t *)k[3].label, (const uint8_t *)"Keep holding", 13);
 		soft_bar(v, &g, &p, k);
 		sheet(v, &g, &p, &mt, e);
 	} else if (v->top) {

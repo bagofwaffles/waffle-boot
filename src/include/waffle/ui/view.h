@@ -85,6 +85,9 @@ struct ui_row {
 	char help[UI_VIEW_HELP];	/* a hold's: its sheet's line */
 };
 
+/* held_m of a knob's click: this plus the knob, 0 to 3. */
+#define UI_VIEW_HELD_CLICK 4u
+
 /* What M1 to M4 do below the top level and on a sheet. */
 enum ui_soft_kind {
 	UI_SOFT_NONE,
@@ -161,8 +164,9 @@ struct ui_view {
 	bool sheet_armed;		/* its hold began */
 	char sheet_title[S15_LINE + 2u];
 	char sheet_help[UI_VIEW_HELP];
-	unsigned held_key;		/* the key sent down for M4, or WB_KEY_NONE */
-	unsigned held_m;		/* the M key holding it, 0 to 3 */
+	unsigned held_key;		/* the digit's key sent down for a hold, or WB_KEY_NONE */
+	unsigned held_m;		/* the control holding it: an M key 0 to 3, a knob's
+					 * click UI_VIEW_HELD_CLICK + 0 to 3 */
 
 	/* keys */
 	uint8_t stale[(S15_NKEYS + 7u) / 8u];	/* down at the start: act after an up */
@@ -227,9 +231,12 @@ void ui_view_set_select(struct ui_view *v, const struct s15_select *s);
  * the menu the others (s15_menu_keys_down()). */
 void ui_view_keys_down(struct ui_view *v, const uint8_t bitmap[(S15_NKEYS + 7u) / 8u]);
 /* A key event of the unit's (S-07.031): M1 to M4 and the knobs' clicks are
- * the view's, every other key goes to s15_menu_event(). While a hold is
- * under way, a down of any of the view's keys but the holding one cancels
- * it and does nothing else. */
+ * the view's, every other key goes to s15_menu_event(). S-15.222: Select
+ * (M4) or a knob's click on an item a hold confirms opens its sheet and
+ * starts the hold at once, held by that control: kept down for the menu's
+ * hold time it confirms, let go earlier it cancels. While a hold is under
+ * way, a down of any of the view's keys but the holding one cancels it and
+ * does nothing else. */
 void ui_view_key(struct ui_view *v, unsigned key, bool down);
 /* S-15.219: shift, tempo or project down (where the device names them)
  * turns the rows' digits on or off; the key goes on to the menu as well.
@@ -250,7 +257,7 @@ bool ui_view_takes(const struct ui_view *v, unsigned key);
  * every row can be brought into view and the selection never jumps over
  * rows not seen. On the scheme picker (S-15.218) every knob moves the
  * selection, and the look shows the scheme selected. A turn never begins
- * or confirms a hold. */
+ * or confirms a hold; during one it cancels it (S-15.222). */
 void ui_view_turn(struct ui_view *v, unsigned knob, int steps);
 /* The time, before each key event and on every pass, as the menu's. */
 void ui_view_tick(struct ui_view *v, uint32_t now_ms);

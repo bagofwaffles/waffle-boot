@@ -16,6 +16,7 @@ const char *const ui_tab_names[UI_TAB_COUNT] = { "Boot", "Install", "Settings", 
  * screen (S-15.218), beside the menu's screens. */
 #define PAGE_INSTALL (UI_VIEW_SCREENS - 1u)
 #define PAGE_SCHEMES (UI_VIEW_SCREENS - 2u)
+#define HELD_CLICK UI_VIEW_HELD_CLICK
 _Static_assert(S15_SCR_POWER < PAGE_SCHEMES && S15_SCR_NONE < PAGE_SCHEMES,
 	       "a screen's page is one of the view's own");
 _Static_assert(UI_SCHEME_COUNT <= UI_VIEW_ROWS, "a row a scheme");
@@ -1316,9 +1317,33 @@ static void open_sheet(struct ui_view *v, const struct ui_row *r)
 	touch(v);
 }
 
-/* The selected item: a hold opens its sheet, any other is its digit pressed
- * (S-15.214, S-15.215). */
-static void choose(struct ui_view *v)
+/* The hold of the selected item's digit d, held by the control `by` (an M
+ * key 0 to 3, a knob's click HELD_CLICK + 0 to 3) that chose it: its sheet,
+ * and the digit's key down to the menu, which times the hold and decides
+ * it (S-15.222). Its release before the time cancels; nothing starts where
+ * the menu begins no hold. */
+static void hold_start(struct ui_view *v, const struct ui_row *r, unsigned by)
+{
+	const unsigned k = key_of(v->dev, r->digit);
+
+	if (k == WB_KEY_NONE || !hold_digit(v, r->digit))
+		return;
+	open_sheet(v, r);
+	v->held_key = k;
+	v->held_m = by;
+	send(v, k, true);
+	if (!armed_now(v)) {
+		/* the menu began no hold: nothing more, the sheet closes */
+		v->held_key = WB_KEY_NONE;
+		send(v, k, false);
+		close_sheet(v);
+	}
+}
+
+/* The selected item, chosen by the control `by`: an item a hold confirms
+ * opens its sheet and starts the hold with that control held
+ * (S-15.222); any other is its digit pressed (S-15.214, S-15.215). */
+static void choose(struct ui_view *v, unsigned by)
 {
 	const struct ui_row *r;
 
@@ -1347,14 +1372,14 @@ static void choose(struct ui_view *v)
 		return;
 	}
 	if (r->value == UI_VAL_HOLD || hold_digit(v, r->digit))
-		open_sheet(v, r);
+		hold_start(v, r, by);
 	else
 		press_digit(v, r->digit);
 }
 
-/* A hold under way ends: M4's, by its release; a digit's held on the
- * number keys, by another key down, which does nothing else. The sheet
- * closes. */
+/* A hold under way ends: the holding control's, by its key's release; a
+ * digit's held on the number keys, by another key down, which does nothing
+ * else. The sheet closes. */
 static void cancel_hold(struct ui_view *v)
 {
 	if (v->held_key != WB_KEY_NONE) {
@@ -1390,19 +1415,8 @@ static void m_down(struct ui_view *v, unsigned i)
 		return;
 	}
 	if (v->sheet != 0u) {
-		if (i == 0u) {
-			close_sheet(v);
-		} else if (i == 3u) {
-			/* only a key down that begins the hold: an item that
-			 * holds no more does not act on M4 */
-			if (!hold_digit(v, v->sheet)) {
-				close_sheet(v);
-				return;
-			}
-			v->held_key = key_of(v->dev, v->sheet);
-			v->held_m = 3;
-			send(v, v->held_key, true);
-		}
+		/* a sheet with no hold under way: any M key closes it */
+		close_sheet(v);
 		return;
 	}
 	if (v->top) {
@@ -1424,7 +1438,7 @@ static void m_down(struct ui_view *v, unsigned i)
 		press_digit(v, k->digit);
 		break;
 	case UI_SOFT_SELECT:
-		choose(v);
+		choose(v, i);
 		break;
 	case UI_SOFT_HOLD:
 		if (v->held_key == WB_KEY_NONE && hold_digit(v, k->digit)) {
@@ -1438,16 +1452,23 @@ static void m_down(struct ui_view *v, unsigned i)
 	}
 }
 
-static void m_up(struct ui_view *v, unsigned i)
+/* The control `by` let go: the key it holds goes up, which cancels a hold
+ * not yet at its time and does nothing after it. */
+static void release(struct ui_view *v, unsigned by)
 {
-	v->pressed[i] = false;
-	touch(v);
-	if (v->held_key != WB_KEY_NONE && v->held_m == i) {
+	if (v->held_key != WB_KEY_NONE && v->held_m == by) {
 		const unsigned k = v->held_key;
 
 		v->held_key = WB_KEY_NONE;
 		send(v, k, false);
 	}
+}
+
+static void m_up(struct ui_view *v, unsigned i)
+{
+	v->pressed[i] = false;
+	touch(v);
+	release(v, i);
 }
 
 /* S-15.214, S-15.215 */
@@ -1480,6 +1501,8 @@ void ui_view_key(struct ui_view *v, unsigned key, bool down)
 		set_bit(v->taken, key, false);
 		if (mi >= 0)
 			m_up(v, (unsigned)mi);
+		else
+			release(v, HELD_CLICK + (unsigned)ci);
 		ui_view_sync(v);
 		return;
 	}
@@ -1505,8 +1528,10 @@ void ui_view_key(struct ui_view *v, unsigned key, bool down)
 		m_down(v, (unsigned)mi);
 	else if (!v->no_keys && hold_running(v, -1))
 		cancel_hold(v);	/* a knob's click cancels a hold under way */
-	else if (v->sheet == 0u && !v->no_keys)
-		choose(v);	/* a knob's click: never a hold, at most its sheet */
+	else if (v->sheet != 0u)
+		close_sheet(v);	/* a sheet with no hold under way */
+	else if (!v->no_keys)
+		choose(v, HELD_CLICK + (unsigned)ci);	/* held, it holds a hold */
 	ui_view_sync(v);
 }
 
@@ -1586,8 +1611,15 @@ void ui_view_turn(struct ui_view *v, unsigned knob, int steps)
 	const struct ui_row *r;
 
 	ui_view_sync(v);
-	if (steps == 0 || v->passthrough || v->no_keys || v->sheet != 0u || armed_now(v) ||
-	    s15_menu_held(v->menu) || (v->nitems == 0u && !laid_out(v)))
+	if (steps == 0 || v->passthrough || v->no_keys || s15_menu_held(v->menu))
+		return;
+	/* S-15.222: a turn during a hold cancels it and does nothing else */
+	if (hold_running(v, -1)) {
+		cancel_hold(v);
+		ui_view_sync(v);
+		return;
+	}
+	if (v->sheet != 0u || (v->nitems == 0u && !laid_out(v)))
 		return;
 	if (v->nitems == 0u) {
 		if (knob != 2u)
