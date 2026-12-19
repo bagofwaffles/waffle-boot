@@ -489,7 +489,8 @@ static unsigned long store_flags(const struct s02_store *s)
 	       (s->power_confirm ? 0x20u : 0u) |	/* S-02.115 */
 	       (unsigned long)s->auto_off << 8 |
 	       (unsigned long)s->scheme << 16 |		/* S-02.116 */
-	       (unsigned long)s->scheme2 << 18;		/* S-02.117 */
+	       (unsigned long)s->scheme2 << 18 |	/* S-02.117 */
+	       (unsigned long)s->size << 22;		/* S-02.118 */
 }
 
 static void cmd_startlog(void)
@@ -708,6 +709,7 @@ static void flash_command(const struct h_cmd *c)
 		s.auto_off = (uint8_t)(f >> 8);
 		s.scheme = (uint8_t)((f >> 16) & 3u);		/* S-02.116 */
 		s.scheme2 = (uint8_t)((f >> 18) & 0x0Fu);	/* S-02.117 */
+		s.size = (uint8_t)((f >> 22) & 3u);		/* S-02.118 */
 		h_putu((unsigned long)s02_store_write(&env, &run, &s));
 	} else if (strcmp(k, "storeclear") == 0) {
 		struct s02_store_slot run;

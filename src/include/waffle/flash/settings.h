@@ -20,15 +20,16 @@
  * an earlier reader ignores them. Byte 1, bit 0: the host link is off;
  * S-02.117: bits 1 to 4 a scheme past Night, 1 to S02_STORE_SCHEME2_MAX,
  * which then stands for byte 0's (another value, or no byte 1, reads as 0:
- * none); bits 5 to 7 written 0 and ignored. With no byte 1 the host link
- * is on.
+ * none); S-02.118: bits 5 and 6 the text size (0 Normal, 1 Small, 2 Large;
+ * 3, or no byte 1, reads as Normal); bit 7 written 0 and ignored. With no
+ * byte 1 the host link is on.
  * Byte 2 (S-02.114): the trusted key's length L, 0 or S02_STORE_KEY_MIN to
  * S02_STORE_KEY_MAX; bytes 3 to 3 + L - 1: the key, each 0x20 to 0x7E.
  * S-02.115: byte 3 + L, Confirm power-on, 1 on and any other value off;
  * byte 4 + L, Auto-off's minutes, one of S02_STORE_AUTO_OFF, any other
  * value off. A writer with no key and both power settings off writes N = 1
- * while the host link is on and no scheme past Night is set, N = 2
- * otherwise; with a key and both
+ * while the host link is on, no scheme past Night is set and the text size
+ * is Normal, N = 2 otherwise; with a key and both
  * off, N = 3 + L; with either power setting on, N = 5 + L, L 0 without a
  * key. A reader takes any N from 1 up, uses the bytes it knows and ignores
  * the rest; a key whose length or bytes are out of range, or that N does
@@ -78,6 +79,14 @@
 #define S02_STORE_SCHEME2_SHIFT   1u
 #define S02_STORE_SCHEME2_MASK    0x1Eu
 #define S02_STORE_SCHEME2_MAX     12u
+/* S-02.118: payload byte 1's bits 5 and 6, the text size */
+#define S02_STORE_SIZE_SHIFT      5u
+#define S02_STORE_SIZE_MASK       0x60u
+enum s02_store_size {
+	S02_STORE_SIZE_NORMAL,
+	S02_STORE_SIZE_SMALL,
+	S02_STORE_SIZE_LARGE
+};
 /* S-02.116: the color scheme's field; any other value reads as BY_COLOR */
 enum s02_store_scheme {
 	S02_STORE_SCHEME_BY_COLOR,	/* Amber with the color bit, Mono without */
@@ -105,6 +114,7 @@ struct s02_store {
 	uint8_t auto_off;	/* S-02.115: Auto-off's minutes, 0 for off */
 	uint8_t scheme;		/* S-02.116: enum s02_store_scheme */
 	uint8_t scheme2;	/* S-02.117: a scheme past Night, 1 to 12; 0 none */
+	uint8_t size;		/* S-02.118: enum s02_store_size */
 };
 
 /* The running slot as this start found it (S-01.002, S-02.054): its index,
