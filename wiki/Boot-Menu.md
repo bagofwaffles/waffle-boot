@@ -28,7 +28,7 @@ keys. A screen below the top pages has its name over its rows. The selected row 
 | --- | --- |
 | M1 to M4 | On the four top pages, the tabs: **Boot**, **Install**, **Settings**, **System**. Below them, the keys named in the bottom bar: M1 **Back** (or **Cancel**), M2 and M3 a screen's other keys (such as **Restart**), M4 **Select** or a hold |
 | Knob click (any of the four) | Chooses the selected row |
-| Knob 1, 3 or 4 turned | Moves the selection |
+| Knob 1, 3 or 4 turned | Moves the selection; where rows that are not choices run past it (Device Info's values, a long text), scrolls them a row at a time first |
 | Knob 2 turned | Turns the selected On/Off switch on (clockwise) or off; in the color scheme list it moves the selection |
 
 Whatever removes, erases, formats or overwrites, and turning Protected writes on, asks first: choosing it
@@ -38,9 +38,15 @@ turn never starts or confirms a hold.
 
 <img src="../docs/ui/view-system-sheet.png" width="480" alt="The factory reset's sheet">
 
-The number keys (sound keys 1 to 8) work as before, though no screen shows the digits: a digit chooses
-its item ([the current layout](Screen-Style-Guide#current-layout) lists them), **8** goes back, and an
-item's own digit held for 5 s confirms its hold.
+The number keys (sound keys 1 to 8) work as before: a digit chooses its item
+([the current layout](Screen-Style-Guide#current-layout) lists them), **8** goes back, and an item's own
+digit held for 5 s confirms its hold. Press **shift** or the **tempo** (metronome) key to show each row's
+digit in place of its icon, and press either again to hide them; they stay shown on every screen until
+then or until you leave the boot menu. Rows without a digit of their own (the OS files on Boot, the
+color schemes) keep their icons. The keys do nothing else here, and pressed during a hold they cancel it
+as any key does.
+
+<img src="../docs/ui/view-boot-digits.png" width="480" alt="Boot with the number keys' digits shown">
 
 ## Boot
 
@@ -211,9 +217,6 @@ With the number keys, from Boot: **5** (sound key 5) opens System, and **7** (so
 | Write /os.ldr to boot partition | Writes the file `os.ldr` from the drive to the eMMC's inactive boot partition. After a success, **Restart** restarts into the OS |
 | Restart | Restarts the unit |
 | Trusted key | `Set` or `None`. Opens the Trusted Key screen ([below](#trusted-key)) |
-
-The last line, `Motion: 9 frames, 17 ms each, worst 18 ms`, counts the frames the last highlight, tab or
-sheet motion drew, their average time and the longest gap between two of them.
 
 ### Trusted key
 

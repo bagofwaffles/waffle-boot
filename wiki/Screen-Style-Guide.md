@@ -25,7 +25,7 @@ Every screen is one frame on the 480 × 222 panel (S-13c); x counts from the lef
 | --- | --- | --- |
 | Notice | y 0 to 25, while protected writes is on | `Protected writes on` with the lock, in the danger color |
 | Title | the next 23 pixels, below a tab's page | the screen's name as a heading |
-| Rows | from the top (4 on a tab's page) to 196 over a bar, to 218 with none | sections, items and text, scrolled to keep the selection in view; a thin scroll bar at the right when they do not fit |
+| Rows | from the top (4 on a tab's page) to 196 over a bar, to 218 with none | sections, items and text, scrolled to keep the selection in view (the first item with every row above it, the last with every row below, when they fit with it; past that a knob scrolls a row a detent); a thin scroll bar at the right when they do not fit |
 | Bar | y 198–221 | the tab bar on a tab's page, the soft keys below it, nothing on a screen with no soft key |
 
 - **No header.** A tab's page starts its rows at the top: the tab bar names the page. A screen below a
@@ -78,9 +78,7 @@ it. A frame that only a motion changed redraws the band that moved since the fra
 During a long operation, an install, a scan or while the host is held, and on the screens the menus draw
 themselves, there is one frame buffer and frames go out as before. With one buffer a frame waits for the
 panel's last transfer (about 15 ms) and then for its TE edge: the maintainer read 9 frames 35 ms apart
-for a detent's glide there, two TE periods a frame. The Developer menu's last line,
-`Motion: 9 frames, 17 ms each, worst 18 ms`, counts the last motion's frames, their average time and the
-longest gap between two of them.
+for a detent's glide there, two TE periods a frame.
 
 ### Sheets
 
@@ -99,13 +97,27 @@ sheet closes and nothing is done.
 | --- | --- | --- | --- |
 | M1 to M4 | the tab | the soft keys: M1 Back (the screen's 8), M2 and M3 the screen's other keys, M4 Select or the item's hold | M1 Cancel, M4 held 5 s confirms |
 | Knob click (any of the four) | chooses the selected item | the same | nothing; during the hold it cancels |
-| Knob 1, 3 or 4 turned | moves the selection | the same | nothing |
+| Knob 1, 3 or 4 turned | moves the selection, a step a detent: to the next item while it shows, else the rows scroll a row toward it (or toward the list's end past the first or last item, or on a screen with no item) | the same | nothing |
 | Knob 2 turned | turns the selected switch on (clockwise) or off; on the scheme picker it moves the selection | the same | nothing |
 | Number keys | as the menu reads them | as the menu reads them | as the menu reads them |
+| Shift, tempo | the digits shown or hidden, and to the menu | the same | during a hold, cancels it |
 
 Choosing an item is its digit pressed. Choosing an item that a hold confirms opens its sheet; it never
 starts the hold. A knob turn never presses a digit that a hold confirms. While a hold runs, any key down
-but the holding one cancels it and does nothing else.
+but the holding one cancels it and does nothing else. Rows the list scrolled away from are never chosen:
+a click with the selected item out of view brings it back into view and does nothing else.
+
+Shift or tempo (the project key too, once its number is known) shows each item's number key in place of
+its icon: the digit the menu reads for that row, in the small bold face, centered in the icon's 12 × 12
+place and in the icon's color; nothing else in the row moves. Another press hides them. They stay as set
+on every screen until the boot menu is left; no setting keeps them. Rows with no digit of their own (an
+OS file on Boot, the scheme picker's rows, text) keep their icon or none, and the tabs and soft keys are
+not labeled. The keys do nothing before the first screen, when down as it opens (until let go), during a
+long operation or a hold, and on the screens the menus draw themselves.
+
+| Digits on Boot | Digits on System |
+| --- | --- |
+| <img src="../docs/ui/view-boot-digits.png" width="480" alt="Boot, the digits shown"> | <img src="../docs/ui/view-system-digits.png" width="480" alt="System, the digits shown"> |
 
 ## Color schemes
 
@@ -240,8 +252,8 @@ them and their exclusions needs no sign-off.
 ### Rules
 
 - Every item has the digit that chooses it (S-15.011), in digit order; gaps are fine, and a digit keeps
-  its meaning wherever it is shown. The number keys choose items as before, but no screen names them:
-  the view shows no digit.
+  its meaning wherever it is shown. The number keys choose items as before; the view shows the digits
+  in place of the icons while shift or tempo has turned them on.
 - Digit 8 leaves a screen: every screen below a tab's page that a key leaves is left with 8, as
   `8 Back to <the screen it returns to>`, or `8 Cancel` where it declines what the screen asks; in the
   view it is M1's `Back` or `Cancel`. No screen is left with "any key". A screen with something under
@@ -275,7 +287,7 @@ them and their exclusions needs no sign-off.
 ## Current layout
 
 A description of the screens as they are now, free to change within the rules above. The digits are the
-number keys; the view shows the items without them.
+number keys; the view shows them on request (shift or tempo).
 
 | Screen | Items |
 | --- | --- |
