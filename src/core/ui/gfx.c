@@ -354,12 +354,14 @@ static void draw_mask(struct ui_gfx *g, int x, int y, const struct mask *m,
 
 /* ---- text ---- */
 
-/* Each size's faces */
+/* Each size's faces; Large shares Bold 18 and Bold 16 with Normal. */
 static const struct ui_gray_font *const faces[UI_SIZE_COUNT][UI_FACE_COUNT] = {
 	{ &ui_inter_body, &ui_inter_body_bold, &ui_inter_small,
 	  &ui_inter_small_bold, &ui_inter_title },
 	{ &ui_inter_s_body, &ui_inter_s_body_bold, &ui_inter_s_small,
 	  &ui_inter_s_small_bold, &ui_inter_s_title },
+	{ &ui_inter_l_body, &ui_inter_title, &ui_inter_l_small,
+	  &ui_inter_body_bold, &ui_inter_l_title },
 };
 
 /* A face's glyphs at g's size; out of range: the body's. */

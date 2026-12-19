@@ -451,11 +451,19 @@ static int view_shots(const char *d)
 	setup(); vstart(A);
 	vpress(0x37);
 	bad |= vshot(d, "view-boot-digits");
-	/* the main screen at the other text size (S-15.220) */
+	/* the main screen at the other text sizes, and Device Info at Large
+	 * (S-15.220) */
 	if (view_size == UI_SIZE_NORMAL) {
 		view_size = UI_SIZE_SMALL;
 		setup(); vstart(A);
 		bad |= vshot(d, "view-boot-small");
+		view_size = UI_SIZE_LARGE;
+		setup(); vstart(A);
+		bad |= vshot(d, "view-boot-large");
+		setup(); boot.slave = S15_SLAVE_ABSENT; vstart(A);
+		vto(4);
+		vpress(0x0A);
+		bad |= vshot(d, "view-info-large");
 		view_size = UI_SIZE_NORMAL;
 	}
 	setup(); vstart(A);

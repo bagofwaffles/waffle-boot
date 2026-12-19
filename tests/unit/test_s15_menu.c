@@ -2559,25 +2559,29 @@ static void test_screens(void)
 	press(0x15);
 	CHECK(!s15_menu_set_scheme(&M, UI_SCHEME_NIGHT) && M.scheme == UI_SCHEME_AMBER &&
 	      F.saves == 2u, "Display alone");
-	/* S-15.220: Display's 7 steps the text size, Small, Normal, saved as
-	 * the others are; a host's key for this start only */
+	/* S-15.220: Display's 7 steps the text size in size order, Small,
+	 * Normal, Large and round, saved as the others are; a host's key for
+	 * this start only */
 	press(0x08);
 	CHECK(M.text_size == UI_SIZE_NORMAL && on_screen("item:7 Text size\tNormal"), "Normal");
 	press(0x14);
-	CHECK(M.text_size == UI_SIZE_SMALL && F.saves == 3u && F.saved.text_size == UI_SIZE_SMALL &&
-	      on_screen("item:7 Text size\tSmall"), "7: Small, saved");
+	CHECK(M.text_size == UI_SIZE_LARGE && F.saves == 3u && F.saved.text_size == UI_SIZE_LARGE &&
+	      on_screen("item:7 Text size\tLarge"), "7: Large, saved");
 	press(0x14);
-	CHECK(M.text_size == UI_SIZE_NORMAL && F.saves == 4u && F.saved.text_size == UI_SIZE_NORMAL &&
+	CHECK(M.text_size == UI_SIZE_SMALL && F.saves == 4u && F.saved.text_size == UI_SIZE_SMALL &&
+	      on_screen("item:7 Text size\tSmall"), "7: Small after Large, saved");
+	press(0x14);
+	CHECK(M.text_size == UI_SIZE_NORMAL && F.saves == 5u && F.saved.text_size == UI_SIZE_NORMAL &&
 	      on_screen("item:7 Text size\tNormal"), "7: Normal again, saved");
 	CHECK(M.armed == S15_ARM_NONE, "no hold");
 	s15_menu_host_event(&M, 0x14, true);
 	s15_menu_host_event(&M, 0x14, false);
-	CHECK(M.text_size == UI_SIZE_SMALL && F.saves == 4u && appended(s15_settings_host),
+	CHECK(M.text_size == UI_SIZE_LARGE && F.saves == 5u && appended(s15_settings_host),
 	      "S-15.193 text size");
-	reset_fake(); default_boot(); BOOT.settings.text_size = UI_SIZE_SMALL; start();
-	CHECK(M.text_size == UI_SIZE_SMALL, "the size this start read");
-	reset_fake(); default_boot(); BOOT.settings.text_size = 2u; start();
-	CHECK(M.text_size == UI_SIZE_NORMAL, "a size not drawn: Normal");
+	reset_fake(); default_boot(); BOOT.settings.text_size = UI_SIZE_LARGE; start();
+	CHECK(M.text_size == UI_SIZE_LARGE, "the size this start read");
+	reset_fake(); default_boot(); BOOT.settings.text_size = 3u; start();
+	CHECK(M.text_size == UI_SIZE_NORMAL, "out of range: Normal");
 
 	/* S-15.060, S-15.050 */
 	reset_fake(); default_boot(); start();

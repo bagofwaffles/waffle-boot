@@ -35,12 +35,16 @@ extern const struct ui_gray_font ui_inter_body_bold;  /* Bold 16 px */
 extern const struct ui_gray_font ui_inter_small;      /* Regular 14 px */
 extern const struct ui_gray_font ui_inter_small_bold; /* Bold 14 px */
 extern const struct ui_gray_font ui_inter_title;      /* Bold 18 px */
-/* The Small text size's faces */
+/* The Small text size's faces, and the Large size's own (its bold body is
+ * Bold 18, its bold small Bold 16) */
 extern const struct ui_gray_font ui_inter_s_body;       /* Medium 15 px */
 extern const struct ui_gray_font ui_inter_s_body_bold;  /* Bold 15 px */
 extern const struct ui_gray_font ui_inter_s_small;      /* Regular 13 px */
 extern const struct ui_gray_font ui_inter_s_small_bold; /* Bold 13 px */
 extern const struct ui_gray_font ui_inter_s_title;      /* Bold 17 px */
+extern const struct ui_gray_font ui_inter_l_body;       /* Medium 18 px */
+extern const struct ui_gray_font ui_inter_l_small;      /* Regular 16 px */
+extern const struct ui_gray_font ui_inter_l_title;      /* Bold 20 px */
 /* Inter's copyright notice and license (OFL-1.1), a line each, NULL after
  * the last: every copy of the image carries them (S-12.017's notices). */
 extern const char *const ui_inter_license[];

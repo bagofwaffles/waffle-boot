@@ -6,7 +6,8 @@
 #include <stddef.h>
 
 _Static_assert((int)S02_STORE_SIZE_NORMAL == (int)UI_SIZE_NORMAL &&
-	       (int)S02_STORE_SIZE_SMALL == (int)UI_SIZE_SMALL, "a record's text size is the view's");
+	       (int)S02_STORE_SIZE_SMALL == (int)UI_SIZE_SMALL &&
+	       (int)S02_STORE_SIZE_LARGE == (int)UI_SIZE_LARGE, "a record's text size is the view's");
 
 bool s15_color_default(const struct wb_device *dev)
 {

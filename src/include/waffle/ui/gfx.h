@@ -67,8 +67,9 @@ const char *ui_scheme_name(enum ui_scheme s);
 
 /* ---- faces ---- */
 
-/* Inter, anti-aliased, in two text sizes (S-15.220): Normal Medium 16,
- * Bold 16, Regular 14, Bold 14 and Bold 18 px; Small 15, 15, 13, 13 and 17. */
+/* Inter, anti-aliased, in three text sizes (S-15.220): Normal Medium 16,
+ * Bold 16, Regular 14, Bold 14 and Bold 18 px; Small 15, 15, 13, 13 and 17;
+ * Large 18, 18, 16, 16 and 20. */
 enum ui_face {
 	UI_FACE_BODY,
 	UI_FACE_BODY_BOLD,
@@ -78,11 +79,11 @@ enum ui_face {
 	UI_FACE_COUNT
 };
 
-/* The record's values (S-02.118); its Large (2) is not drawn here, for
- * want of room in the image, and reads as Normal. */
+/* The record's values (S-02.118) */
 enum ui_text_size {
 	UI_SIZE_NORMAL,
 	UI_SIZE_SMALL,
+	UI_SIZE_LARGE,
 	UI_SIZE_COUNT
 };
 

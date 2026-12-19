@@ -69,7 +69,7 @@ static void test_store(void)
 		CHECK(s.scheme == (c != 0u ? UI_SCHEME_AMBER : UI_SCHEME_MONO), "field 3: the bit's");
 	}
 
-	/* S-02.118: the text size; Large, not drawn, and out of range as Normal */
+	/* S-02.118: the text size, out of range as Normal */
 	s15_settings_defaults(&s, &wb_device_opxy);
 	for (unsigned k = 0; k < 4u; k++) {
 		s02_store_defaults(&st);
@@ -80,7 +80,7 @@ static void test_store(void)
 	}
 	st.size = S02_STORE_SIZE_LARGE;
 	s15_settings_of_store(&back, &st);
-	CHECK(back.text_size == UI_SIZE_NORMAL, "a record's Large: Normal");
+	CHECK(back.text_size == UI_SIZE_LARGE, "a record's Large");
 	st.size = 3u;
 	s15_settings_of_store(&back, &st);
 	CHECK(back.text_size == UI_SIZE_NORMAL, "a record's 3: Normal");

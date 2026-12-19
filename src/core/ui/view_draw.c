@@ -34,7 +34,7 @@ static void metrics_of(const struct ui_gfx *g, struct metrics *m)
 	const int body = ui_face_height(g, UI_FACE_BODY);
 	const int small = ui_face_height(g, UI_FACE_SMALL_BOLD);
 
-	/* rows of 24 pixels at Small, 26 at Normal */
+	/* rows of 24, 26 and 29 pixels at Small, Normal and Large */
 	m->row = body + (g->size == UI_SIZE_SMALL ? 5 : 6);
 	m->text = body + 1;
 	m->sec = small + 5;

@@ -730,8 +730,8 @@ static void settings_key(struct s15_menu *m, unsigned key)
 
 /* S-15.220: the text sizes' names, by enum ui_text_size, and the order
  * digit 7 steps through */
-static const char *const size_names[UI_SIZE_COUNT] = { "Normal", "Small" };
-static const uint8_t size_steps[UI_SIZE_COUNT] = { UI_SIZE_SMALL, UI_SIZE_NORMAL };
+static const char *const size_names[UI_SIZE_COUNT] = { "Normal", "Small", "Large" };
+static const uint8_t size_steps[UI_SIZE_COUNT] = { UI_SIZE_SMALL, UI_SIZE_NORMAL, UI_SIZE_LARGE };
 
 /* S-15.177: Settings' 3: the color scheme (S-15.173) on digit 3, set here
  * and saved as Settings' items are, the boot logo's item (S-02.112) on
@@ -766,7 +766,8 @@ static void step_scheme(struct s15_menu *m, int dir)
 	settings_changed(m);
 }
 
-/* S-15.220: the next text size, Small, Normal and round again */
+/* S-15.220: the next text size in size order, Small, Normal, Large and
+ * round again */
 static void step_size(struct s15_menu *m)
 {
 	unsigned at = 0;

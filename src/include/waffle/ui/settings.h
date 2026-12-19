@@ -49,7 +49,7 @@ void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev);
  * and the scheme's field give the scheme: Paper or Night by the field, else
  * Amber with the color bit and Mono without; S-02.117: a scheme past Night
  * by byte 1's number. A scheme out of range is kept as Amber. S-02.118: the
- * text size, one the view does not draw (Large) or out of range as Normal. */
+ * text size, one out of range as Normal. */
 void s15_settings_of_store(struct s15_settings *s, const struct s02_store *st);
 void s15_settings_to_store(const struct s15_settings *s, struct s02_store *st);
 

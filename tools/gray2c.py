@@ -19,7 +19,8 @@ SRC = os.path.join(ROOT, 'src', 'third_party', 'inter')
 OUT = os.path.join(ROOT, 'src', 'core', 'display', 'font_inter.c')
 FIRST, LAST = 0x20, 0x7E
 # (C name, glyph file, what it is): the Normal text size's faces in enum ui_face's order, then the Small
-# size's (src/core/ui/gfx.c's table).
+# size's, then the Large size's that Normal does not have (its bold body is Normal's title, its bold small
+# Normal's bold body: src/core/ui/gfx.c's table).
 FACES = [
     ('ui_inter_body', 'inter-medium-16.txt', 'Inter Medium 16 px'),
     ('ui_inter_body_bold', 'inter-bold-16.txt', 'Inter Bold 16 px'),
@@ -31,6 +32,9 @@ FACES = [
     ('ui_inter_s_small', 'inter-regular-13.txt', 'Inter Regular 13 px'),
     ('ui_inter_s_small_bold', 'inter-bold-13.txt', 'Inter Bold 13 px'),
     ('ui_inter_s_title', 'inter-bold-17.txt', 'Inter Bold 17 px'),
+    ('ui_inter_l_body', 'inter-medium-18.txt', 'Inter Medium 18 px'),
+    ('ui_inter_l_small', 'inter-regular-16.txt', 'Inter Regular 16 px'),
+    ('ui_inter_l_title', 'inter-bold-20.txt', 'Inter Bold 20 px'),
 ]
 
 
