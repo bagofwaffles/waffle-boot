@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The settings sector, S-02.096 - S-02.099, S-02.105, S-02.114, S-02.115
+/* The settings sector, S-02.096 - S-02.099, S-02.105, S-02.114 - S-02.119
  * (waffle/flash/settings.h). */
 #include "waffle/flash/settings.h"
 
@@ -23,6 +23,31 @@ void s02_store_defaults(struct s02_store *s)
 		s->key[i] = 0u;
 	s->power_confirm = false;
 	s->auto_off = 0u;
+	s->scheme = S02_STORE_SCHEME_BY_COLOR;
+	s->scheme2 = 0u;
+	/* S-02.118, S-02.119: no record gives Large and Compact */
+	s->size = S02_STORE_SIZE_LARGE;
+	s->compact = true;
+}
+
+/* S-02.116: a scheme field a record keeps; any other is the color bit's */
+static uint8_t scheme_ok(uint32_t v)
+{
+	return v == S02_STORE_SCHEME_PAPER || v == S02_STORE_SCHEME_NIGHT ?
+	       (uint8_t)v : (uint8_t)S02_STORE_SCHEME_BY_COLOR;
+}
+
+/* S-02.117: a scheme past Night a record keeps; any other is none */
+static uint8_t scheme2_ok(uint32_t v)
+{
+	return v <= S02_STORE_SCHEME2_MAX ? (uint8_t)v : 0u;
+}
+
+/* S-02.118: a text size a record keeps; any other is Normal */
+static uint8_t size_ok(uint32_t v)
+{
+	return v == S02_STORE_SIZE_SMALL || v == S02_STORE_SIZE_LARGE ? (uint8_t)v :
+								       (uint8_t)S02_STORE_SIZE_NORMAL;
 }
 
 bool s02_store_auto_off_ok(uint32_t m)
@@ -72,14 +97,26 @@ bool s02_store_decode(const uint8_t *p, size_t n, uint32_t stamp, struct s02_sto
 		return false;
 	if (wb_get_le32(p + 8) != stamp)
 		return false;
-	/* payload version 1: byte 0's bits 0 to 3; the rest is ignored */
+	/* payload version 1: byte 0's flags */
 	f = p[S02_STORE_HEADER];
 	out->dev_mode = (f & S02_STORE_FLAG_DEV) != 0u;
 	out->color = (f & S02_STORE_FLAG_COLOR) != 0u;
 	out->mtp_macos = (f & S02_STORE_FLAG_MTP_MACOS) != 0u;
 	out->start_menu = (f & S02_STORE_FLAG_START_MENU) != 0u;
-	if (len >= 2u)
-		out->host_link = (p[S02_STORE_HEADER + 1u] & S02_STORE_FLAG2_HOST_OFF) == 0u;
+	/* S-02.116: the look; bits 6 and 7 are ignored */
+	out->scheme = scheme_ok(((uint32_t)f & S02_STORE_SCHEME_MASK) >> S02_STORE_SCHEME_SHIFT);
+	if (len >= 2u) {
+		const uint32_t b1 = p[S02_STORE_HEADER + 1u];
+
+		out->host_link = (b1 & S02_STORE_FLAG2_HOST_OFF) == 0u;
+		out->scheme2 = scheme2_ok((b1 & S02_STORE_SCHEME2_MASK) >> S02_STORE_SCHEME2_SHIFT);
+		out->size = size_ok((b1 & S02_STORE_SIZE_MASK) >> S02_STORE_SIZE_SHIFT);
+		out->compact = (b1 & S02_STORE_FLAG2_COMPACT) != 0u;	/* S-02.119 */
+	} else {
+		/* S-02.118, S-02.119: a record without byte 1 is Normal, Normal */
+		out->size = S02_STORE_SIZE_NORMAL;
+		out->compact = false;
+	}
 	/* S-02.114: byte 2, the key's length, then the key; else no key */
 	if (len >= 3u) {
 		const uint32_t k = p[S02_STORE_HEADER + 2u];
@@ -105,7 +142,10 @@ size_t s02_store_encode(const struct s02_store *s, uint32_t stamp, uint8_t *buf,
 	const bool key = s02_store_key_ok(s->key, s->key_len);
 	const uint32_t l = key ? s->key_len : 0u;
 	const bool power = power_on(s);
-	const uint32_t n = power ? 5u + l : key ? 3u + l : s->host_link ? 1u : 2u;
+	const uint32_t s2 = scheme2_ok(s->scheme2);
+	const uint32_t sz = size_ok(s->size);
+	const uint32_t n = power ? 5u + l : key ? 3u + l :
+			   s->host_link && s2 == 0u && sz == 0u && !s->compact ? 1u : 2u;
 	uint8_t f = 0u;
 
 	if (cap < S02_STORE_HEADER + n + S02_STORE_CRC)
@@ -118,13 +158,17 @@ size_t s02_store_encode(const struct s02_store *s, uint32_t stamp, uint8_t *buf,
 		f |= S02_STORE_FLAG_MTP_MACOS;
 	if (s->start_menu)
 		f |= S02_STORE_FLAG_START_MENU;
+	f |= (uint8_t)(scheme_ok(s->scheme) << S02_STORE_SCHEME_SHIFT);	/* S-02.116 */
 	wb_put_le32(buf, S02_STORE_MAGIC);
 	wb_put_le16(buf + 4, S02_STORE_VERSION);
 	wb_put_le16(buf + 6, (uint16_t)n);
 	wb_put_le32(buf + 8, stamp);
 	buf[S02_STORE_HEADER] = f;
 	/* used when n is 2 or more */
-	buf[S02_STORE_HEADER + 1u] = (uint8_t)(s->host_link ? 0u : S02_STORE_FLAG2_HOST_OFF);
+	buf[S02_STORE_HEADER + 1u] = (uint8_t)((s->host_link ? 0u : S02_STORE_FLAG2_HOST_OFF) |
+					       s2 << S02_STORE_SCHEME2_SHIFT |
+					       sz << S02_STORE_SIZE_SHIFT |
+					       (s->compact ? S02_STORE_FLAG2_COMPACT : 0u));
 	/* used when n is 3 or more */
 	buf[S02_STORE_HEADER + 2u] = (uint8_t)l;
 	if (key)
@@ -258,6 +302,9 @@ static bool same(const struct s02_store *a, const struct s02_store *b)
 	       a->host_link == b->host_link && ka == kb &&
 	       (!ka || (a->key_len == b->key_len && wb_equal(a->key, b->key, a->key_len))) &&
 	       a->power_confirm == b->power_confirm &&
+	       scheme_ok(a->scheme) == scheme_ok(b->scheme) &&
+	       scheme2_ok(a->scheme2) == scheme2_ok(b->scheme2) &&
+	       size_ok(a->size) == size_ok(b->size) && a->compact == b->compact &&
 	       (s02_store_auto_off_ok(a->auto_off) ? a->auto_off : 0u) ==
 		       (s02_store_auto_off_ok(b->auto_off) ? b->auto_off : 0u);
 }

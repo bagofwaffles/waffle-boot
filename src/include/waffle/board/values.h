@@ -282,8 +282,8 @@ bool opxy_psoc_unlock(uint8_t unlock[6]);
  *   0x8833D000  the heap (picolibc's malloc, used by yaffs2), on through
  *               the rest of the reserve up to the staging area (S-01.014);
  *   0x8A000000  disk part 1, over the staging area (S-01.016 allows it);
- *   0x8FE00000  the display's frame buffers (S-13c), below the display
- *               record (S-01.019).
+ *   0x8FE00000  the display's frame buffers (S-13c), two frames, below the
+ *               display record (S-01.019).
  *
  * tools/layout.py declares these to S-01's check_layout.py.
  */
@@ -356,6 +356,9 @@ bool opxy_psoc_unlock(uint8_t unlock[6]);
 #define OPXY_1F_DISK_SECTORS 260096u
 #define OPXY_FRAMES_START 0x8FE00000u
 #define OPXY_FRAMES_END   0x8FF00000u
+/* The boot menu's second frame buffer, right after the first (one frame,
+ * 215,040 bytes, S-13c.014). */
+#define OPXY_FRAME2_START 0x8FE34800u
 /* S-05.031: where the display DMA reads a frame from at the hand-over.
  * The boot path leaves the logo there (board/ui/display.c, S-05.016): an OS draws
  * its first frame over what it finds there. Inside DISK1, which only held mode uses. */

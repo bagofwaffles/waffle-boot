@@ -42,7 +42,7 @@ enum s15_screen {
 	S15_SCR_LOGO_DONE,  /* a save's or a removal's result: digit 8 alone acts */
 	S15_SCR_NONE,       /* before held mode's first screen */
 	S15_SCR_APPROVE,    /* the host link's approval: the unit's keys alone */
-	S15_SCR_DISPLAY,    /* Settings' 3: the color and the boot logo */
+	S15_SCR_DISPLAY,    /* Settings' 3: the scheme and the boot logo */
 	S15_SCR_OS_FILES,   /* S-15.203: the OS files of /yaffs2/os */
 	S15_SCR_OS_FILE,    /* S-15.204: one of them and what it can do */
 	S15_SCR_OS_DONE,    /* S-15.205: a removal's result: digit 8 alone acts */
@@ -392,13 +392,15 @@ struct s15_menu {
 
 	/* Settings: S-15.170, S-15.173 */
 	bool dev_mode;             /* S-15.172: the menu, the serial port */
-	bool color;
+	uint8_t scheme;            /* S-15.173: enum ui_scheme */
 	bool mtp_macos;            /* S-15.174 */
 	bool start_menu;           /* S-15.175 */
 	bool host_link;            /* the host link answers */
 	bool host_no_hold;         /* S-15.202: approved with no hold, this start */
 	bool power_confirm;        /* S-15.210 */
 	uint8_t auto_off;          /* S-15.211: minutes, 0 for off */
+	uint8_t text_size;         /* S-15.220: the view's, enum ui_text_size */
+	bool compact;              /* S-15.221: the view's row spacing Compact */
 
 	/* S-15.206, S-15.207: the trusted key */
 	bool key_set;              /* one is stored */
@@ -453,6 +455,7 @@ struct s15_menu {
 	struct s15_os_files osf;
 	bool osf_read;             /* the list was read */
 	unsigned osf_at;           /* the file shown, its place */
+	bool osf_main;             /* opened from the main screen: 8 goes back there */
 	char osf_path[sizeof S15_OS_DIR + S15_OS_NAME_MAX];
 
 	/* developer menu */
@@ -597,6 +600,44 @@ void s15_menu_render(struct s15_menu *m, const struct s15_geometry *g,
 void s15_menu_frame(const struct s15_menu *m, struct s15_frame *f);
 /* A counter that changes whenever the frame's content changes. */
 uint32_t s15_menu_changes(const struct s15_menu *m);
+
+/* ---- for the view (waffle/ui/view.h) ------------------------------- */
+
+/* What a key down of digit (1 to 8), the unit's own and no knob click,
+ * would arm on the screen shown now; S15_ARM_NONE when it would start no
+ * hold. Nothing changes. */
+enum s15_arm s15_menu_arm_of(const struct s15_menu *m, unsigned digit);
+/*
+ * The view's tabs: between Main Menu, Settings and System alone, and only
+ * when the digit keys could move there now (no hold armed, not busy, no
+ * key test, keys not held). Does what those keys do: from Settings or
+ * System, 8 back to Main Menu first, then Main Menu's 2 or 5. False, and
+ * nothing changed, otherwise; true at once for the screen shown.
+ */
+bool s15_menu_goto(struct s15_menu *m, enum s15_screen s);
+/*
+ * S-15.218: the view's scheme picker kept a scheme (enum ui_scheme) on the
+ * Display screen: set and saved as the Color scheme item's key sets and
+ * saves one, nothing written when it is the one in force. Only where that
+ * key would act now (no hold armed, not busy, no key test, keys not held)
+ * and for a scheme in range; false, and nothing changed, otherwise.
+ */
+bool s15_menu_set_scheme(struct s15_menu *m, unsigned scheme);
+/*
+ * S-15.203 for the view's main screen: the OS files read into m->osf (and
+ * m->osf_read set) as the OS Files screen reads them, with the main screen
+ * left as it is. Only on the main screen where its keys would act now and
+ * the board lists OS files; false, and nothing read, otherwise.
+ */
+bool s15_menu_os_files_scan(struct s15_menu *m);
+/*
+ * S-15.204 from the main screen: the OS File screen of the file at list
+ * place `place` (from 0) of the last scan, as the OS Files screen's digit
+ * opens it, with 8 and the results of its actions going back to the main
+ * screen. Only on the main screen where its keys would act now, with the
+ * list read and place in it; false, and nothing changed, otherwise.
+ */
+bool s15_menu_os_file(struct s15_menu *m, unsigned place);
 
 /* ---- S-15.190, S-05.033: continue to the OS, at a host's request -- */
 

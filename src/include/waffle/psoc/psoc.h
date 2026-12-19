@@ -42,6 +42,11 @@
 #define S07_LOG_POWER_SETTINGS 14	/* S-07.090: a: the 0xA1's p<<16|c<<8|m (0x10000: short,
 					 * 0x20000: no answer, not supported), b: the 0xA0's */
 
+/* S-07.091: knobs 1 to S07_KNOBS; a knob's counts not yet taken stay
+ * within +-S07_KNOB_LIMIT */
+#define S07_KNOBS 4u
+#define S07_KNOB_LIMIT 32767
+
 /* S-07.089: whether the PSoC keeps the power settings */
 #define S07_POWER_UNKNOWN 0u
 #define S07_POWER_SUPPORTED 1u
@@ -124,6 +129,10 @@ struct s07_psoc {
 	bool power_pause_sent;		/* the last p sent */
 	unsigned power_pauses;		/* jobs under way (s07_power_pause()) */
 	uint8_t power_q, power_qn;	/* the answers due, in order: bit set for a read */
+
+	/* S-07.091: each knob's counts not yet taken, signed, within
+	 * +-S07_KNOB_LIMIT */
+	int32_t knob[S07_KNOBS];
 
 	/* S-07.045 key test */
 	bool key_test;
@@ -263,6 +272,15 @@ static inline uint32_t s07_gauge_mah(uint16_t v)
 {
 	return (uint32_t)v / 2u;
 }
+
+/*
+ * S-07.091: the whole steps knob (1 to device.knob.count) turned since the
+ * last take, clockwise positive: its counts over device.knob.counts_per_step,
+ * rounded toward zero. The counts taken are cleared, the rest kept. 0 for a
+ * knob the device does not have. Counts arrive whenever the PSoC's messages
+ * are handled; a take before a screen starts using them drops older turns.
+ */
+int s07_knob_take(struct s07_psoc *p, unsigned knob);
 
 /* S-07.070: 0x97 {DE AD BE EF} before a soft reboot. */
 void s07_reset_request(struct s07_psoc *p);

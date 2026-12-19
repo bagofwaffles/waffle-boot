@@ -78,6 +78,8 @@ void s13c_begin(struct s13c_panel *p, const struct s13c_bus *bus,
 	p->select_due = false;
 	p->id_valid = false;
 	p->te_misses = 0;
+	p->te.seen = false;
+	p->te.period_us = 0;
 	p->path = s13c_reset_decide(xmod, ymod, pa8,
 				    (uint32_t)wb_udiv64(now_us(p), 1000u), &hs);
 
@@ -125,6 +127,8 @@ void s13c_adopt(struct s13c_panel *p, const struct s13c_bus *bus,
 	p->select_due = true;
 	p->id_valid = false;
 	p->te_misses = 0;
+	p->te.seen = false;
+	p->te.period_us = 0;
 	p->state = S13C_ON;
 }
 
@@ -342,6 +346,47 @@ bool s13c_frame_stop(struct s13c_panel *p)
 	return !s13c_frame_busy(p);
 }
 
+/*
+ * A TE rising edge seen at t: the phase, and the period from the last edge
+ * when t is a whole number of periods after it (at most two while no period
+ * is measured, which the nominal one tells apart across S-13c.018's range).
+ */
+static void te_seen(struct s13c_panel *p, uint64_t t)
+{
+	struct s13c_te *te = &p->te;
+
+	if (te->seen && t > te->edge_us && t - te->edge_us <= 4u * S13C_TE_PERIOD_MAX_US) {
+		const uint32_t dt = (uint32_t)(t - te->edge_us);
+		const uint32_t guess = te->period_us != 0u ? te->period_us : S13C_TE_PERIOD_NOM_US;
+		const uint32_t n = (dt + guess / 2u) / guess;
+
+		if (n >= 1u && (n <= 2u || te->period_us != 0u)) {
+			const uint32_t s = dt / n;
+
+			if (s >= S13C_TE_PERIOD_MIN_US && s <= S13C_TE_PERIOD_MAX_US)
+				te->period_us = te->period_us == 0u ? s :
+						te->period_us - te->period_us / 4u + s / 4u;
+		}
+	}
+	te->edge_us = t;
+	te->seen = true;
+}
+
+/* RAMWR and the frame's bytes from buf, in the background. */
+static int frame_go(struct s13c_panel *p, const uint8_t *buf)
+{
+	const struct s13c_bus *b = p->bus;
+
+	claim(p);
+	b->cmd(b->ctx, S13C_RAMWR);
+	p->boot_frame = false;
+	p->frame_us = now_us(p);
+	if (b->frame_start(b->ctx, buf, S13C_FRAME_BYTES) != 0)
+		return S13C_ERR_BUS;
+	p->frame = true;
+	return S13C_OK;
+}
+
 int s13c_frame(struct s13c_panel *p, const uint8_t *buf, bool paced)
 {
 	const struct s13c_bus *b = p->bus;
@@ -356,13 +401,55 @@ int s13c_frame(struct s13c_panel *p, const uint8_t *buf, bool paced)
 		return rc;
 	if (paced && b->te_wait(b->ctx, S13C_TE_TIMEOUT_US) != 0)
 		{ p->te_misses++; OPXY_TESTOS(opxy_testos_display_timeout("te rising edge (S-13c.017)", S13C_TE_TIMEOUT_US);) }	/* S-13c.017: sent without TE; the test OS logs it */
-	claim(p);
-	b->cmd(b->ctx, S13C_RAMWR);
-	p->boot_frame = false;
-	if (b->frame_start(b->ctx, buf, S13C_FRAME_BYTES) != 0)
-		return S13C_ERR_BUS;
-	p->frame = true;
-	return S13C_OK;
+	else if (paced)
+		te_seen(p, now_us(p));
+	return frame_go(p, buf);
+}
+
+uint64_t s13c_te_next(const struct s13c_panel *p, uint64_t now)
+{
+	const struct s13c_te *te = &p->te;
+	uint64_t k;
+
+	if (!te->seen || te->period_us == 0u || now < te->edge_us ||
+	    now - te->edge_us > S13C_TE_KEEP_US)
+		return 0;
+	k = (uint64_t)((uint32_t)(now - te->edge_us) / te->period_us) + 1u;
+	return te->edge_us + k * te->period_us;
+}
+
+int s13c_frame_edge(struct s13c_panel *p, const uint8_t *buf)
+{
+	const struct s13c_bus *b = p->bus;
+	uint32_t bound = S13C_TE_TIMEOUT_US;
+	uint64_t now, next;
+
+	if (p->state != S13C_ON)
+		return S13C_ERR_STATE;
+	now = now_us(p);
+	if (s13c_frame_busy(p)) {
+		/* S-13c.017, S-13c.024: a send that has not ended is stopped */
+		if (now - p->frame_us < S13C_FRAME_TIMEOUT_US)
+			return S13C_LATER;
+		if (!s13c_frame_stop(p))
+			return S13C_ERR_BUS;
+	}
+	next = s13c_te_next(p, now);
+	if (next != 0u) {
+		if (next - now > S13C_TE_EARLY_US)
+			return S13C_LATER;
+		bound = (uint32_t)(next - now) + S13C_TE_LATE_US;
+	}
+	if (b->te_wait(b->ctx, bound) == 0) {
+		te_seen(p, now_us(p));
+	} else if (next != 0u) {
+		p->te.seen = false;	/* not where predicted: wait whole next time */
+		return S13C_LATER;
+	} else {
+		p->te_misses++;		/* S-13c.017: sent without TE */
+		OPXY_TESTOS(opxy_testos_display_timeout("te rising edge (S-13c.017)", S13C_TE_TIMEOUT_US);)
+	}
+	return frame_go(p, buf);
 }
 
 int s13c_boot_frame(struct s13c_panel *p,

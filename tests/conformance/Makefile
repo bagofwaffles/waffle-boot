@@ -83,7 +83,8 @@ H_s10a_SRCS := src/core/usb/desc.c src/core/usb/ch9.c src/core/usb/msc_scsi.c sr
 H_s10b_SRCS := src/core/mtp/mtp.c src/core/util/div64.c src/core/mtp/text.c src/core/boot/records.c src/core/host/text.c src/core/install/common.c \
 	src/core/util/version.c
 H_s13c_SRCS := src/core/display/panel.c src/core/util/div64.c src/core/display/draw.c src/core/display/font.c src/core/ui/console.c src/core/ui/lines.c \
-	src/core/ui/prompt.c src/core/log/log.c src/core/log/line.c src/core/boot/revisions.c src/core/install/common.c src/core/util/version.c
+	src/core/ui/prompt.c src/core/log/log.c src/core/log/line.c src/core/boot/revisions.c src/core/install/common.c src/core/util/version.c \
+	src/core/ui/gfx.c src/core/ui/icons.c src/core/display/font_inter.c
 # The front's start and recovery (src/front/'s portable code) and the model
 # PSoC's S-06 framing.
 H_s13cf_SRCS := src/front/start/start.c src/front/recovery/recovery.c src/front/recovery/screen.c \

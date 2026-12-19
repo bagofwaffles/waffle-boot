@@ -2049,11 +2049,66 @@ SET_PAGES = SECTOR // PAGE                   # 16
 SET_SLOT_MAX = SLOT_MAX - 2 * SECTOR         # 0x76000: S-02.099, S-02.104
 SET_SECTOR = tuple(SLOT[k] + SET_SLOT_MAX for k in (0, 1))   # 0x86000, 0xfe000
 SET_FLAGS = ("developer_mode", "color", "mtp_macos", "start_in_boot_menu", "host_link_off")
-SET_DEFAULTS = 0x04                          # developer mode off, color off, MTP macOS, start in boot menu off,
-                                             # host link on (bit 4, 0x10, is payload byte 1's bit 0: off); the
-                                             # sector's own: the board then takes the color's by device (S-15.173)
+SET_DEFAULTS = 0x04 | 2 << 22 | 1 << 24       # developer mode off, color off, MTP macOS, start in boot menu off,
+                                             # host link on (bit 4, 0x10, is payload byte 1's bit 0: off), the
+                                             # text size Large and the row spacing Compact (S-02.118, S-02.119;
+                                             # a record of them has byte 1); the sector's own: the board then
+                                             # takes the color's by device (S-15.173)
 SET_CONFIRM = 0x20                           # S-02.115: Confirm power-on on (payload byte 3 + L is 1)
 SET_AUTO_OFF = (15, 30, 60)                 # S-02.115: Auto-off's minutes, in flags bits 8 to 15; 0 off
+SET_SCHEMES = ("by_color", "paper", "night")  # S-02.116: byte 0's bits 4 and 5, in flags bits 16 and 17
+SET_SCHEMES2 = ("none", "ember", "moss", "glacier", "phosphor", "grape", "cobalt", "copper", "neon", "slate",
+                "dune", "sakura", "mint")    # S-02.117: byte 1's bits 1 to 4, in flags bits 18 to 21
+SET_SIZES = ("normal", "small", "large")     # S-02.118: byte 1's bits 5 and 6, in flags bits 22 and 23
+SET_COMPACT = 1 << 24                        # S-02.119: the row spacing Compact, byte 1's bit 7
+
+
+def set_byte0(flags):
+    """S-02.096, S-02.116: the flag byte a writer writes: bits 0 to 3, the scheme's field (0 to 2; any other
+    written as 0) in bits 4 and 5, bits 6 and 7 clear."""
+    field = (flags >> 16) & 3
+    return (flags & 0x0F) | ((field if field < len(SET_SCHEMES) else 0) << 4)
+
+
+def set_byte1(flags):
+    """S-02.096, S-02.117 to S-02.119: payload byte 1 a writer writes: bit 0 the host link off, bits 1 to 4
+    a scheme past Night (1 to 12; any other written as 0), bits 5 and 6 the text size (0 to 2; 3 written as
+    0), bit 7 the row spacing Compact."""
+    s2 = (flags >> 18) & 0x0F
+    sz = (flags >> 22) & 3
+    return ((0x01 if flags & 0x10 else 0) | ((s2 if s2 < len(SET_SCHEMES2) else 0) << 1) |
+            ((sz if sz < len(SET_SIZES) else 0) << 5) | (0x80 if flags & SET_COMPACT else 0))
+
+
+def set_compact_of(page):
+    """S-02.119: the flags bit 24 a valid record gives: byte 1's bit 7, no byte 1 reading as 0 (Normal)."""
+    if int.from_bytes(page[6:8], "little") < 2:
+        return 0
+    return SET_COMPACT if page[SET_HEADER + 1] & 0x80 else 0
+
+
+def set_size_of(page):
+    """S-02.118: the flags bits 22 and 23 a valid record gives: byte 1's bits 5 and 6, 3 or no byte 1
+    reading as 0 (Normal)."""
+    if int.from_bytes(page[6:8], "little") < 2:
+        return 0
+    sz = (page[SET_HEADER + 1] >> 5) & 3
+    return (sz if sz < len(SET_SIZES) else 0) << 22
+
+
+def set_look2_of(page):
+    """S-02.117: the flags bits 18 to 21 a valid record gives: byte 1's bits 1 to 4, 13 to 15 or no byte 1
+    reading as 0."""
+    if int.from_bytes(page[6:8], "little") < 2:
+        return 0
+    s2 = (page[SET_HEADER + 1] >> 1) & 0x0F
+    return (s2 if s2 < len(SET_SCHEMES2) else 0) << 18
+
+
+def set_look_of(b0):
+    """S-02.116: the look's flags bits a flag byte gives: the field 3 reads as 0, bits 6 and 7 are ignored."""
+    field = (b0 >> 4) & 3
+    return (field if field < len(SET_SCHEMES) else 0) << 16
 
 
 def set_power(flags):
@@ -2072,11 +2127,11 @@ def set_record(flags, stamp, payload=None, version=1, length=None, magic=SET_MAG
         pl = payload
     elif confirm or minutes:
         k = key or b""
-        pl = bytes([flags & 0x0F, 0x01 if flags & 0x10 else 0x00, len(k)]) + k + bytes([int(confirm), minutes])
+        pl = bytes([set_byte0(flags), set_byte1(flags), len(k)]) + k + bytes([int(confirm), minutes])
     elif key is not None:
-        pl = bytes([flags & 0x0F, 0x01 if flags & 0x10 else 0x00, len(key)]) + key
+        pl = bytes([set_byte0(flags), set_byte1(flags), len(key)]) + key
     else:
-        pl = bytes([flags & 0x0F]) + (b"\x01" if flags & 0x10 else b"")
+        pl = bytes([set_byte0(flags)]) + (bytes([set_byte1(flags)]) if set_byte1(flags) else b"")
     n = len(pl) if length is None else length
     head = magic + version.to_bytes(2, "little") + n.to_bytes(2, "little") + stamp.to_bytes(4, "little") + pl
     c = zlib.crc32(head) if crc is None else crc
@@ -2097,7 +2152,8 @@ def set_decode(page, stamp):
     if int.from_bytes(page[8:12], "little") != stamp:
         return None, "stamp"
     host_off = 0x10 if n >= 2 and page[SET_HEADER + 1] & 0x01 else 0
-    return (page[SET_HEADER] & 0x0F) | host_off | set_power_of(page), "valid"
+    return ((page[SET_HEADER] & 0x0F) | host_off | set_power_of(page) | set_look_of(page[SET_HEADER]) |
+            set_look2_of(page) | set_size_of(page) | set_compact_of(page)), "valid"
 
 
 def set_power_of(page):
@@ -2292,11 +2348,23 @@ def settings_sector():
     longest = set_record(0, st, payload=bytes([0x0B]) + bytes((i * 7) & 0xFF for i in range(SET_MAX_PAYLOAD - 1)))
     key16, key32 = b"waffle bench key", b" " + bytes(range(0x60, 0x7E)) + b"~"   # 16 and 32 bytes
     with_key = set_record(0x05, st, key=key16)
-    records = [("defaults", dflt), ("all_on", allon), ("start_in_boot_menu", menu), ("developer_mode", dev),
+    records = [("defaults", dflt), ("normal_look", set_record(0x04, st)), ("all_on", allon), ("start_in_boot_menu", menu), ("developer_mode", dev),
                ("longer_unknown_bytes", longer), ("longest", longest), ("key16", with_key),
                ("key32_host_link_off", set_record(0x15, st, key=key32)),
                ("power_both", set_record(0x05 | SET_CONFIRM | 30 << 8, st)),
-               ("power_with_key", set_record(0x05 | SET_CONFIRM | 30 << 8, st, key=key16))]
+               ("power_with_key", set_record(0x05 | SET_CONFIRM | 30 << 8, st, key=key16)),
+               ("look_paper", set_record(0x07 | 1 << 16, st)),
+               ("look_night_host_link_off", set_record(0x17 | 2 << 16, st)),
+               ("look_with_key_and_power", set_record(0x05 | 1 << 16 | SET_CONFIRM | 60 << 8, st, key=key16)),
+               ("look_ember", set_record(0x07 | 1 << 18, st)),
+               ("look_mint_host_link_off", set_record(0x17 | 12 << 18, st)),
+               ("look_dune_with_key", set_record(0x07 | 10 << 18, st, key=key16)),
+               ("size_small", set_record(0x07 | 1 << 22, st)),
+               ("size_large_host_link_off_mint", set_record(0x17 | 2 << 22 | 12 << 18, st)),
+               ("size_large_with_key", set_record(0x07 | 2 << 22, st, key=key16)),
+               ("compact", set_record(0x07 | SET_COMPACT, st)),
+               ("compact_large_host_link_off", set_record(0x17 | SET_COMPACT | 2 << 22, st)),
+               ("compact_with_key", set_record(0x07 | SET_COMPACT, st, key=key16))]
     # reads: (name, the sector, its stamp) -> flags and the page that gave them
     full = {i: set_record(i & 0x0F, st) for i in range(SET_PAGES)}
     reads = [
@@ -2356,6 +2424,37 @@ def settings_sector():
         ("power_bad_key_bytes", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x10" + key16[:15] +
                                                                      b"\x7f\x01\x0f")})),
         ("power_bytes_after", set_sector_of({0: set_record(0, st, payload=b"\x05\x00\x00\x01\x3c\xff\x00")})),
+        # S-02.116: the look in byte 0's bits 4 and 5; bit 6, reserved, is ignored
+        ("look_paper", set_sector_of({0: set_record(0x07 | 1 << 16, st)})),
+        ("look_night", set_sector_of({0: set_record(0x05 | 2 << 16, st)})),
+        ("look_bit_6", set_sector_of({0: set_record(0, st, payload=b"\x47")})),
+        ("look_night_bit_6_host_link_off", set_sector_of({0: set_record(0, st, payload=b"\x67\x01")})),
+        ("look_with_key_and_power", set_sector_of({0: set_record(0x05 | 1 << 16 | SET_CONFIRM | 15 << 8, st,
+                                                                 key=key16)})),
+        ("look_field_3", set_sector_of({0: set_record(0, st, payload=b"\x37")})),
+        ("look_bit_7", set_sector_of({0: set_record(0, st, payload=b"\xa5")})),
+        ("look_then_none", set_sector_of({0: set_record(0x07 | 2 << 16, st), 1: dev})),
+        # S-02.117: a scheme past Night in byte 1's bits 1 to 4; 13 to 15 read as none
+        ("look_ember", set_sector_of({0: set_record(0x07 | 1 << 18, st)})),
+        ("look_glacier_host_link_off", set_sector_of({0: set_record(0, st, payload=b"\x06\x07")})),
+        ("look_mint_with_power", set_sector_of({0: set_record(0x05 | 12 << 18 | SET_CONFIRM, st)})),
+        ("look_byte1_13", set_sector_of({0: set_record(0, st, payload=b"\x26\x1a")})),
+        ("look_byte1_15_bits_5_to_7", set_sector_of({0: set_record(0, st, payload=b"\x06\xfe")})),
+        # S-02.118: the text size in byte 1's bits 5 and 6; 3 reads as Normal
+        ("size_small", set_sector_of({0: set_record(0x07 | 1 << 22, st)})),
+        ("size_large", set_sector_of({0: set_record(0, st, payload=b"\x06\x40")})),
+        ("size_large_with_power", set_sector_of({0: set_record(0x05 | 2 << 22 | SET_CONFIRM, st)})),
+        ("size_3", set_sector_of({0: set_record(0, st, payload=b"\x06\x60")})),
+        ("size_small_compact", set_sector_of({0: set_record(0, st, payload=b"\x06\xa3")})),
+        ("size_no_byte1", set_sector_of({0: set_record(0, st, payload=b"\x06")})),
+        ("size_then_none", set_sector_of({0: set_record(0x07 | 2 << 22, st), 1: dev})),
+        # S-02.119: the row spacing in byte 1's bit 7; no byte 1 reads as Normal
+        ("compact", set_sector_of({0: set_record(0x07 | SET_COMPACT, st)})),
+        ("compact_small_mint", set_sector_of({0: set_record(0x07 | SET_COMPACT | 1 << 22 | 12 << 18, st)})),
+        ("compact_with_power", set_sector_of({0: set_record(0x05 | SET_COMPACT | SET_CONFIRM, st)})),
+        ("compact_byte1_80", set_sector_of({0: set_record(0, st, payload=b"\x06\x80")})),
+        ("compact_no_byte1", set_sector_of({0: set_record(0, st, payload=b"\x06")})),
+        ("compact_then_none", set_sector_of({0: set_record(0x07 | SET_COMPACT, st), 1: dev})),
     ]
     for k in range(len(menu)):                      # a torn program: the first k bytes on page 1, page 0 older
         reads.append(("torn_%d" % k, set_sector_of({0: dflt, 1: menu[:k]})))
@@ -2428,7 +2527,27 @@ def settings_sector():
                 ("power_same", set_sector_of({0: dflt, 1: set_record(pw, st)}), pw, None),
                 ("power_with_key", set_sector_of({0: set_record(0x07, st, key=key16)}), pw, key16),
                 ("power_off", set_sector_of({0: set_record(pw, st)}), 0x07, None),
-                ("power_auto_off_only", set_sector_of({0: dflt}), 0x07 | 60 << 8, None)):
+                ("power_auto_off_only", set_sector_of({0: dflt}), 0x07 | 60 << 8, None),
+                # S-02.116: the look saved, again, and back to the color bit's
+                ("look", set_sector_of({0: dflt}), 0x07 | 1 << 16, None),
+                ("look_same", set_sector_of({0: dflt, 1: set_record(0x07 | 1 << 16, st)}), 0x07 | 1 << 16, None),
+                ("look_off", set_sector_of({0: set_record(0x07 | 2 << 16, st)}), 0x07, None),
+                # S-02.117: a scheme past Night saved, again, and back to none
+                ("look2", set_sector_of({0: dflt}), 0x07 | 5 << 18, None),
+                ("look2_same", set_sector_of({0: dflt, 1: set_record(0x07 | 5 << 18, st)}), 0x07 | 5 << 18, None),
+                ("look2_off", set_sector_of({0: set_record(0x07 | 5 << 18, st)}), 0x07, None),
+                # S-02.118: a text size saved, again, and back to Normal
+                ("size", set_sector_of({0: dflt}), 0x07 | 2 << 22, None),
+                ("size_same", set_sector_of({0: dflt, 1: set_record(0x07 | 2 << 22, st)}), 0x07 | 2 << 22, None),
+                ("size_off", set_sector_of({0: set_record(0x07 | 1 << 22, st)}), 0x07, None),
+                # S-02.119: Compact saved, again, and back to Normal
+                ("compact", set_sector_of({0: dflt}), 0x07 | SET_COMPACT, None),
+                ("compact_same", set_sector_of({0: dflt, 1: set_record(0x07 | SET_COMPACT, st)}),
+                 0x07 | SET_COMPACT, None),
+                ("compact_off", set_sector_of({0: set_record(0x07 | SET_COMPACT, st)}), 0x07, None),
+                # S-02.118, S-02.119: the defaults saved keep Large and Compact in byte 1
+                ("defaults", set_sector_of({}), SET_DEFAULTS, None),
+                ("defaults_after_normal", set_sector_of({0: set_record(0x04, st)}), SET_DEFAULTS, None)):
             ops, after, used = set_save_ops(slot, sec, flags, st, key=key)
             saves.append({"name": name, "slot": slot, "stamp": "0x%08x" % st, "flags": flags,
                           "before": set_hex_pages(sec), "before_pattern": None,
@@ -2474,6 +2593,10 @@ def settings_sector():
         "max_payload": SET_MAX_PAYLOAD, "flag_bits": list(SET_FLAGS), "defaults": SET_DEFAULTS,
         "power_flags": {"confirm_power_on": SET_CONFIRM, "auto_off_minutes": "bits 8 to 15",
                         "auto_off_choices": list(SET_AUTO_OFF)},
+        "look_flags": {"scheme_field": "bits 16 and 17", "scheme_values": list(SET_SCHEMES),
+                       "scheme2_field": "bits 18 to 21", "scheme2_values": list(SET_SCHEMES2),
+                       "size_field": "bits 22 and 23", "size_values": list(SET_SIZES),
+                       "compact_flag": SET_COMPACT},
         "sectors": [{"slot": k, "start": "0x%05x" % SET_SECTOR[k], "end": "0x%05x" % (SET_SECTOR[k] + SECTOR)}
                     for k in (0, 1)],
         "slot_max_length": "0x%x" % SET_SLOT_MAX,

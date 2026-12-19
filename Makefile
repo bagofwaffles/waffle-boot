@@ -451,12 +451,14 @@ check/leak:
 	$(PYTHON) -I -B tools/leak-check.py tree
 
 # Generated sources match their generators: the display font from the
-# vendored Spleen BDF, quickly. The vector files of tests/oracle/:
-# tools/regen.py --check, in tools/conformance.sh.
+# vendored Spleen BDF and the smooth faces from the Inter glyph files,
+# quickly. The vector files of tests/oracle/: tools/regen.py --check, in
+# tools/conformance.sh.
 .PHONY: check/generated
 check/generated:
 	$(PYTHON) -I -B tools/bdf2c.py
 	$(PYTHON) -I -B tools/bdf2c.py --front
+	$(PYTHON) -I -B tools/gray2c.py
 
 $(VECTORS)/.stamp: tests/vectors/export.py $(shell find tests/oracle -name '*.py' -o -name '*.json' -o -name '*.bin')
 	@rm -rf $(VECTORS)

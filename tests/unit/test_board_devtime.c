@@ -160,6 +160,7 @@ static struct s09_slave sl;
 static uint8_t *vol, *vol_before;
 static unsigned reqs[256];		/* requests by command */
 static unsigned wrote;			/* writes the volume took */
+static unsigned write_ink;		/* write requests whose payload was not all zeros */
 
 static int32_t st_emmc(void *c, uint8_t cmd, uint32_t a0, uint32_t a1,
 		       uint8_t *data, uint32_t n)
@@ -305,6 +306,12 @@ static void lb_select(void *c, bool on)
 
 		if (lb.req[0] != S09_PULL && lb.req[0] != S09_POLL)
 			reqs[lb.req[0]]++;
+		if (lb.req[0] == S09_WRITE)
+			for (size_t i = S09_HDR; i + S09_CHECK_LEN < k && i < lb.req_n; i++)
+				if (lb.req[i] != 0u) {
+					write_ink++;
+					break;
+				}
 		s09_slave_request(&sl, lb.req, k < lb.req_n ? k : lb.req_n);
 	}
 	lb.sel = on;
@@ -511,6 +518,7 @@ static void test_extract(void)
 	memcpy(vol_before, vol, VOL_LEN);
 	memset(reqs, 0, sizeof(reqs));
 	wrote = 0;
+	write_ink = 0;
 	lb.quad_sends = 0;
 
 	memset(reply, 0xEE, sizeof(reply));
@@ -552,8 +560,8 @@ static void test_extract(void)
 	      le32(batch(OPXY_PROBE_STAT) + 12) == 0u,
 	      "extract: the stats answered (%u)", le32(batch(OPXY_PROBE_STAT) + 12));
 	CHECK(reqs[S09_WRITE] == OPXY_PROBE_N && reqs[S09_STAT] == OPXY_PROBE_N &&
-	      all_reqs() == 2u * OPXY_PROBE_N && wrote == 0u,
-	      "extract: no request but the batches, no write taken (%u)",
+	      all_reqs() == 2u * OPXY_PROBE_N && wrote == 0u && write_ink == 0u,
+	      "extract: no request but the batches, zeros, no write taken (%u)",
 	      all_reqs());
 	CHECK(!memcmp(before, disk, (size_t)DISK_SECTORS * 512u),
 	      "extract: the disk is as it was");

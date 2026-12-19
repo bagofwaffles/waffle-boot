@@ -647,13 +647,15 @@ static void settings_changed(struct s15_menu *m)
 	enum s15_store_save r = S15_STORE_SAVED;
 
 	s.dev_mode = m->dev_mode;
-	s.color = m->color;
+	s.scheme = m->scheme;
 	s.mtp_macos = m->mtp_macos;
 	s.start_menu = m->start_menu;
 	s.host_link = m->host_link;
 	s.key_set = m->key_set;		/* the board keeps the key itself (S-02.114) */
 	s.power_confirm = m->power_confirm;
 	s.auto_off = m->auto_off;
+	s.text_size = m->text_size;
+	s.compact = m->compact;
 	if (m->env->settings_save != NULL && !m->host_event) {
 		now = s;
 		r = m->env->settings_save(m->env->ctx, &s, &now);
@@ -725,29 +727,81 @@ static void settings_key(struct s15_menu *m, unsigned key)
 	}
 }
 
-/* ---- the display: the color and the boot logo ---------------------- */
+/* ---- the display: the look and the boot logo ------------------------ */
 
-/* S-15.177: Settings' 3: the color (S-15.173), set here and saved as
- * Settings' items are, and the boot logo's item (S-02.112) on digit 6;
- * 8 back to Settings. */
+/* S-15.220: the text sizes' names, by enum ui_text_size, and the order
+ * digit 7 steps through */
+static const char *const size_names[UI_SIZE_COUNT] = { "Normal", "Small", "Large" };
+static const uint8_t size_steps[UI_SIZE_COUNT] = { UI_SIZE_SMALL, UI_SIZE_NORMAL, UI_SIZE_LARGE };
+
+/* S-15.177: Settings' 3: the color scheme (S-15.173) on digit 3, set here
+ * and saved as Settings' items are, the row spacing (S-15.221) on digit 5,
+ * the boot logo's item (S-02.112) on digit 6, the text size (S-15.220) on
+ * digit 7; 8 back to Settings. */
 static void open_display(struct s15_menu *m)
 {
+	struct s15_buf b;
+
 	enter(m, S15_SCR_DISPLAY, "Display");
 	blank(m);
-	sline(m, S15_ST_ITEM, m->color ? "3 Color\tOn" :      /* S-15.173 */
-					  "3 Color\tOff");
+	s15_buf_init(&b);
+	s15_buf_str(&b, "3 Color scheme\t");
+	s15_buf_str(&b, ui_scheme_name((enum ui_scheme)m->scheme));
+	sline(m, S15_ST_ITEM, b.s);
+	sline(m, S15_ST_ITEM, m->compact ? "5 Row spacing\tCompact" : "5 Row spacing\tNormal");
 	logo_item(m);
+	s15_buf_init(&b);
+	s15_buf_str(&b, "7 Text size\t");
+	s15_buf_str(&b, size_names[m->text_size < UI_SIZE_COUNT ? m->text_size : UI_SIZE_NORMAL]);
+	sline(m, S15_ST_ITEM, b.s);
 	blank(m);
 	sline(m, S15_ST_BACK, "8 Back to Settings");
+}
+
+/* S-15.173: the scheme dir steps from the one in force, in the order of
+ * enum ui_scheme, Amber, Mono, Paper, Night and the twelve after them. */
+static void step_scheme(struct s15_menu *m, int dir)
+{
+	const unsigned n = UI_SCHEME_COUNT, at = m->scheme < n ? m->scheme : 0u;
+
+	m->scheme = (uint8_t)((at + (dir < 0 ? n - 1u : 1u)) % n);
+	m->changes++;   /* every pixel changes, not only the lines */
+	settings_changed(m);
+}
+
+/* S-15.220: the next text size in size order, Small, Normal, Large and
+ * round again */
+static void step_size(struct s15_menu *m)
+{
+	unsigned at = 0;
+
+	for (unsigned i = 0; i < UI_SIZE_COUNT; i++)
+		if (size_steps[i] == m->text_size)
+			at = i;
+	m->text_size = size_steps[(at + 1u) % UI_SIZE_COUNT];
+	m->changes++;   /* the view's every row moves */
+	settings_changed(m);
+}
+
+/* S-15.221: the row spacing, Normal or Compact */
+static void step_spacing(struct s15_menu *m)
+{
+	m->compact = !m->compact;
+	m->changes++;   /* the view's every row moves */
+	settings_changed(m);
 }
 
 static void display_key(struct s15_menu *m, unsigned key)
 {
 	switch (s15_digit(m->dev, key)) {
 	case 3:
-		m->color = !m->color;
-		m->changes++;   /* every pixel changes, not only the lines */
-		settings_changed(m);
+		step_scheme(m, 1);
+		break;
+	case 5:
+		step_spacing(m);
+		break;
+	case 7:
+		step_size(m);
 		break;
 	case 6:
 		if (m->env->logo_state != NULL && m->logo.state <= S15_LOGO_CUSTOM)
@@ -857,17 +911,23 @@ static void clear_settings(struct s15_menu *m)
 	switch (m->env->settings_clear(m->env->ctx)) {
 	case S15_STORE_SAVED:
 		s15_settings_defaults(&d, m->dev);
-		if (m->color != d.color)
+		if (m->scheme != d.scheme)
 			m->changes++;	/* every pixel changes, not only the lines */
 		m->dev_mode = d.dev_mode;
 		m->host_no_hold = false;	/* S-15.202 */
 		m->key_set = false;		/* S-02.114: the record is gone */
-		m->color = d.color;
+		m->scheme = d.scheme;
 		m->mtp_macos = d.mtp_macos;
 		m->start_menu = d.start_menu;
 		m->host_link = d.host_link;
 		m->power_confirm = d.power_confirm;
 		m->auto_off = d.auto_off;
+		if (m->text_size != d.text_size)
+			m->changes++;
+		m->text_size = d.text_size;
+		if (m->compact != d.compact)
+			m->changes++;
+		m->compact = d.compact;
 		if (has_power(m))	/* S-07.089 */
 			m->env->power_set(m->env->ctx, m->power_confirm, m->auto_off);
 		break;
@@ -1145,8 +1205,26 @@ static void draw_os_files(struct s15_menu *m)
 
 static void open_os_files(struct s15_menu *m)
 {
+	m->osf_main = false;
 	read_os_files(m);
 	draw_os_files(m);
+}
+
+/* Where an OS file's screens go back to: the list, or the main screen it
+ * was opened from. */
+static void os_files_back(struct s15_menu *m)
+{
+	if (m->osf_main) {
+		m->osf_main = false;
+		open_main(m);
+	} else {
+		open_os_files(m);
+	}
+}
+
+static const char *os_back_row(const struct s15_menu *m)
+{
+	return m->osf_main ? "8 Back to Main Menu" : "8 Back to OS Files";
 }
 
 /* The file shown, its name as a line shows it. */
@@ -1174,18 +1252,18 @@ static void draw_os_file(struct s15_menu *m, unsigned armed, unsigned after)
 	sline(m, S15_ST_DIM, b.s);
 	if (after == 0u)
 		blank(m);
-	if (armed == 1u)
-		held_item(m, 1u, "Install");
+	sline(m, S15_ST_ITEM, s15_os_once_item);
+	if (armed == 2u)
+		held_item(m, 2u, "Install");
 	else
 		sline(m, S15_ST_ITEM, s15_os_install_item);
-	sline(m, S15_ST_ITEM, s15_os_once_item);
-	if (armed == 5u)
-		held_item(m, 5u, "Remove");
+	if (armed == 3u)
+		held_item(m, 3u, "Remove");
 	else
 		sline(m, S15_ST_ITEM, s15_os_remove_item);
 	if (armed == 0u && after == 0u)
 		sline(m, S15_ST_DIM, s15_hold_line);
-	sline(m, S15_ST_BACK, "8 Back to OS Files");
+	sline(m, S15_ST_BACK, os_back_row(m));
 }
 
 /* S-15.203: a file's digit opens its screen. */
@@ -1210,7 +1288,8 @@ static void os_files_key(struct s15_menu *m, unsigned key)
 static void os_install(struct s15_menu *m)
 {
 	m->env->os_file(m->env->ctx, m->osf_path, m->osf_at);
-	os_write(m, m->osf_path, S15_SCR_OS_FILES);
+	os_write(m, m->osf_path, m->osf_main ? S15_SCR_MAIN : S15_SCR_OS_FILES);
+	m->osf_main = false;
 	m->env->os_file(m->env->ctx, NULL, 0u);
 }
 
@@ -1258,21 +1337,21 @@ static void os_remove(struct s15_menu *m)
 	sline(m, ok ? S15_ST_OK : S15_ST_ERROR, b.s);
 	sline(m, S15_ST_DIM, s15_os_kept);
 	blank(m);
-	sline(m, S15_ST_BACK, "8 Back to OS Files");
+	sline(m, S15_ST_BACK, os_back_row(m));
 }
 
-/* S-15.204: 1 and 5 start their holds, 2 restarts at once, 8 goes back. */
+/* S-15.204: 1 restarts at once, 2 and 3 start their holds, 8 goes back. */
 static void os_file_key(struct s15_menu *m, unsigned key)
 {
 	const unsigned d = s15_digit(m->dev, key);
 
 	if (d == 8u) {
-		open_os_files(m);
-	} else if (d == 2u) {
+		os_files_back(m);
+	} else if (d == 1u) {
 		os_boot_once(m);
-	} else if ((d == 1u || d == 5u) && !knob_click(m, key) && !m->host_event) {
+	} else if ((d == 2u || d == 3u) && !knob_click(m, key) && !m->host_event) {
 		draw_os_file(m, d, 0u);
-		hold_begin(m, d == 1u ? S15_ARM_OS_INSTALL : S15_ARM_OS_REMOVE, key);
+		hold_begin(m, d == 2u ? S15_ARM_OS_INSTALL : S15_ARM_OS_REMOVE, key);
 	}
 }
 
@@ -3094,7 +3173,7 @@ static void key_down(struct s15_menu *m, unsigned key)
 		break;
 	case S15_SCR_OS_DONE:
 		if (s15_digit(m->dev, key) == 8u)   /* S-15.205 */
-			open_os_files(m);
+			os_files_back(m);
 		break;
 	case S15_SCR_KEY:
 		key_screen_key(m, key);             /* S-15.206 */
@@ -3214,12 +3293,14 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->host_trusted = false;
 	m->offer_len = 0u;
 	wb_fill(m->offer, 0u, sizeof m->offer);
-	m->color = s15_color_default(dev);	/* S-15.173 */
+	m->scheme = (uint8_t)s15_scheme_default(dev);	/* S-15.173 */
 	m->mtp_macos = true;
 	m->start_menu = false;
 	m->host_link = true;
 	m->power_confirm = false;	/* S-15.210, S-15.211 */
 	m->auto_off = 0u;
+	m->text_size = UI_SIZE_LARGE;	/* S-15.220: s15_settings_defaults()'s */
+	m->compact = true;		/* S-15.221 */
 	m->approve = S15_APPROVE_NONE;
 	m->approve_back = S15_SCR_MAIN;
 	m->approve_ms = 0;
@@ -3237,6 +3318,8 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->npacks = 0;
 	m->pending = 0;
 	m->refused = false;
+	m->osf_read = false;
+	m->osf_main = false;
 	m->mtp = S15_MTP_OFF;
 	m->busy = false;
 	m->osw = S15_OSW_VIEW_NONE;
@@ -3262,6 +3345,128 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->transfer_total = 0;
 }
 
+/* ---- the view's queries and its tabs (waffle/ui/view.h) ------------- */
+
+/* Read from the key handlers above: the holds key_down() would begin. */
+enum s15_arm s15_menu_arm_of(const struct s15_menu *m, unsigned digit)
+{
+	if (m->screen == S15_SCR_NONE || m->keytest || m->hold ||
+	    m->armed != S15_ARM_NONE)
+		return S15_ARM_NONE;
+	switch (m->screen) {
+	case S15_SCR_SYSTEM:
+		return digit == 7u ? S15_ARM_RESET : S15_ARM_NONE;
+	case S15_SCR_FORMAT:
+		return digit == 1u ? S15_ARM_FORMAT : S15_ARM_NONE;
+	case S15_SCR_PACKS:
+		return digit >= 1u && digit <= 7u && digit <= m->npacks ?
+		       S15_ARM_PACK : S15_ARM_NONE;
+	case S15_SCR_OPTION:
+		return digit == 2u ? S15_ARM_OPTION : S15_ARM_NONE;
+	case S15_SCR_APPROVE:
+		return digit == 1u ? S15_ARM_APPROVE : S15_ARM_NONE;
+	case S15_SCR_LOGO:
+		return digit == 5u && m->logo.state == S15_LOGO_CUSTOM ?
+		       S15_ARM_LOGO_REMOVE : S15_ARM_NONE;
+	case S15_SCR_LOGO_VIEW:
+		return digit == 1u ? S15_ARM_LOGO_SAVE : S15_ARM_NONE;
+	case S15_SCR_OS_FILE:
+		return digit == 2u ? S15_ARM_OS_INSTALL :
+		       digit == 3u ? S15_ARM_OS_REMOVE : S15_ARM_NONE;
+	case S15_SCR_KEY:
+		if (digit == 1u && m->offer_len != 0u)
+			return S15_ARM_KEY_TRUST;
+		return digit == 5u && m->offer_len == 0u && m->key_set ?
+		       S15_ARM_KEY_FORGET : S15_ARM_NONE;
+	case S15_SCR_MAIN:
+	case S15_SCR_INFO:
+	case S15_SCR_SETTINGS:
+	case S15_SCR_FACTORY:
+	case S15_SCR_UPGRADE:
+	case S15_SCR_RESULT:
+	case S15_SCR_STARTING:
+	case S15_SCR_INFO2:
+	case S15_SCR_LOGO_DONE:
+	case S15_SCR_NONE:
+	case S15_SCR_DISPLAY:
+	case S15_SCR_OS_FILES:
+	case S15_SCR_OS_DONE:
+	case S15_SCR_WARN:
+	case S15_SCR_BRIDGE:
+	case S15_SCR_KEY_DONE:
+	case S15_SCR_BATTERY:
+	case S15_SCR_POWER:
+	default:
+		return S15_ARM_NONE;
+	}
+}
+
+/* S-15.218: Display's scheme set to one of them, changed and saved as its
+ * digit's key changes and saves it, only where that key would act now. */
+bool s15_menu_set_scheme(struct s15_menu *m, unsigned scheme)
+{
+	if (m->screen != S15_SCR_DISPLAY || m->keytest || m->hold || m->busy ||
+	    m->armed != S15_ARM_NONE || scheme >= UI_SCHEME_COUNT)
+		return false;
+	if (scheme == m->scheme)
+		return true;
+	m->scheme = (uint8_t)scheme;
+	m->changes++;   /* every pixel changes, not only the lines */
+	settings_changed(m);
+	return true;
+}
+
+/* Whether the main screen's keys would act now. */
+static bool main_idle(const struct s15_menu *m)
+{
+	return m->screen == S15_SCR_MAIN && !m->keytest && !m->hold && !m->busy &&
+	       m->armed == S15_ARM_NONE && has_os_files(m);
+}
+
+/* S-15.203 */
+bool s15_menu_os_files_scan(struct s15_menu *m)
+{
+	if (!main_idle(m))
+		return false;
+	read_os_files(m);
+	return true;
+}
+
+/* S-15.204 */
+bool s15_menu_os_file(struct s15_menu *m, unsigned place)
+{
+	if (!main_idle(m) || !m->osf_read || place >= m->osf.n ||
+	    !s15_os_file_path(&m->osf, place, m->osf_path, sizeof m->osf_path))
+		return false;
+	m->osf_at = place;
+	m->osf_main = true;
+	draw_os_file(m, 0u, 0u);
+	return true;
+}
+
+static bool tab_screen(enum s15_screen s)
+{
+	return s == S15_SCR_MAIN || s == S15_SCR_SETTINGS || s == S15_SCR_SYSTEM;
+}
+
+/* The digits' route: 8 back to Main Menu (open_main()), then Main Menu's 2
+ * or 5; Main Menu itself from Settings or System is their 8 alone. */
+bool s15_menu_goto(struct s15_menu *m, enum s15_screen s)
+{
+	if (!tab_screen(m->screen) || !tab_screen(s) || m->keytest || m->hold ||
+	    m->busy || m->armed != S15_ARM_NONE)
+		return false;
+	if (s == m->screen)
+		return true;
+	if (m->screen != S15_SCR_MAIN)
+		open_main(m);
+	if (s == S15_SCR_SETTINGS)
+		draw_settings(m);
+	else if (s == S15_SCR_SYSTEM)
+		open_system(m);
+	return true;
+}
+
 void s15_menu_keys_down(struct s15_menu *m, const uint8_t bitmap[(S15_NKEYS + 7u) / 8u])
 {
 	for (unsigned i = 0; i < sizeof m->down; i++)
@@ -3274,13 +3479,16 @@ void s15_menu_start(struct s15_menu *m)
 	/* S-15.172: the settings as this start read them; the board
 	 * fills the boot's values after s15_menu_init(). */
 	m->dev_mode = m->boot->settings.dev_mode;
-	m->color = m->boot->settings.color;          /* S-15.173 */
+	m->scheme = m->boot->settings.scheme;        /* S-15.173 */
 	m->mtp_macos = m->boot->settings.mtp_macos;  /* S-15.174 */
 	m->start_menu = m->boot->settings.start_menu; /* S-15.175 */
 	m->host_link = m->boot->settings.host_link;
 	m->key_set = m->boot->settings.key_set;      /* S-15.206 */
 	m->power_confirm = m->boot->settings.power_confirm;	/* S-15.210 */
 	m->auto_off = m->boot->settings.auto_off;	/* S-15.211 */
+	m->text_size = m->boot->settings.text_size < UI_SIZE_COUNT ?
+			       m->boot->settings.text_size : (uint8_t)UI_SIZE_NORMAL;	/* S-15.220 */
+	m->compact = m->boot->settings.compact;	/* S-15.221 */
 	for (unsigned i = 0; i < sizeof m->down; i++)
 		m->stale[i] = m->down[i];         /* S-15.013 */
 	m->hold = false;	/* here: s15_menu_init() runs before the key read */
@@ -3310,7 +3518,7 @@ void s15_menu_frame(const struct s15_menu *m, struct s15_frame *f)
 		f->status |= S15_STATUS_USB;
 	f->option_on = m->option_on;
 	f->fatal = false;
-	f->gray = !m->color;                   /* S-15.173 */
+	f->gray = s15_scheme_gray(m->scheme);  /* S-15.173 */
 }
 
 void s15_menu_render(struct s15_menu *m, const struct s15_geometry *g,

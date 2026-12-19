@@ -80,14 +80,15 @@ static void psoc_write(void *ctx, const uint8_t *data, size_t n)
 
 static const struct s06_port_ops psoc_port = { psoc_read, psoc_room, psoc_write };
 
-/* S-07.031 to S-15, with a long operation's hold; the time first, so a
- * hold that has reached its time runs before the event (S-15.015). */
+/* S-07.031 to S-15 through the view, with a long operation's hold; the
+ * time first, so a hold that has reached its time runs before the event
+ * (S-15.015). */
 static void psoc_key(void *ctx, uint8_t key, bool down)
 {
 	struct opxy_master *m = ctx;
 
 	opxy_menu_tick(m);
-	s15_menu_event(&m->sv.menu, key, down);
+	opxy_menu_key(m, key, down);
 }
 
 void opxy_held_psoc(struct opxy_master *m)
@@ -130,7 +131,7 @@ int opxy_held_keys_before(struct opxy_master *m)
 
 	if (rc != S07_OK)
 		return rc;
-	s15_menu_keys_down(&m->sv.menu, m->psoc.keys);
+	opxy_menu_keys_down(m, m->psoc.keys);
 	return S07_OK;
 }
 

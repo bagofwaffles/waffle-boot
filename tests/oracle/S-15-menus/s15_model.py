@@ -164,38 +164,70 @@ def sig_prompt_choice(events, down_at_open=(), end_ms=None, dev='xy'):
 # (key, default), in the order of the record's flag bits 0 to 3
 SETTINGS_KEYS = (('developer_mode', False), ('color', False), ('mtp_target', True), ('start_in_boot_menu', False))
 SETTINGS_DEFAULTS = {k: d for k, d in SETTINGS_KEYS}
+# S-15.173, S-02.116, S-02.117: the color scheme. The record keeps it as the color bit (bit 1, off for Mono
+# alone), a field in byte 0's bits 4 and 5 (0: the color bit's, Amber or Mono; 1 Paper; 2 Night; 3 read as 0)
+# and, past Night, a number in byte 1's bits 1 to 4 (1 Ember to 12 Mint; 0 and 13 to 15: byte 0's), with
+# byte 0's field 0 and the color bit set so that a reader of byte 0 alone takes Amber. Byte 0's bits 6 and 7
+# are reserved: written 0, ignored.
+SCHEMES = ('Amber', 'Mono', 'Paper', 'Night', 'Ember', 'Moss', 'Glacier', 'Phosphor', 'Grape', 'Cobalt',
+           'Copper', 'Neon', 'Slate', 'Dune', 'Sakura', 'Mint')
+SCHEME_FIELD = {'Paper': 1, 'Night': 2}
+SCHEME2 = {n: i for i, n in enumerate(SCHEMES[4:], 1)}
+
+
+def scheme_default(device):
+    """S-15.173: Amber on the OP-1F, Mono on the OP-XY, with no record."""
+    return 'Amber' if device == '1f' else 'Mono'
 
 
 def settings_flags(settings):
-    """S-15.172, S-02.096: the record's flag byte for these settings (mtp_target True: macOS)."""
-    return sum(1 << i for i, (k, _) in enumerate(SETTINGS_KEYS) if settings[k])
+    """S-15.172, S-02.096, S-02.116: the record's flag byte for these settings (mtp_target True: macOS;
+    scheme one of SCHEMES, else the color key's Amber or Mono)."""
+    scheme = settings.get('scheme', 'Amber' if settings['color'] else 'Mono')
+    flags = dict(settings, color=scheme != 'Mono')
+    f = sum(1 << i for i, (k, _) in enumerate(SETTINGS_KEYS) if flags[k])
+    return f | SCHEME_FIELD.get(scheme, 0) << 4
 
 
-def settings_of_flags(f):
-    """The settings a record's flag byte gives; bits 4 to 7 ignored."""
-    return {k: bool(f >> i & 1) for i, (k, _) in enumerate(SETTINGS_KEYS)}
+def settings_of_flags(f, b1=0):
+    """The settings a record's flag byte (and byte 1, 0 when the record has none) gives; bits 6 and 7
+    ignored."""
+    out = {k: bool(f >> i & 1) for i, (k, _) in enumerate(SETTINGS_KEYS)}
+    field = f >> 4 & 3
+    s2 = b1 >> 1 & 0x0F
+    out['scheme'] = (SCHEMES[3 + s2] if 1 <= s2 <= len(SCHEME2) else
+                     {1: 'Paper', 2: 'Night'}.get(field, 'Amber' if out['color'] else 'Mono'))
+    return out
 
 
-# The Host link setting (Settings 7), on by default: payload byte 1's bit 0 set when it is off, and that
-# byte written only then (S-02.096's record takes any payload length from 1).
+def scheme_step(scheme, d=1):
+    """S-15.173: the Display screen's digit 3 the next scheme, in SCHEMES' order, round from the last to the
+    first; d -1 the one before."""
+    return SCHEMES[(SCHEMES.index(scheme) + d) % len(SCHEMES)]
+
+
+# The Host link setting (Settings 7), on by default: payload byte 1's bit 0 set when it is off. Byte 1 is
+# written when it is not 0 (S-02.096's record takes any payload length from 1).
 SETTINGS_DEFAULTS['host_link'] = True
 
 
 def settings_payload(settings):
     """The record's payload a writer writes for these settings."""
-    return bytes([settings_flags(settings)]) + (b'' if settings.get('host_link', True) else b'\x01')
+    b1 = (0 if settings.get('host_link', True) else 1) | SCHEME2.get(settings.get('scheme'), 0) << 1
+    return bytes([settings_flags(settings)]) + (bytes([b1]) if b1 else b'')
 
 
 def settings_of_payload(p):
-    """The settings a record's payload gives: byte 0's flags, byte 1's bit 0 the host link off."""
-    out = settings_of_flags(p[0])
+    """The settings a record's payload gives: byte 0's flags, byte 1's bit 0 the host link off and its
+    bits 1 to 4 a scheme past Night."""
+    out = settings_of_flags(p[0], p[1] if len(p) >= 2 else 0)
     out['host_link'] = not (len(p) >= 2 and p[1] & 1)
     return out
 
 
 # ---------- S-15.173 the color setting ----------
 def gray(c):
-    """S-15.173: the RGB565 gray a color is drawn in while the color is off."""
+    """S-15.173: the RGB565 gray a color is drawn in while the scheme is Mono."""
     r, g, b = c >> 11, (c >> 5) & 0x3F, c & 0x1F
     if r == b == g >> 1:
         return c

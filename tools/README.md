@@ -1,7 +1,7 @@
 # Tools
 
-Run them from the repository root. The Python tools need only the standard library: run them as
-`python3 -I -B tools/<name>`. Each tool's help is its docstring or header comment; their tests are in
+Run them from the repository root. The Python tools need only the standard library, except
+`ttf2gray.py` (Pillow): run them as `python3 -I -B tools/<name>`. Each tool's help is its docstring or header comment; their tests are in
 `tests/tools/`.
 
 | Tool | What it does | Used by |
@@ -12,8 +12,10 @@ Run them from the repository root. The Python tools need only the standard libra
 | `layout.py` | Checks the image's size, placement and layout | `make image`, `make cross` |
 | `front_image.py` | The frozen front's checks: pin, include boundary, init, stack | `make cross`, [The Front](https://github.com/bagofwaffles/waffle-boot/wiki/The-Front) |
 | `bdf2c.py` | Writes the display font, and the front's copy, from the Spleen BDF file | `check/generated` |
+| `ttf2gray.py` | Rasterizes a TrueType face at a pixel size into a glyph file of `src/third_party/inter/`; needs Pillow | by hand, when a face or size changes |
+| `gray2c.py` | Writes the smooth faces, `src/core/display/font_inter.c`, from those glyph files | `check/generated`, `regen.py` |
 | `png2logo.py` | Turns a PNG into the hand-over frame's image | `make image LOGO=…` |
-| `regen.py` | Runs the test data generators under `tests/oracle/`; `--check` fails on a stale file | `make regen`, `conformance.sh` |
+| `regen.py` | Runs the test data generators under `tests/oracle/` and the source generators (`gray2c.py`); `--check` fails on a stale file | `make regen`, `conformance.sh` |
 | `bump_version.py` | Raises the bootloader's patch version | `make bump-version` |
 | `testos_layout.py` | Checks the test OS's placement and stream | `make test-os` |
 | `testos_regs.py` | Writes S-13a's OS-entry registers as a C table for the test OS | `make test-os` |
@@ -38,6 +40,7 @@ Run them from the repository root. The Python tools need only the standard libra
 | `ui_shots.c` | Draws each screen with the bootloader's own code into raw frames | `ui-shots.sh` |
 | `maps.py` | Draws the README's and the wiki's maps of the SPI flash and the eMMC into `docs/maps/`, each for a light and a dark page | by hand, when the layout changes |
 | `ui_shots.py` | Turns the raw frames into PNG files, and into the README's `tour.gif` | `ui-shots.sh` |
+| `gfx-demo.sh`, `gfx_demo.c` | Draws a sheet of the drawing layer (faces, icons, corners, a clipped list) for each color scheme, under the build directory | by hand |
 | `wiki-publish.sh` | Copies `wiki/` into the GitHub wiki's repository, its screenshots and maps pointed at `docs/ui/` and `docs/maps/`; pushes only with `--push` | by hand |
 
 `docs/web/` is the browser's counterpart of `wbrecover.py`; `tests/web/run.sh` checks it against the

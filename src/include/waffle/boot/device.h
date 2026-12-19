@@ -116,6 +116,17 @@ struct wb_dev_keys {
 	uint8_t confirm;		/* device.key.confirm */
 	uint8_t com;			/* device.key.com, one of hold[] */
 	uint8_t recovery;		/* device.key.recovery: the chord key */
+	/* Not in S-18.030's table: the keys besides shift that show the
+	 * view's digits (S-15.219), or WB_KEY_NONE where not recorded */
+	uint8_t tempo;			/* S-07.030's tempo (metronome) key */
+	uint8_t project;
+};
+
+/* S-18.030, knobs (S-07.091): the turns of knobs 1 to count. */
+struct wb_dev_knobs {
+	uint8_t count;			/* device.knob.count: 0 for none */
+	int8_t sign;			/* device.knob.sign: +1 or -1, clockwise positive */
+	uint8_t counts_per_step;	/* device.knob.counts_per_step */
 };
 
 struct wb_device {
@@ -130,6 +141,7 @@ struct wb_device {
 	struct wb_dev_memory mem;
 	struct wb_dev_pins pins;
 	struct wb_dev_keys keys;
+	struct wb_dev_knobs knobs;
 };
 
 extern const struct wb_device wb_device_opxy;

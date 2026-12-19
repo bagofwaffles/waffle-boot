@@ -308,7 +308,7 @@ static void setup_before(enum during d)
 	memset(&boot, 0, sizeof boot);
 	boot.version = "1.0.0.0";
 	boot.settings.dev_mode = true;
-	boot.settings.color = true;
+	boot.settings.scheme = UI_SCHEME_AMBER;
 	s15_menu_init(&m.sv.menu, &wb_device_opxy, &boot, &env, NULL);
 }
 
@@ -706,6 +706,65 @@ static void test_knob_from_power_on(void)
 	CHECK(m.sv.menu.screen == S15_SCR_INFO);
 }
 
+/* S-07.091: a knob's counts, as its 0x45 report carries them. */
+static void knob(uint8_t e, int16_t c)
+{
+	const uint16_t u = (uint16_t)c;
+	const uint8_t p[3] = { e, (uint8_t)(u >> 8), (uint8_t)u };
+
+	psoc_sends(0x45, p, sizeof p);
+}
+
+/*
+ * The boot menu through its view, as held mode has it: the M keys are the
+ * view's (M3 the Settings tab), a number key the menu's own; knob 1 moves
+ * the selection; an M key and a turn made before the first screen do
+ * nothing, and a turn while a long call holds the keys does nothing.
+ */
+static void test_view_keys(void)
+{
+	unsigned sel;
+
+	setup_before(D_RELEASE);
+	ui_view_init(&m.sv.view, &m.sv.menu, &wb_device_opxy);
+	m.sv.view_on = true;
+	bitmap(0x09, -1);		/* M4 down while loading */
+	knob(1, 3);
+	pass();
+	opxy_menu_knobs(&m);
+	CHECK(opxy_held_keys_before(&m) == S07_OK);
+	opxy_menu_knobs(&m);		/* as opxy_held_screen() takes them */
+	s15_menu_start(&m.sv.menu);
+	pass();
+	CHECK(m.sv.menu.screen == S15_SCR_MAIN && ui_view_tab(&m.sv.view) == UI_TAB_BOOT);
+	sel = ui_view_selected(&m.sv.view);
+	opxy_menu_knobs(&m);
+	CHECK(ui_view_selected(&m.sv.view) == sel);	/* the turn before: nothing */
+	bitmap(-1, -1);			/* M4's release: nothing */
+	pass();
+	CHECK(m.sv.menu.screen == S15_SCR_MAIN);
+	press(0x08);			/* M3 */
+	CHECK(m.sv.menu.screen == S15_SCR_SETTINGS &&
+	      ui_view_tab(&m.sv.view) == UI_TAB_SETTINGS);
+	press(0x12);			/* digit 5, the MTP target */
+	CHECK(m.sv.menu.mtp_macos && m.sv.menu.screen == S15_SCR_SETTINGS);
+	sel = ui_view_selected(&m.sv.view);
+	knob(1, 2);			/* a detent */
+	pass();
+	opxy_menu_knobs(&m);
+	CHECK(ui_view_selected(&m.sv.view) != sel);
+	/* a long call holds the keys: a turn meanwhile does nothing */
+	sel = ui_view_selected(&m.sv.view);
+	s15_menu_hold(&m.sv.menu);
+	knob(1, 2);
+	CHECK(s07_service_pass(&m.psoc) == S07_OK);
+	opxy_menu_knobs(&m);
+	CHECK(ui_view_selected(&m.sv.view) == sel);
+	pass();
+	opxy_menu_knobs(&m);
+	CHECK(ui_view_selected(&m.sv.view) == sel);
+}
+
 /* A key held through the start arms no hold: digit 7 down from the
  * loading on does not start the factory reset on System; let go and held
  * again, it does (S-15.015). */
@@ -751,6 +810,7 @@ int main(void)
 	RUN(test_held_through_start);
 	RUN(test_knob_from_power_on);
 	RUN(test_held_key_arms_nothing);
+	RUN(test_view_keys);
 	RUN(test_host_keys_reset);
 	RUN(test_host_keys_after_long);
 	RUN(test_host_keys_refused);

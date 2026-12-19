@@ -5,7 +5,7 @@ It also carries the PSoC's link as raw bytes and the PSoC's reset, for a compute
 tool, after a warning instead of the hold ([below](#the-psoc-bridge-and-reset)). The developer requests
 (memory, the second processor, hand-overs) are [below](#developer-requests).
 
-- **Host link** is a setting, on by default: Boot menu → **2 Settings → 7 Host link**. Off, the unit
+- **Host link** is a setting, on by default: Boot menu → **Settings → Host link**. Off, the unit
   answers only HELLO, saying it is off, and refuses every change asked for over USB.
 - **One hold approves a computer for the session.** The session ends at the next restart, when Host link
   is turned off, or when the computer ends it. It does not end when USB is unplugged: the code cannot
@@ -19,27 +19,21 @@ tool, after a warning instead of the hold ([below](#the-psoc-bridge-and-reset)).
   ([below](#a-trusted-key)).
 - **The PSoC requests need no hold.** The keys come from the PSoC, so a PSoC that does not run could never
   approve anything. The bridge and the PSoC reset need Host link on and nothing more: the unit shows a
-  warning and counts down 15 s first, approved or not, and switching it off (or 8 on it, while the keys
+  warning and counts down 15 s first, approved or not, and switching it off (or Cancel on it, while the keys
   work) stops them. A trusted session has no countdown.
 
 ## The approval
 
-A computer asks with APPROVE. The unit shows, over the screen it was on (Main Menu, Settings, System,
+A computer asks with APPROVE. The unit shows, over the screen it was on (Boot, Settings, System,
 Device Info or the developer menu, with nothing under way):
 
-```
-Host Link
-  Allow this computer?
-  Files, installs, restarts. Until restart.
+<img src="../docs/ui/view-approve.png" width="480" alt="Host Link: Allow this computer?">
 
-  1 Allow (hold to select)
-  8 Cancel
-```
-
-Only the unit's own keys answer it: **1 held** allows, **8** refuses, and 60 s with no key is
-a timeout. A knob click starts no hold. The screen it covered comes back after the answer. The computer
+Only the unit's own keys answer it: **Select** (M4) or a knob's click held 5 s on **Allow** allows (with
+the number keys, 1 held); **Cancel** (M1, or 8) refuses, and 60 s with no key is a timeout. A knob turn
+starts no hold. The screen it covered comes back after the answer. The computer
 reads the answer with SESSION. Until then every call that needs approval answers status 2, so a page can
-say "hold 1 on the unit".
+ask for the hold on the unit.
 
 **The exception: the PSoC requests.** PSOC_OPEN and PSOC_RESET need no hold and no session. The unit warns
 and counts down 15 s instead ([below](#the-psoc-bridge-and-reset)), whether or not the session is approved;
@@ -47,9 +41,9 @@ only a trusted session goes without it. Every other call keeps the rule above.
 
 ### Host link without hold
 
-With Developer mode on, **3 Developer menu → 4 Host link without hold** turns the hold off for this
+With Developer mode on, **Developer menu → Host link without hold** turns the hold off for this
 start (S-10c.137, S-15.202). While it is on, APPROVE is allowed at once, with no screen, and the session
-state is 5 (approved, no hold). Settings shows `7 Host link  On, no hold` in red, and so does the
+state is 5 (approved, no hold). Settings' Host link row shows `On, no hold` in red, and so does the
 Developer item, so a unit in this state is easy to spot.
 
 - It covers every call and action the hold covers **but an install**: a package can write the SPI flash
@@ -72,23 +66,17 @@ again.
 
 ### Pairing
 
-1. On the unit: Boot menu → **3 Developer menu → 7 Trusted key**. With no key set the screen says
+1. On the unit: Boot menu → **Developer menu → Trusted key**. With no key set the screen says
    `No key. Send one from the computer now.`
 2. On the computer: `tools/hostlink.py key-offer` (it asks for the key), or `offerKey(key)` in
-   `docs/web/hostlink.js`. The unit shows:
+   `docs/web/hostlink.js`. The unit shows `Trust this computer's key?`, the key in full, and
+   `It replaces the key set now.` when a key is set:
 
-   ```
-   Trusted Key
-     Trust this computer's key?
-     <the key, in full>
-     It replaces the key set now.
+   <img src="../docs/ui/view-trusted-key.png" width="480" alt="Trusted Key: Trust this computer's key?">
 
-     1 Trust (hold to select)
-     8 Cancel
-   ```
-
-   (the third line only when a key is set). Check that the key shown is the one sent.
-3. Hold **1** for 5 s to save it (`Key saved: this computer is trusted.`), or press **8** to cancel. The
+   Check that the key shown is the one sent.
+3. Hold **Select** (M4) or a knob's click on **Trust** for 5 s to save it (`Key saved: this computer is
+   trusted.`), or press **Cancel** (M1) to cancel. The
    screen has no timeout; leaving it any other way cancels too. Only the unit's own keys act here: a key a computer sends (`dev-key`) never
    accepts, cancels or forgets.
 
@@ -96,9 +84,9 @@ The client reads KEY_CHALLENGE's `gen` before the offer, asks again every quarte
 offer shows, and then knows it was saved when `gen` changed, canceled when it did not. It sends no
 answer for that.
 
-With a key set, the screen says `Key set.`; **5 Forget key**, held 5 s, removes it (`Key forgotten.`,
-then `8 Back to Trusted Key`). Saving or forgetting a key ends any trusted session. Developer's 7 shows
-`Set` or `None`.
+With a key set, the screen says `Key set.`; **Forget key**, held 5 s, removes it
+(`Key forgotten.`, then **Back** to Trusted Key). Saving or forgetting a key ends any trusted session.
+The developer menu's Trusted key shows `Set` or `None`.
 
 ### The calls
 
@@ -131,7 +119,7 @@ offer's. Send it only to a unit you trust, over USB.
 
 Session state 6, `trusted`. APPROVE in it answers 6 and shows no screen.
 
-| | Held (approved by the hold) | No hold (Developer's 4) | Trusted |
+| | Held (approved by the hold) | No hold (Host link without hold) | Trusted |
 | --- | --- | --- | --- |
 | Calls and actions that need approval | yes | yes | yes |
 | Install | yes | the hold first | yes |
@@ -242,7 +230,7 @@ and stat open).
 
 **INFO**: the bootloader's version (4 × u16), the front's version (u16), the device (0 OP-XY, 1 OP-1 Field),
 the running slot (0 Slot 1, 1 Slot 2, `FF` not established), this start's reason (u16), flags (u16: 1
-Protected writes, 2 developer mode, 4 color, 8 MTP target macOS, 16 Start in boot menu, 32 Host link, 64
+Protected writes, 2 developer mode, 4 color (any color scheme but Mono), 8 MTP target macOS, 16 Start in boot menu, 32 Host link, 64
 the second processor answering, 128 the drive mounted, 256 a trusted key usable: Developer mode on and a key
 stored), and the OS version in the metadata (4 × u16).
 
@@ -255,7 +243,7 @@ stored), and the OS version in the metadata (4 × u16).
 | --- | --- |
 | 0 | ok |
 | 1 | Host link is off |
-| 2 | needs the session's approval: hold 1 on the unit |
+| 2 | needs the session's approval: the hold on the unit |
 | 3 | never from a host |
 | 4 | malformed |
 | 5 | no such call, action or setting in this build |
@@ -308,7 +296,7 @@ not files on a drive (MTP's writes to the drive do not look at it either), so it
 | --- | --- | --- | --- |
 | install | `01` | `parts:1 path` | the package on the drive, as the upgrade screen installs a file: its checks, the parts chosen, Protected writes as at the unit |
 | OS write | `02` | `path` | the developer menu's OS write, from that file: its checks, into the boot partition the OS is not in |
-| start once | `03` | | the developer menu's 3: restart once into `/yaffs2/os.ldr`, writing nothing |
+| start once | `03` | | the developer menu's Start /os.ldr once: restart once into `/yaffs2/os.ldr`, writing nothing |
 | restart | `04` | | the plain restart |
 | continue to OS | `05` | | Continue to the OS (as 7 on the main screen) |
 | restart into a mode | `06` | `mode:1` | as the firmware command's `EE`: 1 the upgrade screen's disk, 2 the serial port, 4 reason 50, else the upgrade screen over MIDI |
@@ -383,9 +371,9 @@ application or recover one whose application is bad, with the computer's own too
 protocol. `tools/hostlink.py` carries the bytes; it holds no uploader.
 
 **The warning.** PSOC_OPEN and PSOC_RESET need Host link on, but no hold and no approved session: the
-keys come from the PSoC. Outside a [trusted session](#a-trusted-key) the unit puts a warning over the screen it was on (Main Menu, Settings, Display,
+keys come from the PSoC. Outside a [trusted session](#a-trusted-key) the unit puts a warning over the screen it was on (Boot, Settings, Display,
 System, Device Info or the developer menu, with nothing under way; otherwise the request answers status 10)
-and counts down 15 s:
+and counts down 15 s, with **Cancel** on M1:
 
 ```
 Backplane Link
@@ -394,12 +382,11 @@ Backplane Link
   ! Switch the unit off now to stop it.
 
   Starts in 15 s.
-  8 Cancel
 ```
 
 The reset's says `Backplane Reset`, `A computer asks to reset the backplane.`, `The whole unit switches off
-and starts again.` and `Resets in 15 s.`. **Switching the unit off stops either one.** The unit's own 8
-cancels it too, while the keys work; a key a computer sends does not. PSOC_CLOSE, END, Host link turned off
+and starts again.` and `Resets in 15 s.`. **Switching the unit off stops either one.** The unit's own Cancel
+(M1, or 8) cancels it too, while the keys work; a key a computer sends does not. PSOC_CLOSE, END, Host link turned off
 and USB unplugged cancel it as well. Nothing in the countdown waits for a key or the PSoC: a unit whose PSoC
 did not answer at power-on (it opens the boot menu) counts down and opens the bridge all the same.
 
@@ -479,8 +466,8 @@ The page has the package as bytes, and the unit shows the boot menu.
 
 1. HELLO: `05 21 01 7c 03 04 01 01 d1 00` (call `00`, tag `01`, version 1). The reply says Host link is on,
    version 1, the device, and lists the calls, the install action and the root `/yaffs2`.
-2. APPROVE: `08 21 02 7c 02 02 02 28 00`. The reply's state is 1, pending: the page shows "hold 1 on the
-   unit". The page asks SESSION (`08 21 03 7c 02 01 03 63 00`) every quarter second until the state is
+2. APPROVE: `08 21 02 7c 02 02 02 28 00`. The reply's state is 1, pending: the page asks for the hold on the
+   unit. The page asks SESSION (`08 21 03 7c 02 01 03 63 00`) every quarter second until the state is
    2, approved (3 refused, 4 timed out).
 3. PUT_OPEN `/yaffs2/pkg.bin` with its size and SHA-256, then PUT_DATA in 224-byte pieces from offset 0,
    each at the offset the last reply gave, then PUT_END. Status 11: the file did not arrive whole; put it
@@ -507,12 +494,12 @@ it but without the approval every one but `ping` answers status 4 (`not approved
 > hand-overs only with a working bootloader in the other slot, and start that slot from the recovery menu
 > (Power + M4, then 1, Change the boot slot; [How to Recover](How-to-Recover#start-the-other-slot-once-and-keep-it)).
 
-Developer mode: Boot menu → **2 Settings → 1 Developer mode: On** (S-15.172). The serial port is then in
+Developer mode: Boot menu → **Settings → Developer mode: On** (S-15.172). The serial port is then in
 every USB set, MTP included (S-10a.010). Turning MTP on or off re-enumerates the device: reopen the port.
 
 ### Files over MTP
 
-The developer menu's **2 MTP file transfer** shares the internal drive read-write (S-10b, level W). A
+The developer menu's **MTP file transfer** shares the internal drive read-write (S-10b, level W). A
 computer's file manager, or `tools/mtpcp.py` (`ls`, `put`, `verify`, `rm`, `mkdir`, `mv`, `tree`), can copy,
 delete, move and rename files and folders and set their dates. Each change is flushed to the eMMC before the
 computer is answered. `lost+found` cannot be deleted, moved or renamed; a name that exists is never

@@ -88,8 +88,8 @@ image bytes, every setting reads at its default and a save is refused. Over `0x7
 - **Both slots may hold the same image.** The front tells its slot by comparing memory with each slot's
   stream. When both match whole, either one is this image, and the front counts as its own the slot the unit
   goes on starting: the one the selector names when it is trusted or checked, otherwise the other one. A write
-  then keeps exactly the slot a start after a power cut runs. The main image names the same slot in its
-  status bar and streams it to the second processor. A trial of an image the kept slot also holds,
+  then keeps exactly the slot a start after a power cut runs. The main image names the same slot in the
+  boot menu's header and streams it to the second processor. A trial of an image the kept slot also holds,
   byte for byte in the flash, is marked started at the next start, whichever slot the boot ROM read
   (S-02.054, S-02.095).
 - **Recovery checks before it erases**: size, the boot ROM's rules, the announced SHA-256, and a front

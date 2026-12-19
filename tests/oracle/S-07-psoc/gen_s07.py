@@ -97,6 +97,44 @@ def keys_vectors():
     return {'bitmaps': bitmaps, 'status': status, 'after_status': after}
 
 
+def knobs_vectors():
+    """S-07.091: 0x45 payloads and takes, in order, each take with the steps it returns."""
+    custom = [{'count': 4, 'sign': -1, 'per_step': 4}, {'count': 2, 'sign': 1, 'per_step': 2}]
+    cases = [
+        ('one count', 'OP-XY', [['msg', '010001'], ['take', 1], ['take', 1]]),
+        ('each knob', 'OP-XY', [['msg', '010003'], ['msg', '02fffe'], ['msg', '030001'], ['msg', '04000a'],
+                                ['msg', '010002'], ['take', 1], ['take', 2], ['take', 3], ['take', 4]]),
+        ('not a knob turn', 'OP-XY', [['msg', ''], ['msg', '01'], ['msg', '0100'], ['msg', '01000100'],
+                                      ['msg', '000005'], ['msg', '050005'], ['msg', '0d0005'], ['msg', 'ff0005'],
+                                      ['take', 1], ['take', 2], ['take', 3], ['take', 4]]),
+        ('no such knob', 'OP-XY', [['msg', '010005'], ['take', 0], ['take', 5], ['take', 255], ['take', 1]]),
+        ('held at the limit', 'OP-XY', [['msg', '017fff'], ['msg', '017fff'], ['msg', '01ffff'], ['take', 1],
+                                        ['msg', '028000'], ['msg', '028000'], ['msg', '020001'], ['take', 2],
+                                        ['msg', '038000'], ['msg', '037fff'], ['take', 3]]),
+        ('no knobs', 'OP-1F', [['msg', '010001'], ['msg', '040005'], ['take', 1], ['take', 4]]),
+        ('reversed, four a step', custom[0], [['msg', '010003'], ['take', 1], ['msg', '010002'], ['take', 1],
+                                              ['take', 1], ['msg', '01fff6'], ['take', 1], ['msg', '01fffd'],
+                                              ['take', 1]]),
+        ('two a step, two knobs', custom[1], [['msg', '010003'], ['take', 1], ['msg', '01fffe'], ['take', 1],
+                                              ['msg', '01ffff'], ['take', 1], ['msg', '030004'], ['take', 3],
+                                              ['msg', '020005'], ['take', 2], ['take', 2]]),
+    ]
+    out = []
+    for name, dev, ops in cases:
+        knobs = m.KNOB_PROFILES[dev] if isinstance(dev, str) else dev
+        totals = [0] * 4
+        rec = []
+        for op in ops:
+            if op[0] == 'msg':
+                totals = m.knob_turn(totals, knobs, bytes.fromhex(op[1]))
+                rec.append(op)
+            else:
+                totals, steps = m.knob_take(totals, knobs, op[1])
+                rec.append(['take', op[1], steps])
+        out.append({'name': name, 'device': dev if isinstance(dev, str) else None, 'knobs': knobs, 'ops': rec})
+    return {'limit': m.KNOB_LIMIT, 'devices': m.KNOB_PROFILES, 'cases': out}
+
+
 def leds_vectors():
     cases = [
         [['bar', 0], ['bar', 0], ['bar', 5]],
@@ -513,10 +551,12 @@ def transcripts():
     ts.append(T('power_16_from_other', ['S-07.042', 'S-07.051'], '0x12 then 0x16: no power-off; the charge LED.',
                 {'end_ms': 600}, held(inject=[{'t_ms': HELD_T, 'id': '0x31', 'payload': '12'},
                                               {'t_ms': HELD_T + 50, 'id': '0x31', 'payload': '16'}])))
-    ts.append(T('power_misc', ['S-07.052', 'S-07.075'], '0x35, 0x00, 0x45 and 0x4D in held mode: nothing sent.',
+    ts.append(T('power_misc', ['S-07.052', 'S-07.075', 'S-07.091'],
+                '0x35, 0x00, 0x45 (a short one and a knob turn) and 0x4D in held mode: nothing sent.',
                 {'end_ms': 600}, held(inject=[{'t_ms': HELD_T, 'id': '0x35', 'payload': '00'},
                                               {'t_ms': HELD_T + 10, 'id': '0x00', 'payload': '01'},
                                               {'t_ms': HELD_T + 20, 'id': '0x45', 'payload': '0102'},
+                                              {'t_ms': HELD_T + 25, 'id': '0x45', 'payload': '01fffd'},
                                               {'t_ms': HELD_T + 30, 'id': '0x4d', 'payload': '000102'}])))
     ts.append(T('battery_wait_flat', ['S-07.054', 'S-07.057'],
                 'Battery at 3 %: the wait loop; a USB host grants 500 mA at 1.5 s; the limit reaches 500 mA.',
@@ -726,7 +766,7 @@ def trace_rules_vectors(built):
 def outputs():
     files = {'keys.tsv': keys_tsv(), 'charge_led.tsv': charge_led_tsv()}
     for name, fn in [('catalog', catalog), ('keys', keys_vectors), ('leds', leds_vectors),
-                     ('power', power_vectors), ('pmic', pmic_vectors), ('cypress', cypress_vectors),
+                     ('knobs', knobs_vectors), ('power', power_vectors), ('pmic', pmic_vectors), ('cypress', cypress_vectors),
                      ('leds-1f', leds_1f_vectors), ('charge_led-1f', charge_led_1f_vectors)]:
         files[f'vectors/{name}.json'] = json.dumps(fn(), indent=1) + '\n'
     built = {t['name']: build_transcript(t) for t in transcripts()}

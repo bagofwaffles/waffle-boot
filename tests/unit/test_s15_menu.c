@@ -1002,8 +1002,8 @@ static const struct rstate rstates[] = {
 	{ "screen=os_files", S15_SCR_OS_FILES, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "files=0,screen=os_files", S15_SCR_OS_FILES, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "screen=os_file", S15_SCR_OS_FILE, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
-	{ "armed=1,pending=1,screen=os_file", S15_SCR_OS_FILE, false, false, true, OPT_OFF, true, 1u, false, false, MTP_OFF, false, false, true, false, false, false },
-	{ "armed=1,pending=5,screen=os_file", S15_SCR_OS_FILE, false, false, true, OPT_OFF, true, 5u, false, false, MTP_OFF, false, false, true, false, false, false },
+	{ "armed=1,pending=2,screen=os_file", S15_SCR_OS_FILE, false, false, true, OPT_OFF, true, 2u, false, false, MTP_OFF, false, false, true, false, false, false },
+	{ "armed=1,pending=3,screen=os_file", S15_SCR_OS_FILE, false, false, true, OPT_OFF, true, 3u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "screen=os_done", S15_SCR_OS_DONE, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "screen=boot_prompt", SCR_PROMPT, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 };
@@ -1023,7 +1023,7 @@ static unsigned held_key(const struct rstate *st)
 	if (st->screen == S15_SCR_OPTION && st->opt == OPT_PENDING)
 		return 0x0fu;
 	if (st->screen == S15_SCR_OS_FILE && st->armed)
-		return st->pending == 1u ? 0x06u : 0x12u;	/* S-15.204 */
+		return st->pending == 2u ? 0x07u : 0x08u;	/* S-15.204 */
 	return NO_KEY;
 }
 
@@ -1033,7 +1033,7 @@ static void setup_state(const struct rstate *st)
 	default_boot();
 	BOOT.settings.dev_mode = !((st->screen == S15_SCR_MAIN ||
 				    st->screen == S15_SCR_SETTINGS) && !st->devmode);
-	BOOT.settings.color = st->color;
+	BOOT.settings.scheme = st->color ? UI_SCHEME_AMBER : UI_SCHEME_MONO;
 	BOOT.settings.mtp_macos = st->macos && st->mtp != MTP_STANDARD;
 	/* S-15.210, S-15.211: both on, or both off */
 	BOOT.settings.power_confirm = strstr(st->name, "power=1") != NULL;
@@ -1142,7 +1142,7 @@ static void setup_state(const struct rstate *st)
 	case S15_SCR_OS_DONE:
 		press(0x13);
 		press(0x06);
-		hold(0x12);			/* S-15.205: a removal's result */
+		hold(0x08);			/* S-15.205: a removal's result */
 		break;
 	case S15_SCR_MAIN:
 	case S15_SCR_NONE:
@@ -1231,8 +1231,8 @@ static void observe(struct toks *t, const struct rstate *st,
 	/* S-15.172: a save, for the setting it changed */
 	if (F.saves != 0u && F.saved.dev_mode != BOOT.settings.dev_mode)
 		add(t, F.saved.dev_mode ? "dev_mode_on" : "dev_mode_off");
-	if (F.saves != 0u && F.saved.color != BOOT.settings.color)
-		add(t, F.saved.color ? "color_on" : "color_off");
+	if (F.saves != 0u && F.saved.scheme != BOOT.settings.scheme)
+		add(t, s15_scheme_gray(F.saved.scheme) ? "color_off" : "color_on");
 	if (F.saves != 0u && F.saved.mtp_macos != BOOT.settings.mtp_macos)
 		add(t, F.saved.mtp_macos ? "mtp_macos" : "mtp_windows");
 	for (unsigned n = 1; n <= 7; n++) {
@@ -1301,10 +1301,10 @@ static void observe(struct toks *t, const struct rstate *st,
 	 * drawn idle again; S-15.205: its removal */
 	if (os_armed_before == S15_ARM_NONE && (M.armed == S15_ARM_OS_INSTALL ||
 						M.armed == S15_ARM_OS_REMOVE))
-		add(t, M.armed == S15_ARM_OS_INSTALL ? "os_arm:1" : "os_arm:5");
+		add(t, M.armed == S15_ARM_OS_INSTALL ? "os_arm:2" : "os_arm:3");
 	if (os_armed_before != S15_ARM_NONE && M.armed == S15_ARM_NONE &&
 	    M.screen == S15_SCR_OS_FILE && F.os_write == 0u && F.n_removed == 0u &&
-	    on_screen("item:1 Install\tReplaces the OS at restart"))
+	    on_screen("item:2 Install\tReplaces the OS at restart"))
 		add(t, "os_cancel");
 	for (unsigned i = 0; i < F.n_removed; i++)
 		if (strncmp(F.removed[i], "/yaffs2/os/", 11) == 0)
@@ -1461,7 +1461,7 @@ static void rules_hold(const struct rstate *st)
 	     st->screen == S15_SCR_PACKS ? tok(&got, want) :
 	     st->screen == S15_SCR_FORMAT ? tok(&got, "format") :
 	     /* S-15.204: the write, its result's view; S-15.205: the removal */
-	     st->screen == S15_SCR_OS_FILE ? (st->pending == 1u ?
+	     st->screen == S15_SCR_OS_FILE ? (st->pending == 2u ?
 	     tok(&got, "os_write") && M.screen == S15_SCR_FACTORY &&
 	     M.osw == S15_OSW_VIEW_DONE && strcmp(F.osf_path, "") == 0 :
 	     tok(&got, "os_remove") && M.screen == S15_SCR_OS_DONE) :
@@ -1826,7 +1826,7 @@ static void test_rules(void)
 						     only(&got, "once_check"), n, key, down, &got);
 				}
 				/* Settings' 3 opens Display, whose 3 alone sets the
-				 * color */
+				 * scheme */
 				if (before == S15_SCR_SETTINGS && down && d == 3u && !armed_st)
 					rule(R_COLOR, next == S15_SCR_DISPLAY && only(&got, "open"),
 					     n, key, down, &got);
@@ -1883,12 +1883,12 @@ static void test_rules(void)
 					rule(R_OS_ONCE, down && ((d == 3u &&
 					     before == S15_SCR_FACTORY && st->mtp == MTP_OFF &&
 					     !st->osw_done && !st->osw_written) ||
-					     (d == 2u && before == S15_SCR_OS_FILE && !armed_st)),
+					     (d == 1u && before == S15_SCR_OS_FILE && !armed_st)),
 					     n, key, down, &got);
 
 				/* S-15.203 - S-15.205: the list's digits open their
-				 * files and 8 goes back; on a file, 2 starts it once,
-				 * 1 and 5 alone begin their holds; only a hold's time
+				 * files and 8 goes back; on a file, 1 starts it once,
+				 * 2 and 3 alone begin their holds; only a hold's time
 				 * installs or removes */
 				if (before == S15_SCR_OS_FILES && down) {
 					const unsigned files = strstr(n, "files=0") ? 0u : 2u;
@@ -1899,13 +1899,13 @@ static void test_rules(void)
 					     n, key, down, &got);
 				}
 				if (before == S15_SCR_OS_FILE && down && !armed_st) {
-					const bool arms = (d == 1u || d == 5u) &&
+					const bool arms = (d == 2u || d == 3u) &&
 							  !(key >= 0x0au && key <= 0x0du);
 					char want[16];
 
 					snprintf(want, sizeof want, "os_arm:%u", d);
 					rule(R_OS_FILES, d == 8u ? next == S15_SCR_OS_FILES :
-					     d == 2u ? next == S15_SCR_OS_FILE &&
+					     d == 1u ? next == S15_SCR_OS_FILE &&
 					     only(&got, "once_check") :
 					     arms ? next == S15_SCR_OS_FILE && only(&got, want) :
 					     next == before && got.n == 0u, n, key, down, &got);
@@ -2093,19 +2093,27 @@ static void test_os_files(void)
 	expect_title("os_file");
 	expect_screen("os_file");
 	ev(0x06, true);
-	CHECK(M.armed == S15_ARM_OS_INSTALL, "S-15.204 1 holds Install");
-	expect_screen("os_file_armed_install");
+	CHECK(M.armed == S15_ARM_NONE && M.screen == S15_SCR_OS_FILE && F.once_checks == 1u,
+	      "S-15.204 1 is Boot once, no hold");
 	ev(0x06, false);
+	reset_fake(); default_boot(); os_files_two(); start();
+	press(0x13);
+	press(0x06);
+	expect_screen("os_file");
+	ev(0x07, true);
+	CHECK(M.armed == S15_ARM_OS_INSTALL, "S-15.204 2 holds Install");
+	expect_screen("os_file_armed_install");
+	ev(0x07, false);
 	CHECK(M.armed == S15_ARM_NONE && F.os_write == 0u, "S-15.204 released: nothing");
 	expect_screen("os_file");
 	/* Boot once of a file that can't start: the reason under its screen */
 	F.once_file.why = S15_OSW_WHY_MISSING;
-	press(0x07);
+	press(0x06);
 	CHECK(F.once_checks == 1u && F.once == 0u && M.screen == S15_SCR_OS_FILE &&
 	      strcmp(F.osf_path, "") == 0, "S-15.204 Boot once refused, the file let go");
 	expect_screen("os_file_once_failed");
 	/* Install: the OS write from the file, then 8 back to the list */
-	hold(0x06);
+	hold(0x07);
 	CHECK(F.os_write == 1u && M.screen == S15_SCR_FACTORY &&
 	      F.osf_named >= 2u && strcmp(F.osf_path, "") == 0,
 	      "S-15.204 Install wrote, the file let go after");
@@ -2115,14 +2123,14 @@ static void test_os_files(void)
 	CHECK(M.screen == S15_SCR_OS_FILES && F.osf_reads == 2u,
 	      "S-15.204 8: the list read again");
 	press(0x07);
-	ev(0x12, true);
+	ev(0x08, true);			/* 3, Remove */
 	expect_screen("os_file_armed_remove");
 	tick(S15_HOLD_MS - 1u);
 	CHECK(F.n_removed == 0u, "S-15.205 not before the hold's time");
 	tick(1u);
 	CHECK(F.n_removed == 1u && removed("/yaffs2/os/op-xy-1.2.0.ldr") &&
 	      M.screen == S15_SCR_OS_DONE, "S-15.205 removed at the hold's time");
-	ev(0x12, false);
+	ev(0x08, false);
 	expect_screen("os_removed");
 	press(0x13);
 	CHECK(M.screen == S15_SCR_OS_DONE, "S-15.205 the result: 8 alone");
@@ -2131,13 +2139,13 @@ static void test_os_files(void)
 
 	reset_fake(); default_boot(); os_files_two(); start();
 	F.fail_remove = "/yaffs2/os/op-xy-1.1.4.ldr";
-	press(0x13); press(0x06); hold(0x12);
+	press(0x13); press(0x06); hold(0x08);
 	expect_screen("os_remove_failed");
 
 	/* Boot once that starts: the place it names, the restarting line */
 	reset_fake(); default_boot(); os_files_two(); start();
 	F.once_rc = S15_ONCE_STARTED;
-	press(0x13); press(0x07); press(0x07);
+	press(0x13); press(0x07); press(0x06);
 	CHECK(F.once == 1u && F.once_checks == 1u && M.screen == S15_SCR_STARTING &&
 	      strcmp(F.osf_path, "/yaffs2/os/op-xy-1.2.0.ldr") == 0 && F.osf_place == 1u,
 	      "S-15.204 Boot once: place 2's file, then the restart");
@@ -2166,6 +2174,50 @@ static void test_os_files(void)
 	press(0x12);
 	CHECK(M.screen == S15_SCR_OS_FILE && strcmp(M.osf_path, "/yaffs2/os/d.ldr") == 0,
 	      "S-15.203 digit 5, the fifth in byte order");
+
+	/* the view's hooks: the list read on the main screen, which stays as it
+	 * is; a file's screen opened from there goes back there */
+	reset_fake(); default_boot(); os_files_two(); start();
+	{
+		const uint32_t ch = s15_menu_changes(&M);
+
+		CHECK(!s15_menu_os_file(&M, 0), "S-15.204 no file before a read");
+		CHECK(s15_menu_os_files_scan(&M) && F.osf_reads == 1u && M.osf_read &&
+		      M.osf.n == 2u && M.screen == S15_SCR_MAIN && s15_menu_changes(&M) == ch,
+		      "S-15.203 read on the main screen, nothing drawn");
+	}
+	CHECK(!s15_menu_os_file(&M, 2), "S-15.204 a place past the list");
+	CHECK(s15_menu_os_file(&M, 1) && M.screen == S15_SCR_OS_FILE &&
+	      strcmp(M.osf_path, "/yaffs2/os/op-xy-1.2.0.ldr") == 0 && F.osf_reads == 1u &&
+	      on_screen("back:8 Back to Main Menu"), "S-15.204 the file's screen from the main");
+	CHECK(!s15_menu_os_files_scan(&M) && !s15_menu_os_file(&M, 0) && F.osf_reads == 1u,
+	      "S-15.203 off the main screen: nothing");
+	press(0x15);
+	CHECK(M.screen == S15_SCR_MAIN && F.osf_reads == 1u, "S-15.204 8: the main screen");
+	CHECK(s15_menu_os_file(&M, 0), "again");
+	hold(0x07);
+	CHECK(F.os_write == 1u && M.screen == S15_SCR_FACTORY &&
+	      appended("8 Back to Main Menu"), "S-15.204 Install, back to the main screen");
+	press(0x15);
+	CHECK(M.screen == S15_SCR_MAIN, "S-15.204 8 after the write: the main screen");
+	CHECK(s15_menu_os_files_scan(&M) && s15_menu_os_file(&M, 0), "and again");
+	ev(0x08, true);
+	tick(S15_HOLD_MS);
+	ev(0x08, false);
+	CHECK(F.n_removed == 1u && M.screen == S15_SCR_OS_DONE &&
+	      on_screen("back:8 Back to Main Menu"), "S-15.205 removed, back to the main screen");
+	press(0x15);
+	CHECK(M.screen == S15_SCR_MAIN, "S-15.205 8: the main screen");
+	press(0x13);
+	press(0x06);
+	CHECK(M.screen == S15_SCR_OS_FILE && on_screen("back:8 Back to OS Files"),
+	      "S-15.204 from the list: back to the list");
+	press(0x15);
+	press(0x15);
+	CHECK(M.screen == S15_SCR_MAIN, "the list, then the main screen");
+	press(0x07);
+	CHECK(M.screen == S15_SCR_SETTINGS && !s15_menu_os_files_scan(&M),
+	      "S-15.203 Settings: no read");
 }
 
 /* S-15.203: the list's own parts. */
@@ -2374,7 +2426,7 @@ static void test_screens(void)
 	CHECK(F.option == 1 && M.option_on, "S-15.015 the release after it does nothing");
 	press(0x06);
 	expect_screen("settings_devmode_off_option_on");
-	CHECK(F.saves == 1u && !F.saved.dev_mode && !F.saved.color,
+	CHECK(F.saves == 1u && !F.saved.dev_mode && F.saved.scheme == UI_SCHEME_MONO,
 	      "S-15.172 off, saved with the color as it is");
 	/* while on, digit 2 on Settings turns it off at once */
 	clear_records();
@@ -2444,44 +2496,120 @@ static void test_screens(void)
 	press(0x06);
 	CHECK(F.saves == 1u && F.saved.dev_mode && M.dev_mode, "S-15.193 the unit's key saves");
 
-	/* S-15.173: Settings' 3 opens Display, whose digit 3 turns the color
-	 * on and off, each change saved */
+	/* S-15.173: Settings' 3 opens Display, whose digit 3 steps the scheme
+	 * in enum ui_scheme's order, Amber, Mono, Paper, Night, the twelve
+	 * after them and round, each change saved; its digit 4 does nothing */
 	reset_fake(); default_boot(); start();
 	press(0x07);
-	CHECK(!M.color, "S-15.173 in gray by default");
+	CHECK(M.scheme == UI_SCHEME_MONO, "S-15.173 Mono by default");
 	press(0x08);
 	CHECK(M.screen == S15_SCR_DISPLAY && F.saves == 0u, "Settings' 3 opens Display");
 	expect_screen("display");
 	expect_title("display");
 	press(0x08);
-	expect_screen("display_color_on");
-	CHECK(M.color && F.saves == 1u && F.saved.color &&
-	      F.saved.dev_mode, "S-15.173 on, saved");
+	expect_screen("display_paper");
+	CHECK(M.scheme == UI_SCHEME_PAPER && F.saves == 1u &&
+	      F.saved.scheme == UI_SCHEME_PAPER && F.saved.dev_mode, "S-15.173 Paper, saved");
+	press(0x08);
+	CHECK(M.scheme == UI_SCHEME_NIGHT && F.saves == 2u && F.saved.scheme == UI_SCHEME_NIGHT,
+	      "S-15.173 Night");
+	for (unsigned s = UI_SCHEME_EMBER; s < UI_SCHEME_COUNT; s++) {
+		press(0x08);
+		CHECK(M.scheme == s && F.saves == s - 1u && F.saved.scheme == s, "S-15.173 %s",
+		      ui_scheme_name((enum ui_scheme)s));
+	}
+	press(0x08);
+	expect_screen("display_amber");
+	CHECK(M.scheme == UI_SCHEME_AMBER && F.saves == UI_SCHEME_COUNT - 1u &&
+	      F.saved.scheme == UI_SCHEME_AMBER, "S-15.173 Amber after Mint");
 	press(0x08);
 	expect_screen("display");
-	CHECK(!M.color && F.saves == 2u && !F.saved.color, "S-15.173 off again");
+	CHECK(M.scheme == UI_SCHEME_MONO && F.saves == UI_SCHEME_COUNT &&
+	      F.saved.scheme == UI_SCHEME_MONO, "S-15.173 Mono again");
+	press(0x09);
+	expect_screen("display");
+	CHECK(M.screen == S15_SCR_DISPLAY && F.saves == UI_SCHEME_COUNT, "Display's 4: nothing");
+	n_app = 0;	/* the cycle above filled the line record */
 	F.store_rc = S15_STORE_FAILED;
 	press(0x08);
-	CHECK(M.color && appended(s15_settings_failed),
+	CHECK(M.scheme == UI_SCHEME_PAPER && appended(s15_settings_failed),
 	      "S-15.172 changed for this start, the line");
 	F.store_rc = S15_STORE_UNUSABLE;
 	press(0x08);
-	CHECK(!M.color && F.saves == 4u && appended(s15_settings_unusable),
-	      "S-15.172 refused: this start only, the line");
-	/* host keys for color and the MTP target: this start only */
+	CHECK(M.scheme == UI_SCHEME_NIGHT && F.saves == UI_SCHEME_COUNT + 2u &&
+	      appended(s15_settings_unusable), "S-15.172 refused: this start only, the line");
+	/* host keys for the scheme and the MTP target: this start only */
 	F.store_rc = S15_STORE_SAVED;
 	s15_menu_host_event(&M, 0x08, true);
 	s15_menu_host_event(&M, 0x08, false);
-	CHECK(M.color && F.saves == 4u && appended(s15_settings_host), "S-15.193 color");
+	CHECK(M.scheme == UI_SCHEME_EMBER && F.saves == UI_SCHEME_COUNT + 2u &&
+	      appended(s15_settings_host), "S-15.193 scheme");
 	press(0x15);
 	CHECK(M.screen == S15_SCR_SETTINGS, "Display: 8 back to Settings");
 	s15_menu_host_event(&M, 0x12, true);
 	s15_menu_host_event(&M, 0x12, false);
-	CHECK(!M.mtp_macos && F.saves == 4u && appended(s15_settings_host), "S-15.193 MTP");
-	reset_fake(); default_boot(); BOOT.settings.color = true; start();
+	CHECK(!M.mtp_macos && F.saves == UI_SCHEME_COUNT + 2u && appended(s15_settings_host),
+	      "S-15.193 MTP");
+	reset_fake(); default_boot(); BOOT.settings.scheme = UI_SCHEME_AMBER; start();
 	press(0x07);
 	press(0x08);
-	expect_screen("display_color_on");
+	expect_screen("display_amber");
+	/* S-15.218: the view's picker (s15_menu_set_scheme()): on Display
+	 * alone, saved as the key saves, the one in force nothing */
+	CHECK(s15_menu_set_scheme(&M, UI_SCHEME_MINT) && M.scheme == UI_SCHEME_MINT &&
+	      F.saves == 1u && F.saved.scheme == UI_SCHEME_MINT &&
+	      on_screen("item:3 Color scheme\tMint"), "set: Mint");
+	CHECK(s15_menu_set_scheme(&M, UI_SCHEME_MINT) && F.saves == 1u, "the same: no save");
+	CHECK(!s15_menu_set_scheme(&M, UI_SCHEME_COUNT) && M.scheme == UI_SCHEME_MINT,
+	      "out of range");
+	/* the key cycles on from the last, back to the first */
+	press(0x08);
+	CHECK(M.scheme == UI_SCHEME_AMBER && F.saves == 2u, "3 after Mint: Amber");
+	press(0x15);
+	CHECK(!s15_menu_set_scheme(&M, UI_SCHEME_NIGHT) && M.scheme == UI_SCHEME_AMBER &&
+	      F.saves == 2u, "Display alone");
+	/* S-15.220: Display's 7 steps the text size in size order, Small,
+	 * Normal, Large and round, saved as the others are; a host's key for
+	 * this start only. No record: Large. */
+	press(0x08);
+	CHECK(M.text_size == UI_SIZE_LARGE && on_screen("item:7 Text size\tLarge"), "Large");
+	press(0x14);
+	CHECK(M.text_size == UI_SIZE_SMALL && F.saves == 3u && F.saved.text_size == UI_SIZE_SMALL &&
+	      on_screen("item:7 Text size\tSmall"), "7: Small after Large, saved");
+	press(0x14);
+	CHECK(M.text_size == UI_SIZE_NORMAL && F.saves == 4u && F.saved.text_size == UI_SIZE_NORMAL &&
+	      on_screen("item:7 Text size\tNormal"), "7: Normal, saved");
+	press(0x14);
+	CHECK(M.text_size == UI_SIZE_LARGE && F.saves == 5u && F.saved.text_size == UI_SIZE_LARGE &&
+	      on_screen("item:7 Text size\tLarge"), "7: Large again, saved");
+	CHECK(M.armed == S15_ARM_NONE, "no hold");
+	s15_menu_host_event(&M, 0x14, true);
+	s15_menu_host_event(&M, 0x14, false);
+	CHECK(M.text_size == UI_SIZE_SMALL && F.saves == 5u && appended(s15_settings_host),
+	      "S-15.193 text size");
+	reset_fake(); default_boot(); BOOT.settings.text_size = UI_SIZE_NORMAL; start();
+	CHECK(M.text_size == UI_SIZE_NORMAL, "the size this start read");
+	reset_fake(); default_boot(); BOOT.settings.text_size = 3u; start();
+	CHECK(M.text_size == UI_SIZE_NORMAL, "out of range: Normal");
+	/* S-15.221: Display's 5 toggles the row spacing, Normal and Compact,
+	 * saved as the others are; a host's key for this start only. No
+	 * record: Compact. */
+	reset_fake(); default_boot(); start();
+	press(0x07);
+	press(0x08);
+	CHECK(M.compact && on_screen("item:5 Row spacing\tCompact"), "row spacing Compact");
+	press(0x12);
+	CHECK(!M.compact && F.saves == 1u && !F.saved.compact &&
+	      on_screen("item:5 Row spacing\tNormal"), "5: Normal, saved");
+	press(0x12);
+	CHECK(M.compact && F.saves == 2u && F.saved.compact &&
+	      on_screen("item:5 Row spacing\tCompact"), "5: Compact again, saved");
+	CHECK(M.armed == S15_ARM_NONE, "no hold");
+	s15_menu_host_event(&M, 0x12, true);
+	s15_menu_host_event(&M, 0x12, false);
+	CHECK(!M.compact && F.saves == 2u && appended(s15_settings_host), "S-15.193 row spacing");
+	reset_fake(); default_boot(); BOOT.settings.compact = false; start();
+	CHECK(!M.compact, "the row spacing this start read");
 
 	/* S-15.060, S-15.050 */
 	reset_fake(); default_boot(); start();
@@ -4339,7 +4467,8 @@ static void test_start_menu(void)
 	expect_screen("settings");
 	press(0x13);
 	CHECK(F.saves == 1u && F.saved.start_menu && M.start_menu && F.saved.dev_mode &&
-	      !F.saved.color && F.saved.mtp_macos, "S-15.175 on, saved with the others");
+	      F.saved.scheme == UI_SCHEME_MONO && F.saved.mtp_macos,
+	      "S-15.175 on, saved with the others");
 	expect_screen("settings_start_menu_on");
 	press(0x13);
 	CHECK(F.saves == 2u && !F.saved.start_menu && !M.start_menu, "S-15.175 off");
@@ -4384,7 +4513,7 @@ static void test_start_menu(void)
 	CHECK(F.saves == 0u && M.screen == S15_SCR_SETTINGS, "no sector: nothing");
 	press(0x08);
 	press(0x08);
-	CHECK(M.color && F.saves == 0u && appended(s15_settings_this_start),
+	CHECK(M.scheme == UI_SCHEME_PAPER && F.saves == 0u && appended(s15_settings_this_start),
 	      "no sector: this start only");
 }
 
@@ -4503,7 +4632,7 @@ static void test_reset_settings(void)
 {
 	for (int way = 0; way < 4; way++) {
 		reset_fake(); default_boot();
-		BOOT.settings.color = true;
+		BOOT.settings.scheme = UI_SCHEME_NIGHT;
 		BOOT.settings.start_menu = true;
 		F.refused = way == 3;
 		F.clear_rc = way == 1 ? S15_STORE_FAILED :
@@ -4515,7 +4644,8 @@ static void test_reset_settings(void)
 		CHECK(F.saves == 0u, "S-02.105 a clear, not a save (%d)", way);
 		CHECK(appended(s15_reset_settings_failed) == (way == 1),
 		      "S-02.105 the line (%d)", way);
-		CHECK((!M.color && !M.dev_mode && M.mtp_macos && !M.start_menu) ==
+		CHECK((M.scheme == UI_SCHEME_MONO && !M.dev_mode &&
+		       M.mtp_macos && !M.start_menu) ==
 		      (way == 0 || way == 3), "S-02.105 defaults after a clear (%d)", way);
 	}
 	/* without a settings sector: nothing to clear */
@@ -4701,7 +4831,7 @@ static void test_gray(void)
 	color_px = gray_px = 0;
 	s15_menu_render(&M, &g, &d);
 	CHECK(color_px == 0u && gray_px != 0u, "S-15.173 gray by default");
-	reset_fake(); default_boot(); BOOT.settings.color = true; start();
+	reset_fake(); default_boot(); BOOT.settings.scheme = UI_SCHEME_AMBER; start();
 	color_px = gray_px = 0;
 	s15_menu_render(&M, &g, &d);
 	CHECK(color_px != 0u, "S-15.173 in color when on");
@@ -4857,10 +4987,11 @@ static void test_op1f(void)
 	reset_fake(); default_boot();
 	F.clear_rc = S15_STORE_SAVED;
 	start();
-	CHECK(!M.color, "1F: the setting as the start read it");
+	CHECK(M.scheme == UI_SCHEME_MONO, "1F: the setting as the start read it");
 	press(0x11);
 	hold(0x13);
-	CHECK(F.clears == 1u && M.color && !M.start_menu, "1F: color on after a clear");
+	CHECK(F.clears == 1u && M.scheme == UI_SCHEME_AMBER && !M.start_menu,
+	      "1F: Amber after a clear");
 
 	/* S-15.196: Settings has no MTP target; its digit 5 (0x11) does nothing */
 	reset_fake(); default_boot(); start();

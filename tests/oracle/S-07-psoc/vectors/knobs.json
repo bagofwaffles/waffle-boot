@@ -1,0 +1,391 @@
+{
+ "limit": 32767,
+ "devices": {
+  "OP-XY": {
+   "count": 4,
+   "sign": 1,
+   "per_step": 2
+  },
+  "OP-1F": {
+   "count": 0,
+   "sign": 0,
+   "per_step": 0
+  }
+ },
+ "cases": [
+  {
+   "name": "one count",
+   "device": "OP-XY",
+   "knobs": {
+    "count": 4,
+    "sign": 1,
+    "per_step": 2
+   },
+   "ops": [
+    [
+     "msg",
+     "010001"
+    ],
+    [
+     "take",
+     1,
+     0
+    ],
+    [
+     "take",
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "each knob",
+   "device": "OP-XY",
+   "knobs": {
+    "count": 4,
+    "sign": 1,
+    "per_step": 2
+   },
+   "ops": [
+    [
+     "msg",
+     "010003"
+    ],
+    [
+     "msg",
+     "02fffe"
+    ],
+    [
+     "msg",
+     "030001"
+    ],
+    [
+     "msg",
+     "04000a"
+    ],
+    [
+     "msg",
+     "010002"
+    ],
+    [
+     "take",
+     1,
+     2
+    ],
+    [
+     "take",
+     2,
+     -1
+    ],
+    [
+     "take",
+     3,
+     0
+    ],
+    [
+     "take",
+     4,
+     5
+    ]
+   ]
+  },
+  {
+   "name": "not a knob turn",
+   "device": "OP-XY",
+   "knobs": {
+    "count": 4,
+    "sign": 1,
+    "per_step": 2
+   },
+   "ops": [
+    [
+     "msg",
+     ""
+    ],
+    [
+     "msg",
+     "01"
+    ],
+    [
+     "msg",
+     "0100"
+    ],
+    [
+     "msg",
+     "01000100"
+    ],
+    [
+     "msg",
+     "000005"
+    ],
+    [
+     "msg",
+     "050005"
+    ],
+    [
+     "msg",
+     "0d0005"
+    ],
+    [
+     "msg",
+     "ff0005"
+    ],
+    [
+     "take",
+     1,
+     0
+    ],
+    [
+     "take",
+     2,
+     0
+    ],
+    [
+     "take",
+     3,
+     0
+    ],
+    [
+     "take",
+     4,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "no such knob",
+   "device": "OP-XY",
+   "knobs": {
+    "count": 4,
+    "sign": 1,
+    "per_step": 2
+   },
+   "ops": [
+    [
+     "msg",
+     "010005"
+    ],
+    [
+     "take",
+     0,
+     0
+    ],
+    [
+     "take",
+     5,
+     0
+    ],
+    [
+     "take",
+     255,
+     0
+    ],
+    [
+     "take",
+     1,
+     2
+    ]
+   ]
+  },
+  {
+   "name": "held at the limit",
+   "device": "OP-XY",
+   "knobs": {
+    "count": 4,
+    "sign": 1,
+    "per_step": 2
+   },
+   "ops": [
+    [
+     "msg",
+     "017fff"
+    ],
+    [
+     "msg",
+     "017fff"
+    ],
+    [
+     "msg",
+     "01ffff"
+    ],
+    [
+     "take",
+     1,
+     16383
+    ],
+    [
+     "msg",
+     "028000"
+    ],
+    [
+     "msg",
+     "028000"
+    ],
+    [
+     "msg",
+     "020001"
+    ],
+    [
+     "take",
+     2,
+     -16383
+    ],
+    [
+     "msg",
+     "038000"
+    ],
+    [
+     "msg",
+     "037fff"
+    ],
+    [
+     "take",
+     3,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "no knobs",
+   "device": "OP-1F",
+   "knobs": {
+    "count": 0,
+    "sign": 0,
+    "per_step": 0
+   },
+   "ops": [
+    [
+     "msg",
+     "010001"
+    ],
+    [
+     "msg",
+     "040005"
+    ],
+    [
+     "take",
+     1,
+     0
+    ],
+    [
+     "take",
+     4,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "reversed, four a step",
+   "device": null,
+   "knobs": {
+    "count": 4,
+    "sign": -1,
+    "per_step": 4
+   },
+   "ops": [
+    [
+     "msg",
+     "010003"
+    ],
+    [
+     "take",
+     1,
+     0
+    ],
+    [
+     "msg",
+     "010002"
+    ],
+    [
+     "take",
+     1,
+     -1
+    ],
+    [
+     "take",
+     1,
+     0
+    ],
+    [
+     "msg",
+     "01fff6"
+    ],
+    [
+     "take",
+     1,
+     2
+    ],
+    [
+     "msg",
+     "01fffd"
+    ],
+    [
+     "take",
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "two a step, two knobs",
+   "device": null,
+   "knobs": {
+    "count": 2,
+    "sign": 1,
+    "per_step": 2
+   },
+   "ops": [
+    [
+     "msg",
+     "010003"
+    ],
+    [
+     "take",
+     1,
+     1
+    ],
+    [
+     "msg",
+     "01fffe"
+    ],
+    [
+     "take",
+     1,
+     0
+    ],
+    [
+     "msg",
+     "01ffff"
+    ],
+    [
+     "take",
+     1,
+     -1
+    ],
+    [
+     "msg",
+     "030004"
+    ],
+    [
+     "take",
+     3,
+     0
+    ],
+    [
+     "msg",
+     "020005"
+    ],
+    [
+     "take",
+     2,
+     2
+    ],
+    [
+     "take",
+     2,
+     0
+    ]
+   ]
+  }
+ ]
+}

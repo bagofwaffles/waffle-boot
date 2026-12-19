@@ -103,7 +103,7 @@ that would is not offered ("Would overwrite the unit's own bootloader").
 
 Either file goes on as `/yaffs2/os.ldr`, and the unit's own OS write in its developer menu writes it.
 Before that write, `tools/mtpcp.py prepare-1f` arranges the volume so that the write takes the file
-(S-05.042). Start the unit in drive mode: hold **com** while powering on, then press 3, then 2. Keep the
+(S-05.042). Start the unit in drive mode: hold **com** while powering on, then choose **Developer menu**, then **MTP file transfer** (the number keys 3, then 2). Keep the
 computer on the cable from then until the write.
 
     python3 tools/mtpcp.py prepare-1f build/waffle-install-survey.ldr --dry-run

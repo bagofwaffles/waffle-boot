@@ -7,6 +7,9 @@
  *
  *     ui-shots <directory>
  *
+ * The view-*.raw frames are the boot menu as the view (waffle/ui/view.h)
+ * draws it, keyed through the view.
+ *
  * Each <directory>/<name>.raw is the frame window of S-13c.014 in
  * S-13c.015's byte order (224 columns by 480 rows, RGB565 high byte
  * first), as the panel would receive it.
@@ -28,6 +31,7 @@
 #include "waffle/display/display.h"
 #include "waffle/flash/logo.h"
 #include "waffle/ui/menu.h"
+#include "waffle/ui/view.h"
 
 /* This tree's version, from tools/ui-shots.sh: the pictures show it, slot 2
  * one patch older and an offered upgrade one patch newer. */
@@ -93,7 +97,9 @@ static enum s15_store_save e_settings(void *c, const struct s15_settings *s,
 	return S15_STORE_SAVED;
 }
 
-/* S-15.203: three OS files in /os. */
+static bool os_none;	/* /os holds no OS file */
+
+/* S-15.203: three OS files in /os, or none. */
 static bool e_os_files(void *c, struct s15_os_files *out)
 {
 	static const char *const names[] = { "op-xy-1.2.0.ldr", "op-xy-1.1.4.ldr",
@@ -101,7 +107,7 @@ static bool e_os_files(void *c, struct s15_os_files *out)
 	static const uint32_t sizes[] = { 5452595u, 5390336u, 831488u };
 
 	(void)c;
-	for (unsigned i = 0; i < 3u; i++)
+	for (unsigned i = 0; i < 3u && !os_none; i++)
 		s15_os_files_offer(out, names[i]);
 	for (unsigned i = 0; i < out->n; i++)
 		for (unsigned j = 0; j < 3u; j++)
@@ -220,6 +226,7 @@ static void start_lost(void)
 static void setup(void)
 {
 	memset(&boot, 0, sizeof boot);
+	os_none = false;
 	boot.version = ver;
 	boot.reason = 10;
 	boot.unit_serial = "XY-0000000";
@@ -235,7 +242,7 @@ static void setup(void)
 	boot.start_log_used = 41;
 	boot.start_log_erase = 256;
 	s15_settings_defaults(&boot.settings, &wb_device_opxy);
-	boot.settings.color = false;	/* the shots are in gray (S-15.173), but settings-color */
+	boot.settings.scheme = UI_SCHEME_MONO;	/* the console's shots are in gray (S-15.173), but settings-color */
 	boot.settings.dev_mode = true;	/* the shots show the developer menu */
 	boot.running_known = true;	/* the status bar names slot 2 */
 	boot.running_slot = 1;
@@ -328,6 +335,328 @@ static void e_osw(void *c, struct s15_osw_end *end)
 	}
 	end->result = S15_OSW_OK;
 	end->target = 2u;
+}
+
+/* ---- the view (waffle/ui/view.h) ---- */
+
+static struct ui_view view;
+#ifndef SHOT_SIZE
+#define SHOT_SIZE UI_SIZE_LARGE
+#endif
+/* The text size vstart() sets (S-15.220), the default's; SHOT_SIZE draws
+ * every view shot at another size, to look over a size by eye. */
+static unsigned view_size = SHOT_SIZE;
+#ifndef SHOT_COMPACT
+#define SHOT_COMPACT 1
+#endif
+/* The row spacing vstart() sets (S-15.221), the default's Compact;
+ * SHOT_COMPACT 0 draws every view shot at Normal. */
+static bool view_compact = SHOT_COMPACT;
+static struct s15_select *view_sel;	/* the selection the view's keys reach */
+static const struct s15_select_info *view_info;
+
+/* The view's keys: to the menu, and to the selection while it shows, as
+ * the board routes them. */
+static void view_emit(void *c, unsigned key, bool down)
+{
+	(void)c;
+	if (view_sel != NULL && menu.screen == S15_SCR_UPGRADE) {
+		s15_select_key(view_sel, key, down, now_ms);
+		s15_up_select(&menu, view_info, view_sel, now_ms);
+		return;
+	}
+	s15_menu_event(&menu, key, down);
+}
+
+/* The menu started under a view, with this look in its settings (the view
+ * follows them), motion off: each frame is the screen at rest. */
+static void vstart(enum ui_scheme scheme)
+{
+	boot.settings.scheme = (uint8_t)scheme;
+	boot.settings.text_size = (uint8_t)view_size;
+	boot.settings.compact = view_compact;
+	start();
+	ui_view_init(&view, &menu, &wb_device_opxy);
+	ui_view_set_motion(&view, false);
+	ui_view_set_emit(&view, view_emit, NULL);
+	view_sel = NULL;
+	ui_view_tick(&view, now_ms);
+	/* a first frame, after which the main screen reads its OS files */
+	ui_view_render(&view, wb_display_gfx(&disp), &wb_display_geometry);
+	ui_view_tick(&view, now_ms);
+}
+
+static void vtime(uint32_t ms)
+{
+	now_ms += ms;
+	s15_menu_tick(&menu, now_ms);
+	ui_view_tick(&view, now_ms);
+}
+
+/* The unit's keys: M1 to M4 are 0x06 to 0x09, knob 1 to 4's clicks 0x0A
+ * to 0x0D. */
+static void vpress(unsigned key)
+{
+	ui_view_key(&view, key, true);
+	ui_view_key(&view, key, false);
+}
+
+static void vturn(unsigned knob, int steps)
+{
+	ui_view_turn(&view, knob, steps);
+}
+
+/* Knob 1 to the item of digit d. */
+static void vto(unsigned d)
+{
+	for (unsigned i = 0; i < 16u && ui_view_selected(&view) != d; i++)
+		vturn(1, ui_view_selected(&view) < d ? 1 : -1);
+	for (unsigned i = 0; i < 16u && ui_view_selected(&view) != d; i++)
+		vturn(1, -1);
+	for (unsigned i = 0; i < 16u && ui_view_selected(&view) != d; i++)
+		vturn(1, 1);
+}
+
+static int vshot(const char *dir, const char *name)
+{
+	ui_view_tick(&view, now_ms);
+	ui_view_render(&view, wb_display_gfx(&disp), &wb_display_geometry);
+	return write_raw(dir, name);
+}
+
+static int view_shots(const char *d)
+{
+	static const struct {
+		const char *name;
+		enum ui_scheme scheme;
+	} looks[] = {
+		{ "view-settings", UI_SCHEME_AMBER },
+		{ "view-settings-mono", UI_SCHEME_MONO },
+		{ "view-settings-paper", UI_SCHEME_PAPER },
+		{ "view-settings-night", UI_SCHEME_NIGHT },
+	};
+	const enum ui_scheme A = UI_SCHEME_AMBER;
+	int bad = 0;
+
+	/* the tabs: Boot (with the developer menu and OS files), Install,
+	 * Settings in each look, System */
+	setup(); vstart(A);
+	bad |= vshot(d, "view-boot");
+	/* the main screen in each scheme past Night */
+	for (unsigned s = UI_SCHEME_EMBER; s < UI_SCHEME_COUNT; s++) {
+		char name[32] = "view-boot-";
+		const char *n = ui_scheme_name((enum ui_scheme)s);
+		size_t o = strlen(name);
+
+		for (size_t i = 0; n[i] != '\0' && o + 1u < sizeof name; i++)
+			name[o++] = (char)(n[i] >= 'A' && n[i] <= 'Z' ? n[i] - 'A' + 'a' : n[i]);
+		name[o] = '\0';
+		setup(); vstart((enum ui_scheme)s);
+		bad |= vshot(d, name);
+	}
+	/* shift down: the number keys' digits in the icons' place (S-15.219) */
+	setup(); vstart(A);
+	vpress(0x37);
+	bad |= vshot(d, "view-boot-digits");
+	/* the main screen at the other text sizes, and the main screen and
+	 * Device Info with the Normal row spacing (S-15.220, S-15.221); every
+	 * other view shot is at the defaults, Large and Compact */
+	if (view_size == UI_SIZE_LARGE && view_compact) {
+		view_size = UI_SIZE_SMALL;
+		setup(); vstart(A);
+		bad |= vshot(d, "view-boot-small");
+		view_size = UI_SIZE_NORMAL;
+		setup(); vstart(A);
+		bad |= vshot(d, "view-boot-normal");
+		view_size = UI_SIZE_LARGE;
+		view_compact = false;
+		setup(); vstart(A);
+		bad |= vshot(d, "view-boot-rows-normal");
+		setup(); boot.slave = S15_SLAVE_ABSENT; vstart(A);
+		vto(4);
+		vpress(0x0A);
+		bad |= vshot(d, "view-info-rows-normal");
+		view_compact = true;
+	}
+	setup(); vstart(A);
+	vpress(0x07);
+	bad |= vshot(d, "view-install");
+	for (size_t i = 0; i < sizeof looks / sizeof looks[0]; i++) {
+		setup(); vstart(looks[i].scheme);
+		vpress(0x08);
+		vturn(1, 2);
+		bad |= vshot(d, looks[i].name);
+	}
+	setup(); npacks = 3; vstart(A);
+	vpress(0x09);
+	bad |= vshot(d, "view-system");
+	vpress(0x37);
+	bad |= vshot(d, "view-system-digits");
+	vpress(0x37);
+	/* the factory reset's sheet as knob 1's click goes down on it, then
+	 * held 2.5 of the 5 s (S-15.222) */
+	vto(7);
+	ui_view_key(&view, 0x0A, true);
+	bad |= vshot(d, "view-system-sheet");
+	vtime(2500);
+	bad |= vshot(d, "view-system-held");
+	ui_view_key(&view, 0x0A, false);
+	/* held the whole 5 s: the result */
+	ui_view_key(&view, 0x0A, true);
+	vtime(S15_HOLD_MS);
+	ui_view_key(&view, 0x0A, false);
+	bad |= vshot(d, "view-result");
+
+	/* protected writes on: the notice; Settings' Display and Power */
+	setup(); vstart(A);
+	vpress(0x08);
+	vto(2);
+	vpress(0x0A);		/* the option's screen */
+	ui_view_key(&view, 0x09, true);	/* Select held: Turn on */
+	vtime(S15_HOLD_MS);
+	ui_view_key(&view, 0x09, false);
+	vpress(0x06);		/* Back to Settings */
+	bad |= vshot(d, "view-protected");
+	setup(); vstart(A);
+	vpress(0x08);
+	vto(3);
+	vpress(0x0A);
+	bad |= vshot(d, "view-display");
+	/* the scheme picker (S-15.218), Glacier selected and shown */
+	vpress(0x0A);
+	vturn(1, 6);
+	bad |= vshot(d, "view-display-picker");
+	setup(); vstart(A);
+	vpress(0x08);
+	vto(4);
+	vpress(0x0A);
+	vturn(1, 1);
+	bad |= vshot(d, "view-power");
+
+	/* Boot's screens: Device Info, OS files and one of them, the
+	 * developer menu */
+	setup(); boot.slave = S15_SLAVE_ABSENT; vstart(A);
+	vto(4);
+	vpress(0x0A);
+	bad |= vshot(d, "view-info");
+	setup(); vstart(A);
+	vto(UI_VIEW_FILE + 1u);
+	bad |= vshot(d, "view-os-files");
+	vpress(0x0A);
+	bad |= vshot(d, "view-os-file");
+	setup(); os_none = true; vstart(A);
+	bad |= vshot(d, "view-os-files-none");
+	setup(); vstart(A);
+	vto(3);
+	vpress(0x0A);
+	vturn(1, 2);
+	bad |= vshot(d, "view-developer");
+	/* the trusted key offered */
+	vto(7);
+	vpress(0x0A);
+	(void)s15_menu_key_offer(&menu, (const uint8_t *)"my bench key", 12u);
+	bad |= vshot(d, "view-trusted-key");
+
+	/* System's Format drive, and the result after it */
+	setup(); vstart(A);
+	vpress(0x09);
+	vto(5);
+	vpress(0x0A);
+	bad |= vshot(d, "view-format");
+
+	/* the host link's approval over the main screen */
+	setup(); vstart(A);
+	(void)s15_menu_approve_open(&menu);
+	bad |= vshot(d, "view-approve");
+
+	/* the upgrade: waiting, a run, done, failed */
+	setup(); vstart(A);
+	vpress(0x07);
+	vpress(0x0A);
+	bad |= vshot(d, "view-upgrade-wait");
+	setup(); boot.reason = 30; vstart(A);
+	s15_up_run_start(&menu, S15_RUN_FIRMWARE, "1.2.0", NULL, false, false);
+	s15_up_step_start(&menu, S15_STEP_CONTENT);
+	s15_up_step_result(&menu, S15_STEP_CONTENT, S15_RES_OK, NULL, false, NULL);
+	s15_up_step_start(&menu, S15_STEP_OS);
+	s15_up_step_progress(&menu, S15_STEP_OS, 64, 100);
+	bad |= vshot(d, "view-upgrade-run");
+	s15_up_step_result(&menu, S15_STEP_OS, S15_RES_OK, "1.2.0", false, NULL);
+	s15_up_step_start(&menu, S15_STEP_BOOTLOADER);
+	s15_up_step_result(&menu, S15_STEP_BOOTLOADER, S15_RES_SKIPPED, NULL, false, NULL);
+	s15_up_step_start(&menu, S15_STEP_BLE);
+	s15_up_step_result(&menu, S15_STEP_BLE, S15_RES_ALREADY, NULL, false, NULL);
+	s15_up_step_start(&menu, S15_STEP_BLE_BOOTLOADER);
+	s15_up_step_result(&menu, S15_STEP_BLE_BOOTLOADER, S15_RES_FAILURE, NULL,
+			   false, "no slot answer");
+	s15_up_run_end(&menu, S15_OUT_FAILED, 0);
+	bad |= vshot(d, "view-upgrade-failed");
+	setup(); boot.reason = 30; vstart(A);
+	s15_up_run_start(&menu, S15_RUN_FIRMWARE, "1.2.0", NULL, false, false);
+	s15_up_step_start(&menu, S15_STEP_CONTENT);
+	s15_up_step_result(&menu, S15_STEP_CONTENT, S15_RES_OK, NULL, false, NULL);
+	s15_up_step_start(&menu, S15_STEP_OS);
+	s15_up_step_result(&menu, S15_STEP_OS, S15_RES_OK, "1.2.0", false, NULL);
+	s15_up_step_start(&menu, S15_STEP_BLE);
+	s15_up_step_result(&menu, S15_STEP_BLE, S15_RES_OK, "0.9.3", false, NULL);
+	s15_up_run_end(&menu, S15_OUT_DONE, 0);
+	bad |= vshot(d, "view-upgrade-done");
+
+	/* the selection, protected writes on: the rows, two picked */
+	{
+		static struct s15_select_info info;
+		static struct s15_select sel;
+		static const char *const have[S15_STEP_COUNT] = {
+			[S15_STEP_OS] = "1.1.4", [S15_STEP_BLE] = "0.9.2",
+			[S15_STEP_KEYBOARD] = "0.4.1",
+		};
+		static const char *const pkg[S15_STEP_COUNT] = {
+			[S15_STEP_CONTENT] = "Bass Essentials", [S15_STEP_OS] = "1.1.5",
+			[S15_STEP_BLE] = "0.9.3", [S15_STEP_BLE_BOOTLOADER] = "2.0.1",
+			[S15_STEP_KEYBOARD] = "0.4.2",
+		};
+
+		for (unsigned i = 0; i < S15_STEP_COUNT; i++) {
+			info.row[i].kind = S15_ROW_PICK;
+			info.row[i].installed = have[i];
+			info.row[i].package = pkg[i];
+		}
+		info.row[S15_STEP_BOOTLOADER].installed = ver;
+		info.row[S15_STEP_BOOTLOADER].package = ver_next;
+		info.slot = 1;
+		info.valid = true;
+		setup(); vstart(A);
+		vpress(0x07);
+		vpress(0x0A);
+		s15_up_released(&menu, 100000);
+		s15_up_tick(&menu, 102000);
+		s15_up_phase(&menu, S15_PH_EXTRACT_FIRMWARE);
+		now_ms = 0;
+		s15_select_open(&sel, &wb_device_opxy, (uint8_t)(S15_SELECT_BIT(S15_STEP_OS) |
+					S15_SELECT_BIT(S15_STEP_CONTENT)), NULL, now_ms);
+		s15_up_select(&menu, &info, &sel, now_ms);
+		view_sel = &sel;
+		view_info = &info;
+		ui_view_set_select(&view, &sel);
+		bad |= vshot(d, "view-upgrade-select");
+		vto(2);
+		vpress(0x0A);
+		vto(3);
+		vpress(0x0A);
+		vto(1);
+		ui_view_key(&view, 0x09, true);	/* Select held: Install */
+		now_ms += 2000u;
+		s15_up_select(&menu, &info, &sel, now_ms);
+		bad |= vshot(d, "view-upgrade-held");
+		ui_view_key(&view, 0x09, false);
+		view_sel = NULL;
+	}
+
+	/* Continue to the OS: the starting screen, no key */
+	setup(); vstart(A);
+	(void)s15_menu_continue(&menu);
+	bad |= vshot(d, "view-starting");
+	return bad;
 }
 
 /* Recovery's own composer (src/front/recovery/screen.c) over a sample unit:
@@ -638,7 +967,7 @@ int main(int argc, char **argv)
 	bad |= shot(d, "approve-held");
 
 	/* S-15.173: Settings with the color on, the one shot in color */
-	setup(); boot.settings.color = true; start();
+	setup(); boot.settings.scheme = UI_SCHEME_AMBER; start();
 	press(0x07);
 	bad |= shot(d, "settings-color");
 
@@ -700,7 +1029,7 @@ int main(int argc, char **argv)
 	bad |= shot(d, "os-files");
 	press(0x07);
 	bad |= shot(d, "os-file");
-	hold_for(0x06, 2000);
+	hold_for(0x07, 2000);		/* 2, Install */
 	bad |= shot(d, "os-file-held");
 
 	/* S-15.094: the OS write running, done, failed */
@@ -838,6 +1167,7 @@ int main(int argc, char **argv)
 		bad |= shot(d, "upgrade-signed");
 	}
 
+	bad |= view_shots(d);
 	bad |= installer_shots(d);
 	return bad;
 }

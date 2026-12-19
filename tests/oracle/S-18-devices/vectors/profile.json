@@ -345,6 +345,23 @@
     "OP-1F": 9
    }
   ],
+  "knobs": [
+   {
+    "name": "device.knob.count",
+    "OP-XY": 4,
+    "OP-1F": 0
+   },
+   {
+    "name": "device.knob.sign",
+    "OP-XY": 1,
+    "OP-1F": null
+   },
+   {
+    "name": "device.knob.counts_per_step",
+    "OP-XY": 2,
+    "OP-1F": null
+   }
+  ],
   "screen": [
    {
     "name": "device.logo",
@@ -369,6 +386,14 @@
   [
    "device.key.recovery",
    "OP-1F"
+  ],
+  [
+   "device.knob.count",
+   "OP-1F"
+  ],
+  [
+   "device.knob.sign",
+   "OP-XY"
   ]
  ],
  "device_id": {

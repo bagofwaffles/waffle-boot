@@ -1295,9 +1295,9 @@ const char s15_os_files_where[] = "/os on the internal drive";
 const char s15_os_files_none[] = "No OS files in /os.";
 const char s15_os_files_how[] = "Copy .ldr files there with MTP or the host link.";
 const char s15_os_files_unread[] = "Can't read /os on the drive";
-const char s15_os_install_item[] = "1 Install\tReplaces the OS at restart";
-const char s15_os_once_item[] = "2 Boot once\tWrites nothing";
-const char s15_os_remove_item[] = "5 Remove";
+const char s15_os_once_item[] = "1 Boot once\tWrites nothing";
+const char s15_os_install_item[] = "2 Install\tReplaces the OS at restart";
+const char s15_os_remove_item[] = "3 Remove";
 const char s15_os_kept[] = "The OS on the unit is not changed.";
 
 void s15_size_text(struct s15_buf *out, uint32_t bytes)

@@ -69,6 +69,8 @@ void opxy_log_start(struct opxy_master *m)
 	/* Before any key event (S-15.013): sv->boot is filled and the env
 	 * built when held mode starts, and nothing reads them before. */
 	s15_menu_init(&sv->menu, opxy_dev(m), &sv->boot, &sv->env, &sv->log);
+	ui_view_init(&sv->view, &sv->menu, opxy_dev(m));
+	sv->view_on = false;
 	/* S-07.076, S-10c.045: the common set from the PSoC link's start */
 	host_boot_start(m);
 }
@@ -117,6 +119,27 @@ void opxy_draw_record(struct opxy_draw_rec *r, struct s15_draw_ops *ops)
 	ops->text = rec_text;
 	ops->ink = rec_ink;
 	ops->bold = rec_ink;
+}
+
+static void rec_blend(void *ctx, uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+		      const uint8_t *alpha, uint16_t rgb565)
+{
+	struct opxy_draw_rec *r = ctx;
+
+	(void)alpha;
+	r->blends++;
+	r->x = x;
+	r->y = y;
+	r->w = w;
+	r->h = h;
+	r->color = rgb565;
+}
+
+void opxy_draw_record_gfx(struct opxy_master *m, struct ui_draw_ops *ops)
+{
+	ops->base = &m->sv.draw;
+	ops->blend = rec_blend;
+	ops->ctx = &m->sv.drawn;
 }
 
 /* --- S-17: the info exchange over S-06 --- */
@@ -772,7 +795,13 @@ void opxy_services_start(struct opxy_master *m)
 	m->psoc_ops.shutdown = rb_power_off;
 
 	opxy_display_draw_ops(m, &sv->draw);
+	sv->panel_busy = NULL;
+	opxy_display_gfx_ops(m, &sv->gfx);
 	sv->menu_shown = s15_menu_changes(&sv->menu);
+	/* the boot menu in the view's look; the test OS keeps the console's */
+	sv->view_on = OPXY_TESTOS_OR(false, true);
+	sv->view_still = false;
+	sv->view_shown = ui_view_changes(&sv->view);
 	sv->provisioned = opxy_otp_provisioned(opxy_otp_get);
 	/* S-12.052: the mount's result says whether the volume is refused.
 	 * S-09.018: the slave mounts only now, on this 0x08, within its
@@ -814,16 +843,102 @@ void opxy_services_start(struct opxy_master *m)
 	opxy_usb_start(m); OPXY_TIME(BOOT_TIME_USB);
 }
 
-/* Rendered, then sent: what was drawn reaches the panel on this call. */
+/*
+ * The view's motion is off while a long call holds the keys, a scan or an
+ * install runs, or the host is held: each of those draws its own screens
+ * between long stretches without a pass of the loop, and a motion would
+ * only be cut short.
+ */
+static void view_motion(struct opxy_master *m)
+{
+	struct opxy_services *sv = &m->sv;
+	const bool still = s15_menu_held(&sv->menu) || sv->working || opxy_host_held();
+
+	if (still != sv->view_still) {
+		sv->view_still = still;
+		ui_view_set_motion(&sv->view, !still);
+	}
+}
+
+/*
+ * The view's frames alternate two buffers while its motion is on and it
+ * draws the screen itself (S-15.217); everything else (a long call, a scan,
+ * an install, the host held, the screens the menu draws, the console look)
+ * draws on one buffer, the frame the panel shows, as before.
+ */
+static bool view_twin(struct opxy_master *m)
+{
+	struct opxy_services *sv = &m->sv;
+	bool want;
+
+	ui_view_sync(&sv->view);
+	want = sv->menu.screen != S15_SCR_NONE && !sv->view_still && !sv->view.passthrough;
+	sv->view_twin = opxy_display_twin(want);
+	return sv->view_twin;
+}
+
+/*
+ * Whether the view has a frame to draw now (S-15.217). With two buffers a
+ * frame is drawn into the one not going out, once no frame waits for its
+ * TE edge, and as late as lets it be done before the first edge it can
+ * make, so the knobs' latest turns are in it; it starts at that edge. With
+ * one: a change of the menu's is drawn at once, as before the view; the
+ * view's own changes (a motion, a hold's fill, the selection moved) once
+ * the panel has taken the last frame, so no pass waits for the panel's
+ * transfer. Its time, not its frames, moves a motion.
+ */
+static bool view_due(struct opxy_master *m, bool twin)
+{
+	struct opxy_services *sv = &m->sv;
+	const bool menu = s15_menu_changes(&sv->menu) != sv->menu_shown;
+
+	if (!menu && ui_view_changes(&sv->view) == sv->view_shown)
+		return false;
+	if (twin) {
+		/* cppcheck-suppress knownConditionTrueFalse ; weak defaults */
+		return !opxy_display_waiting() && opxy_display_lead_us() == 0u;
+	}
+	return menu || sv->panel_busy == NULL || !sv->panel_busy();
+}
+
+void opxy_menu_render(struct opxy_master *m, const struct s15_geometry *g)
+{
+	struct opxy_services *sv = &m->sv;
+
+	sv->menu_shown = s15_menu_changes(&sv->menu);
+	if (sv->view_on && sv->menu.screen != S15_SCR_NONE) {
+		ui_view_set_target(&sv->view, opxy_display_target());
+		ui_view_render(&sv->view, &sv->gfx, g);
+		sv->view_shown = ui_view_changes(&sv->view);
+	} else {
+		s15_menu_render(&sv->menu, g, &sv->draw);
+	}
+}
+
+/* Rendered, then sent: what was drawn reaches the panel on this call, or
+ * with two buffers at its TE edge, on this pass or a later one. */
 void opxy_menu_show(struct opxy_master *m)
 {
 	struct opxy_services *sv = &m->sv;
 	const struct s15_geometry *g = opxy_display_geometry();
 
 	/* cppcheck-suppress knownConditionTrueFalse ; a weak default */
-	if (g != NULL && s15_menu_changes(&sv->menu) != sv->menu_shown) {
-		sv->menu_shown = s15_menu_changes(&sv->menu);
-		s15_menu_render(&sv->menu, g, &sv->draw);
+	if (g == NULL) {
+		/* no panel */
+	} else if (sv->view_on) {
+		bool twin;
+
+		view_motion(m);
+		twin = view_twin(m);
+		if (view_due(m, twin)) {
+			const uint64_t t0 = wb_time_us(&m->hw.time);
+
+			opxy_menu_render(m, g);
+			if (twin)
+				opxy_display_drew((uint32_t)(wb_time_us(&m->hw.time) - t0));
+		}
+	} else if (s15_menu_changes(&sv->menu) != sv->menu_shown) {
+		opxy_menu_render(m, g);
 	}
 	opxy_display_send();
 }
@@ -837,7 +952,43 @@ void opxy_menu_show_now(struct opxy_master *m)
 
 void opxy_menu_tick(struct opxy_master *m)
 {
-	s15_menu_tick(&m->sv.menu, (uint32_t)wb_time_ms(&m->hw.time));
+	const uint32_t now = (uint32_t)wb_time_ms(&m->hw.time);
+
+	s15_menu_tick(&m->sv.menu, now);
+	if (m->sv.view_on)
+		ui_view_tick(&m->sv.view, now);
+}
+
+void opxy_menu_key(struct opxy_master *m, unsigned key, bool down)
+{
+	if (m->sv.view_on)
+		ui_view_key(&m->sv.view, key, down);
+	else
+		s15_menu_event(&m->sv.menu, key, down);
+}
+
+void opxy_menu_keys_down(struct opxy_master *m, const uint8_t *bitmap)
+{
+	if (m->sv.view_on)
+		ui_view_keys_down(&m->sv.view, bitmap);
+	else
+		s15_menu_keys_down(&m->sv.menu, bitmap);
+}
+
+/* S-15.216 */
+void opxy_menu_knobs(struct opxy_master *m)
+{
+	struct opxy_services *sv = &m->sv;
+	const struct wb_device *dev = opxy_dev(m);
+
+	if (!sv->view_on)
+		return;
+	for (unsigned k = 1; k <= dev->knobs.count; k++) {
+		const int steps = s07_knob_take(&m->psoc, k);
+
+		if (steps != 0 && sv->menu.screen != S15_SCR_NONE && !s15_menu_held(&sv->menu))
+			ui_view_turn(&sv->view, k, steps);
+	}
 }
 
 void opxy_services_poll(struct opxy_master *m)
@@ -848,6 +999,7 @@ void opxy_services_poll(struct opxy_master *m)
 	/* A developer host's key events (waffle/host/devhost.h). */
 	OPXY_TESTOS_OR((void)0, opxy_dev_keys(m));
 	opxy_menu_tick(m);
+	opxy_menu_knobs(m);
 	/* S-15.105: only differences of the time matter. */
 	s15_up_tick(&sv->menu, (uint32_t)wb_time_ms(&m->hw.time));
 	if (sv->scan_due) {
@@ -1236,6 +1388,8 @@ void opxy_held_screen(struct opxy_master *m, const struct boot_held *h)
 	/* cppcheck-suppress knownConditionTrueFalse ; a weak default */
 	if (opxy_display_geometry() != NULL)
 		s14_log_screen_start(&m->sv.log);
+	/* S-15.013: turns made before the first screen do nothing */
+	opxy_menu_knobs(m);
 	s15_menu_start(&m->sv.menu);
 }
 
@@ -1623,13 +1777,7 @@ static enum s15_store_save env_settings_save(void *ctx, const struct s15_setting
 	struct s02_store want = m->sv.store, after;
 	enum s15_store_save r;
 
-	want.dev_mode = s->dev_mode;
-	want.color = s->color;
-	want.mtp_macos = s->mtp_macos;
-	want.start_menu = s->start_menu;
-	want.host_link = s->host_link;
-	want.power_confirm = s->power_confirm;		/* S-02.115 */
-	want.auto_off = s->auto_off;
+	s15_settings_to_store(s, &want);	/* S-02.115, S-02.116 */
 	r = opxy_boot_store_save(m, &want, &after);
 	wb_wipe(&want, sizeof want);
 	if (after.key_len != m->sv.store.key_len ||
@@ -1637,14 +1785,7 @@ static enum s15_store_save env_settings_save(void *ctx, const struct s15_setting
 		m->sv.key_gen++;
 	m->sv.store = after;
 	wb_wipe(&after, sizeof after);
-	now->dev_mode = m->sv.store.dev_mode;
-	now->color = m->sv.store.color;
-	now->mtp_macos = m->sv.store.mtp_macos;
-	now->start_menu = m->sv.store.start_menu;
-	now->host_link = m->sv.store.host_link;
-	now->key_set = m->sv.store.key_len != 0u;
-	now->power_confirm = m->sv.store.power_confirm;
-	now->auto_off = m->sv.store.auto_off;
+	s15_settings_of_store(now, &m->sv.store);
 	return r;
 }
 
@@ -1762,6 +1903,12 @@ __attribute__((weak)) void opxy_display_draw_ops(struct opxy_master *m,
 	opxy_draw_record(&m->sv.drawn, ops);
 }
 
+__attribute__((weak)) void opxy_display_gfx_ops(struct opxy_master *m,
+						struct ui_draw_ops *ops)
+{
+	opxy_draw_record_gfx(m, ops);
+}
+
 __attribute__((weak)) void opxy_display_power_off(struct opxy_master *m)
 {
 	(void)m;
@@ -1777,6 +1924,32 @@ __attribute__((weak)) void opxy_display_send(void)
 
 __attribute__((weak)) void opxy_display_settle(void)
 {
+}
+
+__attribute__((weak)) bool opxy_display_twin(bool on)
+{
+	(void)on;
+	return false;
+}
+
+__attribute__((weak)) bool opxy_display_waiting(void)
+{
+	return false;
+}
+
+__attribute__((weak)) uint32_t opxy_display_lead_us(void)
+{
+	return 0;
+}
+
+__attribute__((weak)) unsigned opxy_display_target(void)
+{
+	return 0;
+}
+
+__attribute__((weak)) void opxy_display_drew(uint32_t us)
+{
+	(void)us;
 }
 
 __attribute__((weak)) void opxy_display_held_start(struct opxy_master *m)
@@ -1797,14 +1970,8 @@ __attribute__((weak)) const uint8_t *opxy_display_fb(void)
 
 void opxy_settings_read(struct opxy_master *m, struct s15_settings *s)
 {
-	s->dev_mode = m->sv.store.dev_mode;
-	s->color = m->sv.store.color;
-	s->mtp_macos = m->sv.store.mtp_macos;
-	s->start_menu = m->sv.store.start_menu;
-	s->host_link = m->sv.store.host_link;
-	s->key_set = m->sv.store.key_len != 0u;
-	s->power_confirm = m->sv.store.power_confirm;	/* S-15.210, S-15.211 */
-	s->auto_off = m->sv.store.auto_off;
+	/* S-15.172, S-15.210 - S-15.212, S-02.116 */
+	s15_settings_of_store(s, &m->sv.store);
 }
 
 /* S-10c.057, S-16.095: the FSN from the ROM's ADI-area read; a failed read

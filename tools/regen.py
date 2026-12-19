@@ -10,7 +10,10 @@ Makefile builds them under the build directory from tests/vectors/*/gen_*.py.
 --check runs the generators on a copy of the tracked files of tests/ and tools/ (every file under
 them when there is no git, as in a CI copy) in a temporary directory, and compares the copy with the tree:
 a file changed or removed, or a new file, is reported and fails the check. It also fails when a header the
-tests' generators write is tracked again. The tree itself is not touched. Run from the repository root."""
+tests' generators write is tracked again. The tree itself is not touched. Run from the repository root.
+
+SOURCES are generated sources under src/: each tool checks its own output when run bare and rewrites it with
+--write, which plain regen.py passes; --check runs them bare."""
 import concurrent.futures
 import filecmp
 import os
@@ -44,6 +47,11 @@ GENERATORS = [
     ('tests/oracle/S-15-menus/gen_vectors.py', []),
     ('tests/oracle/S-17-revisions/gen_vectors.py', []),
     ('tests/oracle/S-18-devices/gen_vectors.py', []),
+]
+
+# Generated sources under src/: (script, arguments that make it write).
+SOURCES = [
+    ('tools/gray2c.py', ['--write']),
 ]
 
 COPIED = ('tests', 'tools')
@@ -105,7 +113,21 @@ def files_under(root):
     return found - UNTRACKED
 
 
+def sources(write):
+    """Run the source generators on the tree, writing or checking; False if one fails."""
+    ok = True
+    for script, args in SOURCES:
+        r = run_one(ROOT, script, args if write else [])
+        if r.returncode != 0:
+            print('regen: %s: %s' % (script, r.stdout.strip() or 'failed'), file=sys.stderr)
+            ok = False
+    return ok
+
+
 def check():
+    if not sources(False):
+        print('regen: generated sources are stale; run make regen and commit the result', file=sys.stderr)
+        return 1
     files = tracked(ROOT)
     stray = tracked_test_headers(files)
     for rel in stray:
@@ -136,7 +158,7 @@ def check():
     if changed or gone or new:
         print('regen: generated files are stale; run make regen and commit the result', file=sys.stderr)
         return 1
-    print('regen: %d generators, every generated file current' % len(GENERATORS))
+    print('regen: %d generators, every generated file current' % (len(GENERATORS) + len(SOURCES)))
     return 0
 
 
@@ -146,9 +168,9 @@ def main(argv):
     if argv:
         print(__doc__, file=sys.stderr)
         return 2
-    if not run_all(ROOT):
+    if not run_all(ROOT) or not sources(True):
         return 1
-    print('regen: %d generators run' % len(GENERATORS))
+    print('regen: %d generators run' % (len(GENERATORS) + len(SOURCES)))
     return 0
 
 

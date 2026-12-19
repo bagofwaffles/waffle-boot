@@ -27,6 +27,7 @@
 
 #include "waffle/display/panel.h"
 #include "waffle/ui/console.h"
+#include "waffle/ui/gfx.h"
 
 #define WB_DISPLAY_W 480u		/* screen x */
 #define WB_DISPLAY_H 222u		/* screen y */
@@ -51,11 +52,23 @@ extern const struct s15_geometry wb_display_geometry;
 
 struct wb_display {
 	struct s13c_panel panel;
-	uint8_t *fb;			/* S13C_FRAME_BYTES */
+	uint8_t *fb;			/* drawn into: S13C_FRAME_BYTES */
+	uint8_t *buf[2];		/* the frame buffers; buf[1] NULL: one */
+	uint8_t *sent;			/* the buffer of the frame started last */
 	struct s15_draw_ops draw;
+	struct ui_draw_ops gfx;		/* draw, with the blend */
 	bool stopped;			/* the fatal-error frame went out */
 	bool dirty;			/* drawn since the last frame */
+	bool twin;			/* frames alternate between the buffers */
+	bool waiting;			/* fb holds a frame for its TE edge */
+	uint32_t draw_us;		/* a frame's drawing time, its recent peak */
 };
+
+/* wb_display_lead(): a frame's drawing ends between MIN and MARGIN before
+ * its TE edge: room for the loop's passes, which do not come at an exact
+ * time, and the start of the edge's wait. */
+#define WB_DISPLAY_DRAW_MARGIN_US 2500u
+#define WB_DISPLAY_DRAW_MIN_US    500u
 
 /*
  * S-15.132: an image for the hand-over frame in place of the logo, given
@@ -105,6 +118,8 @@ int wb_display_start(struct wb_display *d, bool gamma);
  * within S13C_FRAME_TIMEOUT_US, and marks the buffer drawn
  * (wb_display_update). */
 const struct s15_draw_ops *wb_display_draw(struct wb_display *d);
+/* The same with the alpha blend, for the drawing layer (waffle/ui/gfx.h). */
+const struct ui_draw_ops *wb_display_gfx(struct wb_display *d);
 
 /* Held mode (S-13c.017): the frame buffer as the next frame, after a TE
  * edge. Returns once it has started. */
@@ -121,6 +136,40 @@ int wb_display_wait(struct wb_display *d);
 /* wb_display_flush() when anything was drawn since the last frame;
  * otherwise nothing (0). */
 int wb_display_update(struct wb_display *d);
+
+/*
+ * Two frame buffers (S-13c.024 by two memories): fb2, S13C_FRAME_BYTES
+ * like the first and kept as long, is cleared and becomes the second. With
+ * twin on, a frame drawn is started at a TE edge by wb_display_pump(),
+ * and drawing goes on in the other buffer while it goes out; the buffer
+ * drawn into then holds the frame before the last one (wb_display_target()
+ * says which). With one buffer, or twin off, frames are as before.
+ */
+void wb_display_second(struct wb_display *d, uint8_t *fb2);
+/* Twin on or off; off sends a frame drawn and not yet started first (as
+ * wb_display_flush() does) and then draws on the buffer last sent, which
+ * the panel shows. True when twin is on on the return. */
+bool wb_display_twin(struct wb_display *d, bool on);
+/* Twin off and a frame not yet started dropped, unsent. */
+void wb_display_drop(struct wb_display *d);
+/* Twin: what was drawn waits for its TE edge (wb_display_pump()). Without
+ * twin, wb_display_update(). */
+int wb_display_present(struct wb_display *d);
+/* Twin: a frame waiting starts when its edge is due (s13c_frame_edge());
+ * S13C_LATER while it waits. 0 with none waiting. */
+int wb_display_pump(struct wb_display *d);
+/* Whether a frame drawn waits for its edge. */
+bool wb_display_waiting(const struct wb_display *d);
+/* 0 or 1: the buffer drawn into. */
+unsigned wb_display_target(const struct wb_display *d);
+/* The buffer of the frame on the panel (or going out). */
+const uint8_t *wb_display_shown(const struct wb_display *d);
+/* A frame's drawing took us: the peak wb_display_lead() allows for. */
+void wb_display_drew(struct wb_display *d, uint32_t us);
+/* Twin, with the TE edges' phase known: how long to wait before drawing the
+ * next frame so that it is drawn just before the first edge it can make;
+ * 0: draw now. */
+uint32_t wb_display_lead(struct wb_display *d);
 
 /* S-05.004, S-13c.020, S-15.132: the hand-over frame before the OS is
  * read: the logo alone, or image when it has data, with no text. Starts

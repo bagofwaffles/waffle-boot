@@ -137,7 +137,7 @@ Restart before another write: one write per visit.
 
 Both slots may hold the same image: every command works as with two different ones. Recovery then counts
 as the running slot the one the unit goes on starting, which is the one the selector names when it is
-trusted or checked; the boot menu's status bar names the same slot. A front before version 14 refuses the
+trusted or checked; the boot menu's header names the same slot. A front before version 14 refuses the
 image a slot already holds, and refuses every write while both slots hold the same image; the tool says so
 before sending.
 

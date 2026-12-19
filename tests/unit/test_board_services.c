@@ -204,6 +204,7 @@ static void setup(void)
 	s06_link_init(&m.link[S06_LINK_PSOC], &port, NULL, S06_ADDR_MASTER,
 		      S06_ADDR_PSOC);
 	m.node.link[S06_LINK_PSOC] = &m.link[S06_LINK_PSOC];
+	s07_init(&m.psoc, &wb_device_opxy, &m.node, S06_LINK_PSOC, &m.psoc_ops);
 	opxy_usb_host_ops(&m, &m.sv.host_ops);
 	/* the target's order: the start-up read, then the PSoC link */
 	opxy_startup_read(&m, opxy_otp_get);
@@ -627,12 +628,200 @@ const struct s15_geometry *opxy_display_geometry(void)
 	return display_geometry;
 }
 
+/* Two frame buffers, as the board's display offers them: off unless a test
+ * turns them on. */
+static struct {
+	bool have, on, waiting;
+	uint32_t lead, drew;
+	unsigned target, asks, drawn_count;
+} twin;
+
+bool opxy_display_twin(bool on)
+{
+	twin.asks++;
+	twin.on = on && twin.have;
+	return twin.on;
+}
+
+bool opxy_display_waiting(void)
+{
+	return twin.waiting;
+}
+
+uint32_t opxy_display_lead_us(void)
+{
+	return twin.lead;
+}
+
+unsigned opxy_display_target(void)
+{
+	return twin.target;
+}
+
+void opxy_display_drew(uint32_t us)
+{
+	twin.drew = us;
+	twin.drawn_count++;
+}
+
 /* Held mode: the services, then the first screen for the boot h gives. */
 static void held_setup(void)
 {
 	setup();
 	opxy_services_start(&m);
 	host_disk();
+}
+
+/* The time ahead by ms. */
+static void time_ahead(uint32_t ms)
+{
+	fake_core_set_cycles(fake_core_peek_cycles() +
+			     (uint64_t)m.hw.time.cycles_per_us * 1000u * ms);
+}
+
+/*
+ * The boot menu drawn by the view: its frames through the drawing layer's
+ * ops (the recorder's here); its motion off while a scan or an install runs
+ * or a long call holds the keys, on again after; a change of the menu's
+ * drawn at once, the view's own at most once a frame time.
+ */
+static bool panel_taking(void)
+{
+	return true;
+}
+
+static void test_view_show(void)
+{
+	static const struct s15_geometry frame = { 480, 222, 8, 16, 27, 19, 8, 16,
+						   23, 202, 10, 17, 4 };
+	struct boot_held h;
+	uint32_t blends;
+
+	memset(&h, 0, sizeof(h));
+	held_setup();
+	CHECK(m.sv.view_on && m.sv.gfx.base == &m.sv.draw && m.sv.gfx.blend != NULL);
+	display_geometry = &frame;
+	opxy_held_screen(&m, &h);
+	CHECK(m.sv.menu.screen == S15_SCR_MAIN);
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends > 0u && m.sv.view_shown == ui_view_changes(&m.sv.view));
+	CHECK(m.sv.view.motion && !m.sv.view_still);
+	m.sv.working = true;
+	opxy_menu_show(&m);
+	CHECK(!m.sv.view.motion);
+	m.sv.working = false;
+	opxy_menu_show(&m);
+	CHECK(m.sv.view.motion);
+	s15_menu_hold(&m.sv.menu);
+	opxy_menu_show(&m);
+	CHECK(!m.sv.view.motion);
+	s15_menu_release(&m.sv.menu);
+	time_ahead(100u);
+	opxy_menu_show(&m);
+	CHECK(m.sv.view.motion);
+
+	/* the view's own change: not while the panel takes the last frame,
+	 * then at once */
+	opxy_menu_tick(&m);
+	ui_view_turn(&m.sv.view, 1, 1);
+	blends = m.sv.drawn.blends;
+	m.sv.panel_busy = panel_taking;
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends == blends);
+	m.sv.panel_busy = NULL;
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends > blends);
+	/* a change of the menu's: at once */
+	blends = m.sv.drawn.blends;
+	s15_console_append(&m.sv.menu.con, "abc");
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends > blends);
+	/* every motion over: no frame */
+	time_ahead(1000u);
+	opxy_menu_tick(&m);
+	opxy_menu_show(&m);
+	blends = m.sv.drawn.blends;
+	time_ahead(1000u);
+	opxy_menu_tick(&m);
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends == blends);
+
+	/* two buffers while the motion is on: a frame waits while one waits
+	 * for its edge and until the lead is up, then goes into the target
+	 * buffer; a long call's frames are on one buffer */
+	memset(&twin, 0, sizeof twin);
+	twin.have = true;
+	opxy_menu_show(&m);
+	CHECK(twin.on && m.sv.view_twin);
+	opxy_menu_tick(&m);
+	ui_view_turn(&m.sv.view, 1, -1);	/* back: the main screen has two items here */
+	blends = m.sv.drawn.blends;
+	twin.waiting = true;
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends == blends);
+	twin.waiting = false;
+	twin.lead = 5000;
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends == blends);
+	twin.lead = 0;
+	twin.target = 1;
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends > blends && m.sv.view.target == 1u && twin.drawn_count == 1u);
+	/* the panel's busy hook plays no part with two buffers */
+	opxy_menu_tick(&m);
+	ui_view_turn(&m.sv.view, 1, 1);
+	blends = m.sv.drawn.blends;
+	m.sv.panel_busy = panel_taking;
+	opxy_menu_show(&m);
+	CHECK(m.sv.drawn.blends > blends);
+	m.sv.panel_busy = NULL;
+	m.sv.working = true;
+	opxy_menu_show(&m);
+	CHECK(!twin.on && !m.sv.view_twin && !m.sv.view.motion);
+	m.sv.working = false;
+	opxy_menu_show(&m);
+	CHECK(twin.on);
+	memset(&twin, 0, sizeof twin);
+	opxy_menu_show(&m);
+	display_geometry = NULL;
+}
+
+/*
+ * S-15.219 on the board: shift and tempo turn the view's digits on and off
+ * through opxy_menu_key(), and the menu still has shift; a key down at the
+ * start acts after an up and a down; in the console look they turn nothing.
+ */
+static void test_view_digits(void)
+{
+	struct boot_held h;
+	uint8_t down[(S15_NKEYS + 7u) / 8u];
+
+	memset(&h, 0, sizeof(h));
+	held_setup();
+	memset(down, 0, sizeof down);
+	down[0x37u / 8u] = (uint8_t)(1u << (0x37u % 8u));
+	opxy_menu_keys_down(&m, down);
+	opxy_held_screen(&m, &h);
+	CHECK(m.sv.view_on && m.sv.menu.screen == S15_SCR_MAIN && !ui_view_digits(&m.sv.view));
+	opxy_menu_key(&m, 0x37u, false);
+	CHECK(!ui_view_digits(&m.sv.view));
+	opxy_menu_key(&m, 0x37u, true);
+	CHECK(ui_view_digits(&m.sv.view) && m.sv.menu.shift);
+	opxy_menu_key(&m, 0x37u, false);
+	CHECK(!m.sv.menu.shift);
+	opxy_menu_key(&m, 0x01u, true);
+	opxy_menu_key(&m, 0x01u, false);
+	CHECK(!ui_view_digits(&m.sv.view));
+	/* the console look: the menu's alone */
+	m.sv.view_on = false;
+	opxy_menu_key(&m, 0x37u, true);
+	CHECK(m.sv.menu.shift && !ui_view_digits(&m.sv.view));
+	opxy_menu_key(&m, 0x37u, false);
+	opxy_menu_key(&m, 0x01u, true);
+	opxy_menu_key(&m, 0x01u, false);
+	CHECK(!ui_view_digits(&m.sv.view) && m.sv.menu.screen == S15_SCR_MAIN);
+	m.sv.view_on = true;
+	opxy_usb_stop();
 }
 
 /* The disk's parts in DDR hold S-12.001's sectors (S-01.016). */
@@ -1398,9 +1587,9 @@ static void test_held_screen(void)
 	CHECK(m.sv.boot.slave == S15_SLAVE_OK);
 	/* S-15.172: no settings read at this start: the defaults, developer
 	 * mode off, and nothing asked of the drive for them */
-	CHECK(!m.sv.boot.settings.dev_mode && !m.sv.boot.settings.color &&
+	CHECK(!m.sv.boot.settings.dev_mode && m.sv.boot.settings.scheme == UI_SCHEME_MONO &&
 	      m.sv.boot.settings.mtp_macos);
-	CHECK(!m.sv.menu.dev_mode && !m.sv.menu.color);
+	CHECK(!m.sv.menu.dev_mode && m.sv.menu.scheme == UI_SCHEME_MONO);
 	CHECK(!m.sv.files.mount_sent);
 	opxy_usb_stop();
 
@@ -1695,6 +1884,7 @@ static void test_system_info(void)
 {
 	struct boot_held h;
 	char buf[512];
+	static char lic[8192];
 
 	memset(&h, 0, sizeof(h));
 	h.reason = 30u;
@@ -1737,8 +1927,13 @@ static void test_system_info(void)
 	CHECK(disk_file("systeminfo/serial.txt", buf, sizeof(buf)));
 	CHECK(strcmp(buf, "unit: XY123456\ndsp: CHIPSERIAL00000042\n"
 		     "backplane: PS000001\n") == 0);
-	CHECK(disk_file("systeminfo/licenses.txt", buf, sizeof(buf)));
-	CHECK(strncmp(buf, "waffle-boot is free software", 28u) == 0);
+	CHECK(disk_file("systeminfo/licenses.txt", lic, sizeof(lic)));
+	CHECK(strncmp(lic, "waffle-boot is free software", 28u) == 0);
+	/* Inter's notice and its whole license (OFL-1.1), as the glyphs need */
+	CHECK(strstr(lic, "Spleen - Frederic Cambus - BSD-2-Clause\n") != NULL);
+	CHECK(strstr(lic, "\nCopyright (c) 2016 The Inter Project Authors") != NULL);
+	CHECK(strstr(lic, "SIL OPEN FONT LICENSE Version 1.1") != NULL);
+	CHECK(strstr(lic, "OTHER DEALINGS IN THE FONT SOFTWARE.\n") != NULL);
 	CHECK(wire_fat_write_file(&m.sv.fat, "systeminfo/serial.txt",
 				  (const uint8_t *)"x", 1u, false, 0u));
 	wire_fat_unmount(&m.sv.fat);
@@ -2782,7 +2977,8 @@ static void test_menu_env(void)
 		 * so nothing of the eMMC is read or written */
 		static const uint8_t rec[S02_RECORD_SIZE] = {
 			0x44, 0x33, 0x22, 0x11, 0x00, 0x00, 0x04, 0x00, 0x04, 0xB0, 0x00, 0x00 };
-		struct s15_settings st = { true, false, false, true, true, false, false, 0u }, now, back;
+		struct s15_settings st = { true, UI_SCHEME_MONO, false, true, true, false, false, 0u, 0u, false },
+				    now, back;
 
 		flash_setup();
 		memcpy(flash_mem + S02_RECORD1_OFF, rec, sizeof rec);
@@ -2792,13 +2988,22 @@ static void test_menu_env(void)
 		s02_record_decode(rec, &m.store_slot.rec);
 		m.sv.files.err = 0u;
 		CHECK(e.settings_save(e.ctx, &st, &now) == S15_STORE_SAVED);
-		CHECK(now.dev_mode && !now.color && !now.mtp_macos && now.start_menu);
+		CHECK(now.dev_mode && now.scheme == UI_SCHEME_MONO && !now.mtp_macos && now.start_menu);
 		CHECK(flash_mem[0xFE000u] == 0x57u && flash_mem[0xFE000u + 8u] == 0x44u &&
 		      flash_mem[0xFE000u + 12u] == 0x09u && flash_mem[0x86000u] == 0xFFu);
 		CHECK(m.sv.files.err == 0u && !m.sv.files.mount_sent);
 		CHECK(!s15_menu_held(&m.sv.menu));
 		opxy_settings_read(&m, &back);
-		CHECK(back.dev_mode && !back.color && !back.mtp_macos && back.start_menu);
+		CHECK(back.dev_mode && back.scheme == UI_SCHEME_MONO && !back.mtp_macos &&
+		      back.start_menu);
+		/* S-02.116: Night: the color bit and the field 2 */
+		st.scheme = UI_SCHEME_NIGHT;
+		CHECK(e.settings_save(e.ctx, &st, &now) == S15_STORE_SAVED);
+		CHECK(now.scheme == UI_SCHEME_NIGHT);
+		CHECK(flash_mem[0xFE100u + 12u] == 0x2Bu);
+		opxy_settings_read(&m, &back);
+		CHECK(back.scheme == UI_SCHEME_NIGHT);
+		st.scheme = UI_SCHEME_MONO;
 		/* S-02.105: the factory reset's clear */
 		wire_n = 0;
 		CHECK(e.settings_clear(e.ctx) == S15_STORE_SAVED && flash_mem[0xFE000u] == 0xFFu);
@@ -2842,7 +3047,8 @@ static void test_menu_env(void)
 		m.store_slot.established = false;
 		wire_n = 0;
 		CHECK(e.settings_save(e.ctx, &st, &now) == S15_STORE_UNUSABLE);
-		CHECK(!now.dev_mode && !now.color && now.mtp_macos && !now.start_menu);
+		CHECK(!now.dev_mode && now.scheme == UI_SCHEME_MONO && now.mtp_macos &&
+		      !now.start_menu);
 		CHECK(wire_has("not saved: this slot keeps no settings") && flash_mem[0xFE000u] == 0xFFu);
 		CHECK(e.settings_clear(e.ctx) == S15_STORE_UNUSABLE);
 		CHECK(wire_has("not cleared: this slot keeps no settings"));
@@ -3075,6 +3281,8 @@ int main(void)
 	test_cdc_closed_drops();
 	test_midi_send_waits();
 	test_held_screen();
+	test_view_show();
+	test_view_digits();
 	test_failed_start();
 	test_scan_not_found();
 	test_disk_ddr();

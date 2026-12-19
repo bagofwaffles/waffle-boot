@@ -884,7 +884,9 @@ static uint32_t now_ms(struct opxy_master *m)
 }
 
 /* S-07.031's events while the selection is shown: the menus keep their
- * key state, and the selection reads the event. No other source of keys
+ * key state, and the selection reads the event. The view's own keys (the
+ * M keys, the knobs' clicks) reach it as the digits the view sends
+ * (select_emit()); the number keys as they are. No other source of keys
  * reaches it, so a host cannot answer. */
 static void select_key(void *ctx, uint8_t key, bool down)
 {
@@ -892,6 +894,17 @@ static void select_key(void *ctx, uint8_t key, bool down)
 
 	if (menu_key != NULL)
 		menu_key(ctx, key, down);
+	if (!m->sv.view_on || !ui_view_takes(&m->sv.view, key))
+		s15_select_key(&sel, key, down, now_ms(m));
+}
+
+/* The view's digits while the selection is shown: to the menus, then to the
+ * selection, as a number key's event goes. */
+static void select_emit(void *ctx, unsigned key, bool down)
+{
+	struct opxy_master *m = ctx;
+
+	s15_menu_event(&m->sv.menu, key, down);
 	s15_select_key(&sel, key, down, now_ms(m));
 }
 
@@ -1048,6 +1061,10 @@ static void select_wait(struct opxy_master *m, bool prompt, uint8_t pickable)
 
 	s15_select_open(&sel, opxy_dev(m), pickable, NULL, now_ms(m));
 	sel.prompt = prompt;
+	if (m->sv.view_on) {
+		ui_view_set_select(&m->sv.view, &sel);
+		ui_view_set_emit(&m->sv.view, select_emit, m);
+	}
 	s15_up_select(menu, &sel_info, &sel, now_ms(m));
 	show(m);
 	/* What arrived before the screen was shown chooses nothing. */
@@ -1070,7 +1087,12 @@ static void select_wait(struct opxy_master *m, bool prompt, uint8_t pickable)
 		} else {
 			s15_up_select_time(menu, &sel_info, &sel, t);
 		}
-		if (s15_menu_changes(menu) != drawn) {
+		if (m->sv.view_on) {
+			/* the view's time, the knobs, and a frame when due */
+			ui_view_tick(&m->sv.view, t);
+			opxy_menu_knobs(m);
+			show(m);
+		} else if (s15_menu_changes(menu) != drawn) {
 			drawn = s15_menu_changes(menu);
 			show(m);
 		}
@@ -1081,6 +1103,10 @@ static void select_wait(struct opxy_master *m, bool prompt, uint8_t pickable)
 		s06_idle(&m->clock, s06_now(&m->clock) + 1000u);
 	}
 	m->psoc_ops.key_event = menu_key;
+	if (m->sv.view_on) {
+		ui_view_set_emit(&m->sv.view, NULL, NULL);
+		ui_view_set_select(&m->sv.view, NULL);
+	}
 }
 
 /* How the wait ended, for the log: held, or how it was canceled. */
