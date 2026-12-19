@@ -172,6 +172,9 @@ static void wire(struct unit *u)
 	u->v.menu = &u->m;
 }
 
+/* The text size setup() gives (S-15.220). */
+static unsigned size_now;
+
 static void setup(struct unit *u, unsigned npacks)
 {
 	static const struct s15_env_ops env = {
@@ -204,6 +207,7 @@ static void setup(struct unit *u, unsigned npacks)
 	u->boot.start_log_slot = 1;
 	s15_settings_defaults(&u->boot.settings, &wb_device_opxy);
 	u->boot.settings.dev_mode = true;
+	u->boot.settings.text_size = (uint8_t)size_now;
 	u->boot.running_known = true;
 	u->boot.running_slot = 1;
 	s15_menu_init(&u->m, &wb_device_opxy, &u->boot, &u->env, NULL);
@@ -393,10 +397,17 @@ static void test_screens(void)
 {
 	static struct unit u;
 
-	setup(&u, 3);
-	start(&u);
-	walk(&u, 5);
-	CHECK(screens_checked > 20u, "%u screens checked", screens_checked);
+	/* every screen at each text size (S-15.220), its rows walked */
+	for (unsigned size = 0; size < UI_SIZE_COUNT; size++) {
+		n_seen = 0;
+		screens_checked = 0;
+		size_now = size;
+		setup(&u, 3);
+		start(&u);
+		walk(&u, 5);
+		CHECK(screens_checked > 20u, "size %u: %u screens checked", size, screens_checked);
+	}
+	size_now = UI_SIZE_NORMAL;
 	/* the approval, the trusted key's offer */
 	setup(&u, 0);
 	start(&u);
@@ -1339,25 +1350,63 @@ static void scroll_walk(struct unit *u, const char *what)
 }
 
 /* Every screen test_screens reaches: on a copy. */
+/* S-15.220: at the size in force every row's slot holds its text: as
+ * tall as the body face at least, apart from gaps, and no row over the
+ * next. */
+static void check_fit(const struct unit *u, const char *what)
+{
+	struct ui_gfx g;
+	int body;
+
+	memset(&g, 0, sizeof g);
+	g.size = u->m.text_size;
+	body = ui_face_height(&g, UI_FACE_BODY);
+	CHECK(u->v.lay_ok && u->v.lay_n == u->v.nrows, "%s: laid out", what);
+	for (unsigned i = 0; i < u->v.lay_n; i++) {
+		CHECK(u->v.row[i].kind == UI_ROW_GAP || u->v.lay_h[i] >= body,
+		      "%s: row %u, %d high, under the face's %d", what, i, u->v.lay_h[i], body);
+		CHECK(i + 1u == u->v.lay_n ||
+		      u->v.lay_top[i] + u->v.lay_h[i] <= u->v.lay_top[i + 1u],
+		      "%s: row %u over the next", what, i);
+	}
+}
+
 static void check_scroll(const struct unit *u)
 {
 	static struct unit c;
-	char what[32];
+	char what[48];
 
 	c = *u;
 	wire(&c);
-	snprintf(what, sizeof what, "screen %d tab %d", (int)c.m.screen, (int)ui_view_tab(&c.v));
+	snprintf(what, sizeof what, "screen %d tab %d size %u", (int)c.m.screen,
+		 (int)ui_view_tab(&c.v), (unsigned)c.m.text_size);
 	scroll_walk(&c, what);
+	check_fit(&c, what);
 }
 
 /* The screens whose rows outrun the room: Device Info's values above its
  * items, Battery, Developer, the Boot tab with and without OS files. The
  * first item brings every row before it into view, and a turn past it
  * scrolls on, a row at a time. */
+static void scroll_at(unsigned size);
+static void test_scroll_long(void);
+
 static void test_scroll(void)
+{
+	for (unsigned size = 0; size < UI_SIZE_COUNT; size++)
+		scroll_at(size);
+	for (unsigned size = 0; size < UI_SIZE_COUNT; size++) {
+		size_now = size;
+		test_scroll_long();
+	}
+	size_now = UI_SIZE_NORMAL;
+}
+
+static void scroll_at(unsigned size)
 {
 	static struct unit u;
 
+	size_now = size;
 	wb_display_init(&disp_a, fb_a);
 	setup(&u, 0);
 	start(&u);
@@ -1379,7 +1428,8 @@ static void test_scroll(void)
 	press(&u, K1);
 	CHECK(u.m.screen == S15_SCR_INFO, "Device Info");
 	settle(&u);
-	CHECK(u.v.lay_total > u.v.lay_view, "Device Info outruns the room");
+	/* at Small it fits; the rest holds either way */
+	CHECK(size == UI_SIZE_SMALL || u.v.lay_total > u.v.lay_view, "Device Info outruns the room");
 	/* up from its first item: to the top, the values above it shown */
 	CHECK(u.v.sel == 0u, "the first item");
 	ui_view_turn(&u.v, 1, -1);
@@ -1434,7 +1484,7 @@ static void test_scroll_long(void)
 	static const char *const between[] = { "1 One", "", "", "", "", "", "", "", "2 Two" };
 	static const char *const none[] = { "", "", "", "", "", "", "", "", "" };
 
-	long_screen(&u, before, 9, false);
+	long_screen(&u, before, 9, true);
 	settle(&u);
 	CHECK(u.v.nitems == 1u && u.v.lay_total > u.v.lay_view && u.v.scroll_to > 0,
 	      "the item shown, the rows before it cut");
@@ -1693,7 +1743,6 @@ int main(void)
 	test_twin_bands();
 	test_top();
 	test_scroll();
-	test_scroll_long();
 	test_digits();
 	return check_done("test_ui_view");
 }

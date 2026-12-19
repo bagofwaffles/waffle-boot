@@ -34,7 +34,8 @@ static void metrics_of(const struct ui_gfx *g, struct metrics *m)
 	const int body = ui_face_height(g, UI_FACE_BODY);
 	const int small = ui_face_height(g, UI_FACE_SMALL_BOLD);
 
-	m->row = body + 6;
+	/* rows of 24 pixels at Small, 26 at Normal */
+	m->row = body + (g->size == UI_SIZE_SMALL ? 5 : 6);
 	m->text = body + 1;
 	m->sec = small + 5;
 	m->gap = 6;
@@ -63,6 +64,23 @@ static int text_right(struct ui_gfx *g, int r, int cy, enum ui_face f, const cha
 
 	(void)ui_text(g, x, mid(g, f, cy), f, s, n, c);
 	return x;
+}
+
+/* Text in w pixels from x: the longest start of it that fits with "..."
+ * after it, where the whole does not. */
+static int text_fit(struct ui_gfx *g, int x, int cy, enum ui_face f, const char *s, size_t n,
+		    int w, uint16_t c)
+{
+	const int dots = ui_text_width(g, f, "...", 3);
+
+	if (ui_text_width(g, f, s, n) <= w)
+		return text_at(g, x, cy, f, s, n, c);
+	while (n > 0u && ui_text_width(g, f, s, n) + dots > w)
+		n--;
+	while (n > 0u && s[n - 1u] == ' ')
+		n--;
+	x = text_at(g, x, cy, f, s, n, c);
+	return text_at(g, x, cy, f, "...", 3, c);
 }
 
 static void text_center(struct ui_gfx *g, int a, int b, int cy, enum ui_face f, const char *s,
@@ -353,7 +371,7 @@ static void item(struct ui_gfx *g, const struct ui_palette *p, const struct metr
 	}
 	left = value(g, p, mt, r, XR, cy);
 	was = clip_in(g, 0, y, left - 8, mt->row);
-	(void)text_at(g, X_LABEL, cy, UI_FACE_BODY, r->text, ln, p->text);
+	(void)text_fit(g, X_LABEL, cy, UI_FACE_BODY, r->text, ln, left - 8 - X_LABEL, p->text);
 	g->clip = was;
 }
 
@@ -404,8 +422,8 @@ static void step(struct ui_gfx *g, const struct ui_palette *p, const struct ui_r
 		break;
 	}
 	was = clip_in(g, 0, cy - h / 2, X_STATUS - 6, h);
-	(void)text_at(g, X_TEXT + 18, cy, UI_FACE_BODY, s, l0,
-		      r->style == S15_ST_STEP_SKIP ? p->dim : p->text);
+	(void)text_fit(g, X_TEXT + 18, cy, UI_FACE_BODY, s, l0, X_STATUS - 6 - X_TEXT - 18,
+		       r->style == S15_ST_STEP_SKIP ? p->dim : p->text);
 	g->clip = was;
 	if (sn == 0u)
 		return;
@@ -420,7 +438,7 @@ static void step(struct ui_gfx *g, const struct ui_palette *p, const struct ui_r
 		(void)text_right(g, XR, cy, UI_FACE_SMALL_BOLD, t, tn, p->acc);
 		return;
 	}
-	(void)text_at(g, X_STATUS, cy, UI_FACE_BODY, st, n - l0 - 1u, c);
+	(void)text_fit(g, X_STATUS, cy, UI_FACE_BODY, st, n - l0 - 1u, XR + 10 - X_STATUS, c);
 }
 
 static void kv(struct ui_gfx *g, const struct ui_palette *p, const struct ui_row *r, int cy, int h)
@@ -440,8 +458,8 @@ static void kv(struct ui_gfx *g, const struct ui_palette *p, const struct ui_row
 		const int right = k == 1u && parts <= 2u ? col[4] : col[k + 1u] - 8;
 		const struct ui_rect was = clip_in(g, col[k], cy - h / 2, right - col[k], h);
 
-		(void)text_at(g, col[k], cy, k % 2u == 0u ? UI_FACE_SMALL : UI_FACE_BODY,
-			      s + at, pn, k % 2u == 0u ? p->dim : p->text);
+		(void)text_fit(g, col[k], cy, k % 2u == 0u ? UI_FACE_SMALL : UI_FACE_BODY,
+			       s + at, pn, right - col[k], k % 2u == 0u ? p->dim : p->text);
 		g->clip = was;
 		at += pn + 1u;
 		k++;
@@ -634,10 +652,15 @@ static void tab_bar(struct ui_view *v, struct ui_gfx *g, const struct ui_palette
 	const int cy = BAR_Y + (g->height - BAR_Y) / 2 + 1;
 
 	ui_fill(g, 0, BAR_Y, g->width, g->height - BAR_Y, p->panel);
-	for (int i = 0; i < UI_TAB_COUNT; i++)
+	for (int i = 0; i < UI_TAB_COUNT; i++) {
+		/* a name wider than its cell is cut at the cell's edges */
+		const struct ui_rect was = clip_in(g, 120 * i + 2, BAR_Y, 116, g->height - BAR_Y);
+
 		text_center(g, 120 * i, 120 * i + 120, cy, UI_FACE_SMALL_BOLD,
 			    ui_tab_names[i], wb_strlen(ui_tab_names[i]),
 			    i == (int)v->tab ? p->acc : p->dim);
+		g->clip = was;
+	}
 	ui_fill(g, x + 28, BAR_Y, 64, 3, p->acc);
 }
 
@@ -661,7 +684,13 @@ static void soft_bar(struct ui_view *v, struct ui_gfx *g, const struct ui_palett
 			ui_fill(g, x, BAR_Y + 5, 1, g->height - BAR_Y - 10, p->line);
 		if (k[i].kind == UI_SOFT_NONE)
 			continue;
-		text_center(g, x, x + 120, cy, UI_FACE_SMALL_BOLD, s, wb_strlen(s), c);
+		{
+			/* a label wider than its cell is cut at the cell's edges */
+			const struct ui_rect was = clip_in(g, x + 2, BAR_Y, 116, g->height - BAR_Y);
+
+			text_center(g, x, x + 120, cy, UI_FACE_SMALL_BOLD, s, wb_strlen(s), c);
+			g->clip = was;
+		}
 		if (running) {
 			/* the filled part, its text over it in the ink that reads */
 			const int w = 119 * (int)fill / 100;
@@ -771,6 +800,7 @@ void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 	if (e > 0)
 		pal_map(&pd, darker, (unsigned)(150 * e / FULL));
 	ui_gfx_init(&g, ops, g15->width, g15->height);
+	ui_gfx_set_size(&g, (enum ui_text_size)v->menu->text_size);	/* S-15.220 */
 	metrics_of(&g, &mt);
 	if (band(v, &g, &y0, &y1))
 		ui_clip(&g, 0, y0, g.width, y1 - y0);

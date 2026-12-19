@@ -67,8 +67,8 @@ const char *ui_scheme_name(enum ui_scheme s);
 
 /* ---- faces ---- */
 
-/* Inter, anti-aliased: Medium 16, Bold 16, Regular 14, Bold 14 and Bold
- * 18 px. */
+/* Inter, anti-aliased, in two text sizes (S-15.220): Normal Medium 16,
+ * Bold 16, Regular 14, Bold 14 and Bold 18 px; Small 15, 15, 13, 13 and 17. */
 enum ui_face {
 	UI_FACE_BODY,
 	UI_FACE_BODY_BOLD,
@@ -76,6 +76,14 @@ enum ui_face {
 	UI_FACE_SMALL_BOLD,
 	UI_FACE_TITLE,
 	UI_FACE_COUNT
+};
+
+/* The record's values (S-02.118); its Large (2) is not drawn here, for
+ * want of room in the image, and reads as Normal. */
+enum ui_text_size {
+	UI_SIZE_NORMAL,
+	UI_SIZE_SMALL,
+	UI_SIZE_COUNT
 };
 
 /* ---- icons ---- */
@@ -117,10 +125,14 @@ struct ui_gfx {
 	const struct ui_draw_ops *ops;
 	int width, height;	/* the screen */
 	struct ui_rect clip;	/* on the screen; w or h 0: nothing drawn */
+	uint8_t size;		/* enum ui_text_size of the faces */
 };
 
-/* A context for a screen of width x height, the clip the whole screen. */
+/* A context for a screen of width x height, the clip the whole screen, the
+ * faces at the Normal size. */
 void ui_gfx_init(struct ui_gfx *g, const struct ui_draw_ops *ops, int width, int height);
+/* The faces' size; out of range: Normal. */
+void ui_gfx_set_size(struct ui_gfx *g, enum ui_text_size size);
 
 /* The clip: the rectangle's part on the screen, or the whole screen. */
 void ui_clip(struct ui_gfx *g, int x, int y, int w, int h);

@@ -168,7 +168,13 @@ void ui_gfx_init(struct ui_gfx *g, const struct ui_draw_ops *ops, int width, int
 	g->ops = ops;
 	g->width = width > 0 ? width : 0;
 	g->height = height > 0 ? height : 0;
+	g->size = UI_SIZE_NORMAL;
 	ui_clip_clear(g);
+}
+
+void ui_gfx_set_size(struct ui_gfx *g, enum ui_text_size size)
+{
+	g->size = (uint8_t)((unsigned)size < UI_SIZE_COUNT ? size : UI_SIZE_NORMAL);
 }
 
 void ui_clip_clear(struct ui_gfx *g)
@@ -348,15 +354,20 @@ static void draw_mask(struct ui_gfx *g, int x, int y, const struct mask *m,
 
 /* ---- text ---- */
 
-static const struct ui_gray_font *const faces[UI_FACE_COUNT] = {
-	&ui_inter_body, &ui_inter_body_bold, &ui_inter_small,
-	&ui_inter_small_bold, &ui_inter_title,
+/* Each size's faces */
+static const struct ui_gray_font *const faces[UI_SIZE_COUNT][UI_FACE_COUNT] = {
+	{ &ui_inter_body, &ui_inter_body_bold, &ui_inter_small,
+	  &ui_inter_small_bold, &ui_inter_title },
+	{ &ui_inter_s_body, &ui_inter_s_body_bold, &ui_inter_s_small,
+	  &ui_inter_s_small_bold, &ui_inter_s_title },
 };
 
-/* A face's glyphs; out of range: the body's. */
-static const struct ui_gray_font *face_of(enum ui_face face)
+/* A face's glyphs at g's size; out of range: the body's. */
+static const struct ui_gray_font *face_of(const struct ui_gfx *g, enum ui_face face)
 {
-	return faces[(unsigned)face < UI_FACE_COUNT ? face : UI_FACE_BODY];
+	const unsigned s = g->size < UI_SIZE_COUNT ? g->size : UI_SIZE_NORMAL;
+
+	return faces[s][(unsigned)face < UI_FACE_COUNT ? face : UI_FACE_BODY];
 }
 
 /* A character's index in the fonts: '?' for one they do not hold. */
@@ -369,9 +380,9 @@ static unsigned glyph_index(char c)
 	return ch - UI_GLYPH_FIRST;
 }
 
-static int advance(enum ui_face face, unsigned k)
+static int advance(const struct ui_gfx *g, enum ui_face face, unsigned k)
 {
-	return face_of(face)->glyph[k].adv;
+	return face_of(g, face)->glyph[k].adv;
 }
 
 int ui_text_width(const struct ui_gfx *g, enum ui_face face, const char *s,
@@ -380,35 +391,31 @@ int ui_text_width(const struct ui_gfx *g, enum ui_face face, const char *s,
 	int w = 0;
 	size_t k;
 
-	(void)g;
 	for (k = 0; k < n; k++)
-		w += advance(face, glyph_index(s[k]));
+		w += advance(g, face, glyph_index(s[k]));
 	return w;
 }
 
 int ui_face_height(const struct ui_gfx *g, enum ui_face face)
 {
-	(void)g;
-	return face_of(face)->height;
+	return face_of(g, face)->height;
 }
 
 int ui_face_base(const struct ui_gfx *g, enum ui_face face)
 {
-	(void)g;
-	return face_of(face)->base;
+	return face_of(g, face)->base;
 }
 
 int ui_face_cap(const struct ui_gfx *g, enum ui_face face)
 {
-	(void)g;
-	return face_of(face)->cap;
+	return face_of(g, face)->cap;
 }
 
 /* Glyph i of a face, with the pen at x and the line box's top at y. */
 static void glyph(struct ui_gfx *g, enum ui_face face, unsigned i, int x,
 		  int y, uint16_t color)
 {
-	const struct ui_gray_font *f = face_of(face);
+	const struct ui_gray_font *f = face_of(g, face);
 	const struct ui_glyph *gl = &f->glyph[i];
 	struct mask m = { MASK_GRAY, NULL, NULL, 0, 0 };
 
@@ -430,7 +437,7 @@ int ui_text(struct ui_gfx *g, int x, int y, enum ui_face face,
 		unsigned i = glyph_index(s[k]);
 
 		glyph(g, face, i, x, y, color);
-		x += advance(face, i);
+		x += advance(g, face, i);
 	}
 	return x;
 }

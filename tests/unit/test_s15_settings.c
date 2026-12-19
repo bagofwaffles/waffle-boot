@@ -3,7 +3,8 @@
  * S-15 settings' defaults, grays and their record's fields.
  * Requirements: S-15.172 (the defaults), S-15.173 (the scheme and the
  * grays), S-15.210 and S-15.211 (the power settings' defaults), S-15.212
- * (the font), S-02.116 (the look in the record).
+ * (the font), S-15.220 and S-02.118 (the text size), S-02.116 (the look in
+ * the record).
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -19,12 +20,13 @@
  * the scheme's by device, Amber for the OP-1F alone */
 static void test_defaults(void)
 {
-	struct s15_settings s = { true, UI_SCHEME_NIGHT, false, true, false, true, true, 30u };
+	struct s15_settings s = { true, UI_SCHEME_NIGHT, false, true, false, true, true, 30u, 0u };
 
 	s15_settings_defaults(&s, &wb_device_opxy);
 	CHECK(!s.dev_mode && s.scheme == UI_SCHEME_MONO && s.mtp_macos && !s.start_menu &&
 	      s.host_link, "S-15.172 defaults");
 	CHECK(!s.power_confirm && s.auto_off == 0u, "S-15.210, S-15.211 defaults: off");
+	CHECK(s.text_size == UI_SIZE_NORMAL, "S-15.220 default: Normal");
 	s15_settings_defaults(&s, &wb_device_op1f);
 	CHECK(!s.dev_mode && s.scheme == UI_SCHEME_AMBER && s.mtp_macos && !s.start_menu &&
 	      s.host_link, "S-15.173 the OP-1F's default: Amber");
@@ -66,6 +68,22 @@ static void test_store(void)
 		s15_settings_of_store(&s, &st);
 		CHECK(s.scheme == (c != 0u ? UI_SCHEME_AMBER : UI_SCHEME_MONO), "field 3: the bit's");
 	}
+
+	/* S-02.118: the text size; Large, not drawn, and out of range as Normal */
+	s15_settings_defaults(&s, &wb_device_opxy);
+	for (unsigned k = 0; k < 4u; k++) {
+		s02_store_defaults(&st);
+		s.text_size = (uint8_t)k;
+		s15_settings_to_store(&s, &st);
+		s15_settings_of_store(&back, &st);
+		CHECK(back.text_size == (k < UI_SIZE_COUNT ? k : UI_SIZE_NORMAL), "size %u", k);
+	}
+	st.size = S02_STORE_SIZE_LARGE;
+	s15_settings_of_store(&back, &st);
+	CHECK(back.text_size == UI_SIZE_NORMAL, "a record's Large: Normal");
+	st.size = 3u;
+	s15_settings_of_store(&back, &st);
+	CHECK(back.text_size == UI_SIZE_NORMAL, "a record's 3: Normal");
 
 	s15_settings_defaults(&s, &wb_device_opxy);
 	s.dev_mode = true;

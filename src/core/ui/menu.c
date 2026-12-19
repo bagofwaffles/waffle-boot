@@ -654,6 +654,7 @@ static void settings_changed(struct s15_menu *m)
 	s.key_set = m->key_set;		/* the board keeps the key itself (S-02.114) */
 	s.power_confirm = m->power_confirm;
 	s.auto_off = m->auto_off;
+	s.text_size = m->text_size;
 	if (m->env->settings_save != NULL && !m->host_event) {
 		now = s;
 		r = m->env->settings_save(m->env->ctx, &s, &now);
@@ -727,9 +728,14 @@ static void settings_key(struct s15_menu *m, unsigned key)
 
 /* ---- the display: the look and the boot logo ------------------------ */
 
+/* S-15.220: the text sizes' names, by enum ui_text_size, and the order
+ * digit 7 steps through */
+static const char *const size_names[UI_SIZE_COUNT] = { "Normal", "Small" };
+static const uint8_t size_steps[UI_SIZE_COUNT] = { UI_SIZE_SMALL, UI_SIZE_NORMAL };
+
 /* S-15.177: Settings' 3: the color scheme (S-15.173) on digit 3, set here
- * and saved as Settings' items are, and the boot logo's item (S-02.112) on
- * digit 6; 8 back to Settings. */
+ * and saved as Settings' items are, the boot logo's item (S-02.112) on
+ * digit 6, the text size (S-15.220) on digit 7; 8 back to Settings. */
 static void open_display(struct s15_menu *m)
 {
 	struct s15_buf b;
@@ -741,6 +747,10 @@ static void open_display(struct s15_menu *m)
 	s15_buf_str(&b, ui_scheme_name((enum ui_scheme)m->scheme));
 	sline(m, S15_ST_ITEM, b.s);
 	logo_item(m);
+	s15_buf_init(&b);
+	s15_buf_str(&b, "7 Text size\t");
+	s15_buf_str(&b, size_names[m->text_size < UI_SIZE_COUNT ? m->text_size : UI_SIZE_NORMAL]);
+	sline(m, S15_ST_ITEM, b.s);
 	blank(m);
 	sline(m, S15_ST_BACK, "8 Back to Settings");
 }
@@ -756,11 +766,27 @@ static void step_scheme(struct s15_menu *m, int dir)
 	settings_changed(m);
 }
 
+/* S-15.220: the next text size, Small, Normal and round again */
+static void step_size(struct s15_menu *m)
+{
+	unsigned at = 0;
+
+	for (unsigned i = 0; i < UI_SIZE_COUNT; i++)
+		if (size_steps[i] == m->text_size)
+			at = i;
+	m->text_size = size_steps[(at + 1u) % UI_SIZE_COUNT];
+	m->changes++;   /* the view's every row moves */
+	settings_changed(m);
+}
+
 static void display_key(struct s15_menu *m, unsigned key)
 {
 	switch (s15_digit(m->dev, key)) {
 	case 3:
 		step_scheme(m, 1);
+		break;
+	case 7:
+		step_size(m);
 		break;
 	case 6:
 		if (m->env->logo_state != NULL && m->logo.state <= S15_LOGO_CUSTOM)
@@ -881,6 +907,9 @@ static void clear_settings(struct s15_menu *m)
 		m->host_link = d.host_link;
 		m->power_confirm = d.power_confirm;
 		m->auto_off = d.auto_off;
+		if (m->text_size != d.text_size)
+			m->changes++;
+		m->text_size = d.text_size;
 		if (has_power(m))	/* S-07.089 */
 			m->env->power_set(m->env->ctx, m->power_confirm, m->auto_off);
 		break;
@@ -3252,6 +3281,7 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->host_link = true;
 	m->power_confirm = false;	/* S-15.210, S-15.211 */
 	m->auto_off = 0u;
+	m->text_size = UI_SIZE_NORMAL;
 	m->approve = S15_APPROVE_NONE;
 	m->approve_back = S15_SCR_MAIN;
 	m->approve_ms = 0;
@@ -3437,6 +3467,8 @@ void s15_menu_start(struct s15_menu *m)
 	m->key_set = m->boot->settings.key_set;      /* S-15.206 */
 	m->power_confirm = m->boot->settings.power_confirm;	/* S-15.210 */
 	m->auto_off = m->boot->settings.auto_off;	/* S-15.211 */
+	m->text_size = m->boot->settings.text_size < UI_SIZE_COUNT ?
+			       m->boot->settings.text_size : (uint8_t)UI_SIZE_NORMAL;	/* S-15.220 */
 	for (unsigned i = 0; i < sizeof m->down; i++)
 		m->stale[i] = m->down[i];         /* S-15.013 */
 	m->hold = false;	/* here: s15_menu_init() runs before the key read */

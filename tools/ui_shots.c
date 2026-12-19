@@ -340,6 +340,12 @@ static void e_osw(void *c, struct s15_osw_end *end)
 /* ---- the view (waffle/ui/view.h) ---- */
 
 static struct ui_view view;
+#ifndef SHOT_SIZE
+#define SHOT_SIZE UI_SIZE_NORMAL
+#endif
+/* The text size vstart() sets (S-15.220); SHOT_SIZE draws every view
+ * shot at another size, to look over a size by eye. */
+static unsigned view_size = SHOT_SIZE;
 static struct s15_select *view_sel;	/* the selection the view's keys reach */
 static const struct s15_select_info *view_info;
 
@@ -361,6 +367,7 @@ static void view_emit(void *c, unsigned key, bool down)
 static void vstart(enum ui_scheme scheme)
 {
 	boot.settings.scheme = (uint8_t)scheme;
+	boot.settings.text_size = (uint8_t)view_size;
 	start();
 	ui_view_init(&view, &menu, &wb_device_opxy);
 	ui_view_set_motion(&view, false);
@@ -444,6 +451,13 @@ static int view_shots(const char *d)
 	setup(); vstart(A);
 	vpress(0x37);
 	bad |= vshot(d, "view-boot-digits");
+	/* the main screen at the other text size (S-15.220) */
+	if (view_size == UI_SIZE_NORMAL) {
+		view_size = UI_SIZE_SMALL;
+		setup(); vstart(A);
+		bad |= vshot(d, "view-boot-small");
+		view_size = UI_SIZE_NORMAL;
+	}
 	setup(); vstart(A);
 	vpress(0x07);
 	bad |= vshot(d, "view-install");

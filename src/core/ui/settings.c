@@ -5,6 +5,9 @@
 
 #include <stddef.h>
 
+_Static_assert((int)S02_STORE_SIZE_NORMAL == (int)UI_SIZE_NORMAL &&
+	       (int)S02_STORE_SIZE_SMALL == (int)UI_SIZE_SMALL, "a record's text size is the view's");
+
 bool s15_color_default(const struct wb_device *dev)
 {
 	return dev != NULL && dev->id == WB_DEV_OP1F;
@@ -30,6 +33,7 @@ void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev)
 	s->key_set = false;
 	s->power_confirm = false;
 	s->auto_off = 0u;
+	s->text_size = UI_SIZE_NORMAL;
 }
 
 void s15_settings_of_store(struct s15_settings *s, const struct s02_store *st)
@@ -50,6 +54,7 @@ void s15_settings_of_store(struct s15_settings *s, const struct s02_store *st)
 	s->key_set = st->key_len != 0u;
 	s->power_confirm = st->power_confirm;
 	s->auto_off = st->auto_off;
+	s->text_size = st->size < UI_SIZE_COUNT ? st->size : (uint8_t)UI_SIZE_NORMAL;	/* S-02.118 */
 }
 
 void s15_settings_to_store(const struct s15_settings *s, struct s02_store *st)
@@ -68,4 +73,5 @@ void s15_settings_to_store(const struct s15_settings *s, struct s02_store *st)
 	st->host_link = s->host_link;
 	st->power_confirm = s->power_confirm;
 	st->auto_off = s->auto_off;
+	st->size = s->text_size < UI_SIZE_COUNT ? s->text_size : (uint8_t)S02_STORE_SIZE_NORMAL;
 }
