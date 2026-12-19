@@ -2490,7 +2490,7 @@ static void test_screens(void)
 
 	/* S-15.173: Settings' 3 opens Display, whose digit 3 steps the scheme
 	 * in enum ui_scheme's order, Amber, Mono, Paper, Night, the twelve
-	 * after them and round, each change saved; its digit 5 does nothing */
+	 * after them and round, each change saved; its digit 4 does nothing */
 	reset_fake(); default_boot(); start();
 	press(0x07);
 	CHECK(M.scheme == UI_SCHEME_MONO, "S-15.173 Mono by default");
@@ -2518,9 +2518,9 @@ static void test_screens(void)
 	expect_screen("display");
 	CHECK(M.scheme == UI_SCHEME_MONO && F.saves == UI_SCHEME_COUNT &&
 	      F.saved.scheme == UI_SCHEME_MONO, "S-15.173 Mono again");
-	press(0x12);
+	press(0x09);
 	expect_screen("display");
-	CHECK(M.screen == S15_SCR_DISPLAY && F.saves == UI_SCHEME_COUNT, "Display's 5: nothing");
+	CHECK(M.screen == S15_SCR_DISPLAY && F.saves == UI_SCHEME_COUNT, "Display's 4: nothing");
 	F.store_rc = S15_STORE_FAILED;
 	press(0x08);
 	CHECK(M.scheme == UI_SCHEME_PAPER && appended(s15_settings_failed),
@@ -2582,6 +2582,24 @@ static void test_screens(void)
 	CHECK(M.text_size == UI_SIZE_LARGE, "the size this start read");
 	reset_fake(); default_boot(); BOOT.settings.text_size = 3u; start();
 	CHECK(M.text_size == UI_SIZE_NORMAL, "out of range: Normal");
+	/* S-15.221: Display's 5 toggles the row spacing, Normal and Compact,
+	 * saved as the others are; a host's key for this start only */
+	reset_fake(); default_boot(); start();
+	press(0x07);
+	press(0x08);
+	CHECK(!M.compact && on_screen("item:5 Row spacing\tNormal"), "row spacing Normal");
+	press(0x12);
+	CHECK(M.compact && F.saves == 1u && F.saved.compact &&
+	      on_screen("item:5 Row spacing\tCompact"), "5: Compact, saved");
+	press(0x12);
+	CHECK(!M.compact && F.saves == 2u && !F.saved.compact &&
+	      on_screen("item:5 Row spacing\tNormal"), "5: Normal again, saved");
+	CHECK(M.armed == S15_ARM_NONE, "no hold");
+	s15_menu_host_event(&M, 0x12, true);
+	s15_menu_host_event(&M, 0x12, false);
+	CHECK(M.compact && F.saves == 2u && appended(s15_settings_host), "S-15.193 row spacing");
+	reset_fake(); default_boot(); BOOT.settings.compact = true; start();
+	CHECK(M.compact, "the row spacing this start read");
 
 	/* S-15.060, S-15.050 */
 	reset_fake(); default_boot(); start();

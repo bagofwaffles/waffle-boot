@@ -655,6 +655,7 @@ static void settings_changed(struct s15_menu *m)
 	s.power_confirm = m->power_confirm;
 	s.auto_off = m->auto_off;
 	s.text_size = m->text_size;
+	s.compact = m->compact;
 	if (m->env->settings_save != NULL && !m->host_event) {
 		now = s;
 		r = m->env->settings_save(m->env->ctx, &s, &now);
@@ -734,8 +735,9 @@ static const char *const size_names[UI_SIZE_COUNT] = { "Normal", "Small", "Large
 static const uint8_t size_steps[UI_SIZE_COUNT] = { UI_SIZE_SMALL, UI_SIZE_NORMAL, UI_SIZE_LARGE };
 
 /* S-15.177: Settings' 3: the color scheme (S-15.173) on digit 3, set here
- * and saved as Settings' items are, the boot logo's item (S-02.112) on
- * digit 6, the text size (S-15.220) on digit 7; 8 back to Settings. */
+ * and saved as Settings' items are, the row spacing (S-15.221) on digit 5,
+ * the boot logo's item (S-02.112) on digit 6, the text size (S-15.220) on
+ * digit 7; 8 back to Settings. */
 static void open_display(struct s15_menu *m)
 {
 	struct s15_buf b;
@@ -746,6 +748,7 @@ static void open_display(struct s15_menu *m)
 	s15_buf_str(&b, "3 Color scheme\t");
 	s15_buf_str(&b, ui_scheme_name((enum ui_scheme)m->scheme));
 	sline(m, S15_ST_ITEM, b.s);
+	sline(m, S15_ST_ITEM, m->compact ? "5 Row spacing\tCompact" : "5 Row spacing\tNormal");
 	logo_item(m);
 	s15_buf_init(&b);
 	s15_buf_str(&b, "7 Text size\t");
@@ -780,11 +783,22 @@ static void step_size(struct s15_menu *m)
 	settings_changed(m);
 }
 
+/* S-15.221: the row spacing, Normal or Compact */
+static void step_spacing(struct s15_menu *m)
+{
+	m->compact = !m->compact;
+	m->changes++;   /* the view's every row moves */
+	settings_changed(m);
+}
+
 static void display_key(struct s15_menu *m, unsigned key)
 {
 	switch (s15_digit(m->dev, key)) {
 	case 3:
 		step_scheme(m, 1);
+		break;
+	case 5:
+		step_spacing(m);
 		break;
 	case 7:
 		step_size(m);
@@ -911,6 +925,9 @@ static void clear_settings(struct s15_menu *m)
 		if (m->text_size != d.text_size)
 			m->changes++;
 		m->text_size = d.text_size;
+		if (m->compact != d.compact)
+			m->changes++;
+		m->compact = d.compact;
 		if (has_power(m))	/* S-07.089 */
 			m->env->power_set(m->env->ctx, m->power_confirm, m->auto_off);
 		break;
@@ -3283,6 +3300,7 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->power_confirm = false;	/* S-15.210, S-15.211 */
 	m->auto_off = 0u;
 	m->text_size = UI_SIZE_NORMAL;
+	m->compact = false;
 	m->approve = S15_APPROVE_NONE;
 	m->approve_back = S15_SCR_MAIN;
 	m->approve_ms = 0;
@@ -3470,6 +3488,7 @@ void s15_menu_start(struct s15_menu *m)
 	m->auto_off = m->boot->settings.auto_off;	/* S-15.211 */
 	m->text_size = m->boot->settings.text_size < UI_SIZE_COUNT ?
 			       m->boot->settings.text_size : (uint8_t)UI_SIZE_NORMAL;	/* S-15.220 */
+	m->compact = m->boot->settings.compact;	/* S-15.221 */
 	for (unsigned i = 0; i < sizeof m->down; i++)
 		m->stale[i] = m->down[i];         /* S-15.013 */
 	m->hold = false;	/* here: s15_menu_init() runs before the key read */

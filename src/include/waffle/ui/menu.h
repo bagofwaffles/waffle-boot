@@ -400,6 +400,7 @@ struct s15_menu {
 	bool power_confirm;        /* S-15.210 */
 	uint8_t auto_off;          /* S-15.211: minutes, 0 for off */
 	uint8_t text_size;         /* S-15.220: the view's, enum ui_text_size */
+	bool compact;              /* S-15.221: the view's row spacing Compact */
 
 	/* S-15.206, S-15.207: the trusted key */
 	bool key_set;              /* one is stored */

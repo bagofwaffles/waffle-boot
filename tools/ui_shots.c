@@ -346,6 +346,12 @@ static struct ui_view view;
 /* The text size vstart() sets (S-15.220); SHOT_SIZE draws every view
  * shot at another size, to look over a size by eye. */
 static unsigned view_size = SHOT_SIZE;
+#ifndef SHOT_COMPACT
+#define SHOT_COMPACT 0
+#endif
+/* The row spacing vstart() sets (S-15.221); SHOT_COMPACT 1 draws every
+ * view shot Compact. */
+static bool view_compact = SHOT_COMPACT;
 static struct s15_select *view_sel;	/* the selection the view's keys reach */
 static const struct s15_select_info *view_info;
 
@@ -368,6 +374,7 @@ static void vstart(enum ui_scheme scheme)
 {
 	boot.settings.scheme = (uint8_t)scheme;
 	boot.settings.text_size = (uint8_t)view_size;
+	boot.settings.compact = view_compact;
 	start();
 	ui_view_init(&view, &menu, &wb_device_opxy);
 	ui_view_set_motion(&view, false);
@@ -464,6 +471,17 @@ static int view_shots(const char *d)
 		vto(4);
 		vpress(0x0A);
 		bad |= vshot(d, "view-info-large");
+		/* and both at Large with the Compact row spacing (S-15.221) */
+		if (!view_compact) {
+			view_compact = true;
+			setup(); vstart(A);
+			bad |= vshot(d, "view-boot-large-compact");
+			setup(); boot.slave = S15_SLAVE_ABSENT; vstart(A);
+			vto(4);
+			vpress(0x0A);
+			bad |= vshot(d, "view-info-large-compact");
+			view_compact = false;
+		}
 		view_size = UI_SIZE_NORMAL;
 	}
 	setup(); vstart(A);

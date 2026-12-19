@@ -25,6 +25,7 @@ struct s15_settings {
 	bool power_confirm; /* S-15.210: Confirm power-on */
 	uint8_t auto_off;   /* S-15.211: Auto-off's minutes, 0 for off */
 	uint8_t text_size;  /* S-15.220: the view's text size, enum ui_text_size */
+	bool compact;       /* S-15.221: the view's row spacing Compact */
 };
 
 /* S-15.173: the color's default on dev, where no setting is stored: on for
@@ -41,7 +42,7 @@ bool s15_scheme_gray(unsigned scheme);
 /* The defaults on dev: developer mode off, the scheme by
  * s15_scheme_default(), MTP for macOS, start in boot menu off, host link
  * on, no trusted key, Confirm power-on and Auto-off off, the text size
- * Normal. */
+ * and the row spacing Normal. */
 void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev);
 
 /* S-02.116: the settings a record's fields give (key_set from its key), and
@@ -49,7 +50,7 @@ void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev);
  * and the scheme's field give the scheme: Paper or Night by the field, else
  * Amber with the color bit and Mono without; S-02.117: a scheme past Night
  * by byte 1's number. A scheme out of range is kept as Amber. S-02.118: the
- * text size, one out of range as Normal. */
+ * text size, one out of range as Normal; S-02.119: the row spacing. */
 void s15_settings_of_store(struct s15_settings *s, const struct s02_store *st);
 void s15_settings_to_store(const struct s15_settings *s, struct s02_store *st);
 

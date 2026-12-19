@@ -29,17 +29,28 @@ struct metrics {
 	int notice;		/* the protected-writes notice */
 };
 
-static void metrics_of(const struct ui_gfx *g, struct metrics *m)
+static void metrics_of(const struct ui_gfx *g, bool compact, struct metrics *m)
 {
 	const int body = ui_face_height(g, UI_FACE_BODY);
 	const int small = ui_face_height(g, UI_FACE_SMALL_BOLD);
 
-	/* rows of 24, 26 and 29 pixels at Small, Normal and Large */
-	m->row = body + (g->size == UI_SIZE_SMALL ? 5 : 6);
-	m->text = body + 1;
-	m->sec = small + 5;
+	if (compact) {
+		/* S-15.221: 3 pixels over the body's line box, the others as
+		 * much tighter; 22, 23 and 26 pixels at Small, Normal and
+		 * Large, and the letters still clear of a row's edges */
+		m->row = body + 3;
+		m->text = body - 2;
+		m->sec = small + 3;
+	} else {
+		/* rows of 24, 26 and 29 pixels at Small, Normal and Large */
+		m->row = body + (g->size == UI_SIZE_SMALL ? 5 : 6);
+		m->text = body + 1;
+		m->sec = small + 5;
+	}
 	m->gap = 6;
 	m->chip = small + 2;
+	if (compact && m->chip > m->row - 6)
+		m->chip = m->row - 6;	/* 3 pixels inside the row */
 	m->line = ui_face_height(g, UI_FACE_SMALL) + 1;
 	m->notice = small + 7;
 }
@@ -801,7 +812,7 @@ void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 		pal_map(&pd, darker, (unsigned)(150 * e / FULL));
 	ui_gfx_init(&g, ops, g15->width, g15->height);
 	ui_gfx_set_size(&g, (enum ui_text_size)v->menu->text_size);	/* S-15.220 */
-	metrics_of(&g, &mt);
+	metrics_of(&g, v->menu->compact, &mt);	/* S-15.221 */
 	if (band(v, &g, &y0, &y1))
 		ui_clip(&g, 0, y0, g.width, y1 - y0);
 	ui_fill(&g, 0, 0, g.width, g.height, pd.bg);

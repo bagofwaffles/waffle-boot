@@ -174,6 +174,7 @@ static void wire(struct unit *u)
 
 /* The text size setup() gives (S-15.220). */
 static unsigned size_now;
+static bool compact_now;	/* S-15.221: the row spacing setup() sets */
 
 static void setup(struct unit *u, unsigned npacks)
 {
@@ -208,6 +209,7 @@ static void setup(struct unit *u, unsigned npacks)
 	s15_settings_defaults(&u->boot.settings, &wb_device_opxy);
 	u->boot.settings.dev_mode = true;
 	u->boot.settings.text_size = (uint8_t)size_now;
+	u->boot.settings.compact = compact_now;
 	u->boot.running_known = true;
 	u->boot.running_slot = 1;
 	s15_menu_init(&u->m, &wb_device_opxy, &u->boot, &u->env, NULL);
@@ -397,17 +399,21 @@ static void test_screens(void)
 {
 	static struct unit u;
 
-	/* every screen at each text size (S-15.220), its rows walked */
-	for (unsigned size = 0; size < UI_SIZE_COUNT; size++) {
+	/* every screen at each text size (S-15.220) and row spacing
+	 * (S-15.221), its rows walked */
+	for (unsigned k = 0; k < 2u * UI_SIZE_COUNT; k++) {
 		n_seen = 0;
 		screens_checked = 0;
-		size_now = size;
+		size_now = k % UI_SIZE_COUNT;
+		compact_now = k >= UI_SIZE_COUNT;
 		setup(&u, 3);
 		start(&u);
 		walk(&u, 5);
-		CHECK(screens_checked > 20u, "size %u: %u screens checked", size, screens_checked);
+		CHECK(screens_checked > 20u, "size %u compact %d: %u screens checked", size_now,
+		      (int)compact_now, screens_checked);
 	}
 	size_now = UI_SIZE_NORMAL;
+	compact_now = false;
 	/* the approval, the trusted key's offer */
 	setup(&u, 0);
 	start(&u);
@@ -1352,7 +1358,8 @@ static void scroll_walk(struct unit *u, const char *what)
 /* Every screen test_screens reaches: on a copy. */
 /* S-15.220: at the size in force every row's slot holds its text: as
  * tall as the body face at least, apart from gaps, and no row over the
- * next. */
+ * next. S-15.221: Compact, an item 3 pixels over the body face and a text
+ * row 2 under it, which its letters still clear. */
 static void check_fit(const struct unit *u, const char *what)
 {
 	struct ui_gfx g;
@@ -1363,8 +1370,11 @@ static void check_fit(const struct unit *u, const char *what)
 	body = ui_face_height(&g, UI_FACE_BODY);
 	CHECK(u->v.lay_ok && u->v.lay_n == u->v.nrows, "%s: laid out", what);
 	for (unsigned i = 0; i < u->v.lay_n; i++) {
-		CHECK(u->v.row[i].kind == UI_ROW_GAP || u->v.lay_h[i] >= body,
-		      "%s: row %u, %d high, under the face's %d", what, i, u->v.lay_h[i], body);
+		const int least = !u->m.compact ? body :
+				  u->v.row[i].kind == UI_ROW_ITEM ? body + 3 : body - 2;
+
+		CHECK(u->v.row[i].kind == UI_ROW_GAP || u->v.lay_h[i] >= least,
+		      "%s: row %u, %d high, under %d", what, i, u->v.lay_h[i], least);
 		CHECK(i + 1u == u->v.lay_n ||
 		      u->v.lay_top[i] + u->v.lay_h[i] <= u->v.lay_top[i + 1u],
 		      "%s: row %u over the next", what, i);
@@ -1378,8 +1388,8 @@ static void check_scroll(const struct unit *u)
 
 	c = *u;
 	wire(&c);
-	snprintf(what, sizeof what, "screen %d tab %d size %u", (int)c.m.screen,
-		 (int)ui_view_tab(&c.v), (unsigned)c.m.text_size);
+	snprintf(what, sizeof what, "screen %d tab %d size %u%s", (int)c.m.screen,
+		 (int)ui_view_tab(&c.v), (unsigned)c.m.text_size, c.m.compact ? " compact" : "");
 	scroll_walk(&c, what);
 	check_fit(&c, what);
 }
@@ -1393,8 +1403,11 @@ static void test_scroll_long(void);
 
 static void test_scroll(void)
 {
-	for (unsigned size = 0; size < UI_SIZE_COUNT; size++)
-		scroll_at(size);
+	for (unsigned k = 0; k < 2u * UI_SIZE_COUNT; k++) {
+		compact_now = k >= UI_SIZE_COUNT;	/* S-15.221 */
+		scroll_at(k % UI_SIZE_COUNT);
+	}
+	compact_now = false;
 	for (unsigned size = 0; size < UI_SIZE_COUNT; size++) {
 		size_now = size;
 		test_scroll_long();
@@ -1428,8 +1441,9 @@ static void scroll_at(unsigned size)
 	press(&u, K1);
 	CHECK(u.m.screen == S15_SCR_INFO, "Device Info");
 	settle(&u);
-	/* at Small it fits; the rest holds either way */
-	CHECK(size == UI_SIZE_SMALL || u.v.lay_total > u.v.lay_view, "Device Info outruns the room");
+	/* at Small or Compact it may fit; the rest holds either way */
+	CHECK(size == UI_SIZE_SMALL || compact_now || u.v.lay_total > u.v.lay_view,
+	      "Device Info outruns the room");
 	/* up from its first item: to the top, the values above it shown */
 	CHECK(u.v.sel == 0u, "the first item");
 	ui_view_turn(&u.v, 1, -1);
