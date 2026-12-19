@@ -82,29 +82,29 @@ for a detent's glide there, two TE periods a frame.
 
 ### Sheets
 
-An item that removes, erases, formats or overwrites opens a sheet when it is chosen: the item's question
-(`Factory reset?`) with its warning icon, a line on what it does (the view's own help for that item), and
-a bar. The rows behind it dim. M4
-held for 5 s confirms it: the bar fills in the danger color, `Keep holding. Release to cancel.` under
-it, and M4's cell says `Keep holding`. Released early, or any other key pressed (M1 is `Cancel`), the
-sheet closes and nothing is done.
+An item that removes, erases, formats or overwrites opens a sheet as the key that chooses it goes down:
+the item's question (`Factory reset?`) with its warning icon, a line on what it does (the view's own help
+for that item), and a bar. The rows behind it dim, and the hold has begun. That key (M4 below a tab's
+page, a knob's click anywhere) kept down for 5 s confirms it: the bar fills in the danger color,
+`Keep holding. Release to cancel.` under it, and M4's cell says `Keep holding`. Let go early, any other
+key pressed (M1 is `Cancel`) or a knob turned, the sheet closes and nothing is done.
 
-<img src="../docs/ui/view-system-sheet.png" width="480" alt="The factory reset's sheet"> <img src="../docs/ui/view-system-held.png" width="480" alt="M4 held for half the time">
+<img src="../docs/ui/view-system-sheet.png" width="480" alt="The factory reset's sheet as the click goes down"> <img src="../docs/ui/view-system-held.png" width="480" alt="The click held for half the time">
 
 ## Keys and knobs
 
 | Key | On a tab's page | Below a tab's page | On a sheet |
 | --- | --- | --- | --- |
-| M1 to M4 | the tab | the soft keys: M1 Back (the screen's 8), M2 and M3 the screen's other keys, M4 Select or the item's hold | M1 Cancel, M4 held 5 s confirms |
-| Knob click (any of the four) | chooses the selected item | the same | nothing; during the hold it cancels |
-| Knob 1, 3 or 4 turned | moves the selection, a step a detent: to the next item while it shows, else the rows scroll a row toward it (or toward the list's end past the first or last item, or on a screen with no item) | the same | nothing |
-| Knob 2 turned | turns the selected switch on (clockwise) or off; on the scheme picker it moves the selection | the same | nothing |
+| M1 to M4 | the tab | the soft keys: M1 Back (the screen's 8), M2 and M3 the screen's other keys, M4 Select (held on an item a hold confirms: its hold) | M4 kept down from Select: 5 s confirms; any other M key cancels (M1 is `Cancel`) |
+| Knob click (any of the four) | chooses the selected item; held on an item a hold confirms, its hold | the same | the click that opened it, kept down 5 s, confirms; any other click cancels |
+| Knob 1, 3 or 4 turned | moves the selection, a step a detent: to the next item while it shows, else the rows scroll a row toward it (or toward the list's end past the first or last item, or on a screen with no item) | the same | cancels the hold |
+| Knob 2 turned | turns the selected switch on (clockwise) or off; on the scheme picker it moves the selection | the same | cancels the hold |
 | Number keys | as the menu reads them | as the menu reads them | as the menu reads them |
 | Shift, tempo | the digits shown or hidden, and to the menu | the same | during a hold, cancels it |
 
-Choosing an item is its digit pressed. Choosing an item that a hold confirms opens its sheet; it never
-starts the hold. A knob turn never presses a digit that a hold confirms. While a hold runs, any key down
-but the holding one cancels it and does nothing else. Rows the list scrolled away from are never chosen:
+Choosing an item is its digit pressed. Choosing an item that a hold confirms opens its sheet and starts
+its hold at once, held by the key that chose it. A knob turn never presses a digit that a hold confirms.
+While a hold runs, any key down but the holding one, or a knob turned, cancels it and does nothing else. Rows the list scrolled away from are never chosen:
 a click with the selected item out of view brings it back into view and does nothing else.
 
 Shift or tempo (the project key too, once its number is known) shows each item's number key in place of
@@ -174,7 +174,7 @@ that the panel shows them, is in color on both.
 ## Type
 
 The view draws in Inter 4.1 (`src/third_party/inter`, SIL Open Font License 1.1), anti-aliased, at the
-text size Display's Text size sets: Normal by default, Small or Large. At Normal: Medium 16 px for
+text size Display's Text size sets: Large by default, Small or Normal. At Normal: Medium 16 px for
 labels, Bold 16 px for a `head` line, Regular and Bold 14 px for headings, values, dim lines, the bars and
 the sheets' lines, Bold 18 px for a sheet's question. Line boxes (height, baseline, capital height): 20,
 16, 12 for 16 px; 18, 14, 11 for 14 px; 23, 18, 13 for 18 px.
@@ -188,18 +188,18 @@ the sheets' lines, Bold 18 px for a sheet's question. Line boxes (height, baseli
 The bars, the sheet's box and the columns stay where they are at every size. Text wider than its place
 ends in `...`: at Large, Device Info's `Backplane S/N` and `Bootloader`.
 
-Display's Row spacing `Compact` sets an item row 3 px over the labels' line box, a text row 2 px under it
+Display's Row spacing `Compact`, the default, sets an item row 3 px over the labels' line box, a text row 2 px under it
 and a heading 3 px over its own (22, 17, 20 at Small; 23, 18, 21 at Normal; 26, 21, 23 at Large, the
 rows of Normal), a value's chip 3 px inside its row: 8, 8 and 7 item rows on a tab's page, 8, 7 and 6
 under a title.
 
-| <img src="../docs/ui/view-boot-small.png" width="480" alt="Boot at Small"> | <img src="../docs/ui/view-boot-large.png" width="480" alt="Boot at Large"> |
+Every other picture here shows the defaults, Large and Compact.
+
+| <img src="../docs/ui/view-boot-small.png" width="480" alt="Boot at Small, Compact"> | <img src="../docs/ui/view-boot-normal.png" width="480" alt="Boot at Normal, Compact"> |
 | --- | --- |
-| Small | Large |
-| | <img src="../docs/ui/view-info-large.png" width="480" alt="Device Info at Large"> |
-| | Device Info at Large |
-| <img src="../docs/ui/view-boot-large-compact.png" width="480" alt="Boot at Large, Compact"> | <img src="../docs/ui/view-info-large-compact.png" width="480" alt="Device Info at Large, Compact"> |
-| Large, Compact | Device Info at Large, Compact |
+| Small, Compact | Normal, Compact |
+| <img src="../docs/ui/view-boot-rows-normal.png" width="480" alt="Boot at Large, the Normal row spacing"> | <img src="../docs/ui/view-info-rows-normal.png" width="480" alt="Device Info at Large, the Normal row spacing"> |
+| Large, the Normal row spacing | Device Info at Large, the Normal row spacing |
 
 `tools/ttf2gray.py` rasterized
 the glyph files and `tools/gray2c.py` turns them into `src/core/display/font_inter.c`. The console look
@@ -283,12 +283,14 @@ them and their exclusions needs no sign-off.
   view it is M1's `Back` or `Cancel`. No screen is left with "any key". A screen with something under
   way goes back only once nothing is (the upgrade screen, S-15.103).
 - Whatever removes, erases, formats or overwrites, and turning Protected writes on, is confirmed by one
-  rule: a key held for 5 s. In the view that key is M4, on the item's sheet; with the number keys it is
-  the item's own digit. Held the whole 5 s, the action runs once, and the key's release does nothing
-  more. Released earlier, M1 pressed, or any other key down, only cancels and draws the screen as it
-  was.
-- A knob's click or turn never starts or confirms a hold: a click opens the sheet at most, and the
-  white knob confirms nothing.
+  rule: a key held for 5 s. In the view that key is the one that chose the item, M4 (Select) or a knob's
+  click: its press opens the item's sheet and starts the hold at once. With the number keys it is the
+  item's own digit. Held the whole 5 s, the action runs once, and the key's release does nothing more.
+  Released earlier, M1 pressed, any other key down or a knob turned, only cancels and draws the screen
+  as it was. A key already down when the screen or the item came up starts no hold until it has been
+  let go and pressed again.
+- A knob's turn never starts or confirms a hold. The white knob confirms nothing in the number keys'
+  menus; in the view its click is a select control like the others.
 - A factory reset is always confirmed, from every menu that offers it.
 - Keys pressed before the boot menu's first screen, while `Loading boot menu...` shows among them, do
   nothing, and a key still down when it opens acts only after it has been let go and pressed again
@@ -317,7 +319,7 @@ number keys; the view shows them on request (shift or tempo).
 | --- | --- |
 | Main Menu (Boot) | 1 Install firmware (the Install tab), 2 Settings (the Settings tab), 3 Developer menu (while developer mode is on), 4 and the help key Device Info, 5 System (the System tab), 6 OS files (no item where the board lists none, as in the test OS; the view lists the files themselves in its last section), 7 Continue to OS; the failed-start notice above 7 when this boot's start failed |
 | OS Files | 1 to 7 the OS files of `/os`, each with its size, in name order (a header says when there are more), 8 Back to Main Menu; an empty or unreadable folder says so |
-| OS File | 1 Install (hold to select), 2 Boot once, 5 Remove (hold to select), 8 Back to OS Files (Back to Main Menu when opened from the main screen's section); Install is the OS write, and 8 on its result goes back the same way; a removal's result is a view left with 8 alone |
+| OS File | 1 Boot once (selected when the screen opens), 2 Install (hold to select), 5 Remove (hold to select), 8 Back to OS Files (Back to Main Menu when opened from the main screen's section); Install is the OS write, and 8 on its result goes back the same way; a removal's result is a view left with 8 alone |
 | Device Info | 1 More (Device Info 2), 2 Battery, 8 Back to Main Menu; above them the failed start's `OS start` row, or else the unknown device's line |
 | Battery | 8 Back to Device Info alone; its rows are values, read again each second while it shows and drawn in place (not logged); without the fuel gauge's reads (the OP-1F) no capacity rows |
 | Settings | 1 Developer mode, 2 Protected writes, 3 Display, 4 Power (with power-settings, once the PSoC has answered its read this start; not opened by the white knob), 5 MTP target (with mtp-two-items), 6 Start in boot menu, 7 Host link (`On, no hold` in the danger color while Developer's 4 is on; `On, trusted` while a trusted session is live) |
@@ -426,7 +428,7 @@ few of them in turn, for the README. They show the tree's version, and each PNG 
 | <img src="../docs/ui/view-upgrade-wait.png" width="480" alt="Waiting for a package"> | <img src="../docs/ui/view-upgrade-select.png" width="480" alt="The parts of a package"> |
 | Install Firmware, waiting for a package | the parts of a package: a click sets the selected row to Yes |
 | <img src="../docs/ui/view-upgrade-held.png" width="480" alt="Install selected held"> | <img src="../docs/ui/view-upgrade-run.png" width="480" alt="A run"> |
-| Install selected, M4 held on its sheet | a run in progress |
+| Install selected, M4 held: its sheet | a run in progress |
 | <img src="../docs/ui/view-upgrade-done.png" width="480" alt="Done"> | <img src="../docs/ui/view-upgrade-failed.png" width="480" alt="Failed"> |
 | a run done | a run failed: no soft key, so no bar |
 | <img src="../docs/ui/view-approve.png" width="480" alt="Host Link"> | <img src="../docs/ui/view-trusted-key.png" width="480" alt="Trusted Key"> |

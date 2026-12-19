@@ -40,7 +40,7 @@ leaves none, and the item shows `No room`.
 
 ## Removing it
 
-**Settings**, **Display**, **Boot logo**, then choose **Remove** and hold **M4** for 5 s on its sheet. The next start shows the built-in logo. A
+**Settings**, **Display**, **Boot logo**, then hold **Select** (M4) or a knob's click on **Remove** for 5 s. The next start shows the built-in logo. A
 factory reset (System, Factory reset) removes it too, with the settings. Installing
 firmware to a slot (with the installer, recovery, `wbrecover.py`, the browser page or an install from the
 boot menu) removes that slot's picture as well; each slot keeps its own, and nothing carries over.

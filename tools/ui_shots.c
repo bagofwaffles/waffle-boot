@@ -341,16 +341,16 @@ static void e_osw(void *c, struct s15_osw_end *end)
 
 static struct ui_view view;
 #ifndef SHOT_SIZE
-#define SHOT_SIZE UI_SIZE_NORMAL
+#define SHOT_SIZE UI_SIZE_LARGE
 #endif
-/* The text size vstart() sets (S-15.220); SHOT_SIZE draws every view
- * shot at another size, to look over a size by eye. */
+/* The text size vstart() sets (S-15.220), the default's; SHOT_SIZE draws
+ * every view shot at another size, to look over a size by eye. */
 static unsigned view_size = SHOT_SIZE;
 #ifndef SHOT_COMPACT
-#define SHOT_COMPACT 0
+#define SHOT_COMPACT 1
 #endif
-/* The row spacing vstart() sets (S-15.221); SHOT_COMPACT 1 draws every
- * view shot Compact. */
+/* The row spacing vstart() sets (S-15.221), the default's Compact;
+ * SHOT_COMPACT 0 draws every view shot at Normal. */
 static bool view_compact = SHOT_COMPACT;
 static struct s15_select *view_sel;	/* the selection the view's keys reach */
 static const struct s15_select_info *view_info;
@@ -458,31 +458,25 @@ static int view_shots(const char *d)
 	setup(); vstart(A);
 	vpress(0x37);
 	bad |= vshot(d, "view-boot-digits");
-	/* the main screen at the other text sizes, and Device Info at Large
-	 * (S-15.220) */
-	if (view_size == UI_SIZE_NORMAL) {
+	/* the main screen at the other text sizes, and the main screen and
+	 * Device Info with the Normal row spacing (S-15.220, S-15.221); every
+	 * other view shot is at the defaults, Large and Compact */
+	if (view_size == UI_SIZE_LARGE && view_compact) {
 		view_size = UI_SIZE_SMALL;
 		setup(); vstart(A);
 		bad |= vshot(d, "view-boot-small");
-		view_size = UI_SIZE_LARGE;
+		view_size = UI_SIZE_NORMAL;
 		setup(); vstart(A);
-		bad |= vshot(d, "view-boot-large");
+		bad |= vshot(d, "view-boot-normal");
+		view_size = UI_SIZE_LARGE;
+		view_compact = false;
+		setup(); vstart(A);
+		bad |= vshot(d, "view-boot-rows-normal");
 		setup(); boot.slave = S15_SLAVE_ABSENT; vstart(A);
 		vto(4);
 		vpress(0x0A);
-		bad |= vshot(d, "view-info-large");
-		/* and both at Large with the Compact row spacing (S-15.221) */
-		if (!view_compact) {
-			view_compact = true;
-			setup(); vstart(A);
-			bad |= vshot(d, "view-boot-large-compact");
-			setup(); boot.slave = S15_SLAVE_ABSENT; vstart(A);
-			vto(4);
-			vpress(0x0A);
-			bad |= vshot(d, "view-info-large-compact");
-			view_compact = false;
-		}
-		view_size = UI_SIZE_NORMAL;
+		bad |= vshot(d, "view-info-rows-normal");
+		view_compact = true;
 	}
 	setup(); vstart(A);
 	vpress(0x07);
@@ -499,19 +493,18 @@ static int view_shots(const char *d)
 	vpress(0x37);
 	bad |= vshot(d, "view-system-digits");
 	vpress(0x37);
-	/* the factory reset's sheet, M4 held 2.5 of the 5 s */
+	/* the factory reset's sheet as knob 1's click goes down on it, then
+	 * held 2.5 of the 5 s (S-15.222) */
 	vto(7);
-	vpress(0x0A);
+	ui_view_key(&view, 0x0A, true);
 	bad |= vshot(d, "view-system-sheet");
-	ui_view_key(&view, 0x09, true);
 	vtime(2500);
 	bad |= vshot(d, "view-system-held");
-	ui_view_key(&view, 0x09, false);
+	ui_view_key(&view, 0x0A, false);
 	/* held the whole 5 s: the result */
-	vpress(0x0A);
-	ui_view_key(&view, 0x09, true);
+	ui_view_key(&view, 0x0A, true);
 	vtime(S15_HOLD_MS);
-	ui_view_key(&view, 0x09, false);
+	ui_view_key(&view, 0x0A, false);
 	bad |= vshot(d, "view-result");
 
 	/* protected writes on: the notice; Settings' Display and Power */
@@ -519,8 +512,7 @@ static int view_shots(const char *d)
 	vpress(0x08);
 	vto(2);
 	vpress(0x0A);		/* the option's screen */
-	vpress(0x09);		/* Select: Turn on, its sheet */
-	ui_view_key(&view, 0x09, true);
+	ui_view_key(&view, 0x09, true);	/* Select held: Turn on */
 	vtime(S15_HOLD_MS);
 	ui_view_key(&view, 0x09, false);
 	vpress(0x06);		/* Back to Settings */
@@ -652,8 +644,7 @@ static int view_shots(const char *d)
 		vto(3);
 		vpress(0x0A);
 		vto(1);
-		vpress(0x09);
-		ui_view_key(&view, 0x09, true);
+		ui_view_key(&view, 0x09, true);	/* Select held: Install */
 		now_ms += 2000u;
 		s15_up_select(&menu, &info, &sel, now_ms);
 		bad |= vshot(d, "view-upgrade-held");
@@ -1038,7 +1029,7 @@ int main(int argc, char **argv)
 	bad |= shot(d, "os-files");
 	press(0x07);
 	bad |= shot(d, "os-file");
-	hold_for(0x06, 2000);
+	hold_for(0x07, 2000);		/* 2, Install */
 	bad |= shot(d, "os-file-held");
 
 	/* S-15.094: the OS write running, done, failed */

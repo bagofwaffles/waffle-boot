@@ -26,17 +26,19 @@ keys. A screen below the top pages has its name over its rows. The selected row 
 
 | Key | What it does |
 | --- | --- |
-| M1 to M4 | On the four top pages, the tabs: **Boot**, **Install**, **Settings**, **System**. Below them, the keys named in the bottom bar: M1 **Back** (or **Cancel**), M2 and M3 a screen's other keys (such as **Restart**), M4 **Select** or a hold |
+| M1 to M4 | On the four top pages, the tabs: **Boot**, **Install**, **Settings**, **System**. Below them, the keys named in the bottom bar: M1 **Back** (or **Cancel**), M2 and M3 a screen's other keys (such as **Restart**), M4 **Select** |
 | Knob click (any of the four) | Chooses the selected row |
 | Knob 1, 3 or 4 turned | Moves the selection; where rows that are not choices run past it (Device Info's values, a long text), scrolls them a row at a time first |
 | Knob 2 turned | Turns the selected On/Off switch on (clockwise) or off; in the color scheme list it moves the selection |
 
-Whatever removes, erases, formats or overwrites, and turning Protected writes on, asks first: choosing it
-opens a sheet with its question. Hold **M4** for 5 s: the bar fills, and the action runs once when it is
-full. Letting go earlier, **M1** (Cancel) or any other key cancels, and nothing is done. A knob click or
-turn never starts or confirms a hold.
+Whatever removes, erases, formats or overwrites, and turning Protected writes on, asks first: press and
+hold the key you choose it with, **Select** (M4) or a knob's click. Its sheet opens with its question as
+the key goes down, and the bar fills while you keep holding; the action runs once when it is full, after
+5 s. Letting go earlier, **M1** (Cancel), any other key or a knob turned cancels, and nothing is done. On
+the top pages, where M4 is the System tab, hold a knob's click. A key already held when the screen came up
+starts nothing until you let go and press it again.
 
-<img src="../docs/ui/view-system-sheet.png" width="480" alt="The factory reset's sheet">
+<img src="../docs/ui/view-system-sheet.png" width="480" alt="The factory reset's sheet as the click goes down">
 
 The number keys (sound keys 1 to 8) work as before: a digit chooses its item
 ([the current layout](Screen-Style-Guide#current-layout) lists them), **8** goes back, and an item's own
@@ -73,7 +75,7 @@ The second tab (M2 on a top page).
 
 | Item | What it does |
 | --- | --- |
-| Install firmware | Offers a USB disk for a firmware package ([Updating the OS](Updating-the-OS)). Once the package is checked, the unit lists its parts: choose a part's row to switch it between `No` and `Yes`, then choose **Install selected** and hold M4 on its sheet; **Cancel** (M1) cancels, and after a cancel **Back** goes back. Hold **shift** while choosing it to also copy system information and logs to the disk ([Getting Logs Off the Unit](Getting-Logs-Off-the-Unit)) |
+| Install firmware | Offers a USB disk for a firmware package ([Updating the OS](Updating-the-OS)). Once the package is checked, the unit lists its parts: choose a part's row to switch it between `No` and `Yes`, then hold **Select** (M4) or a knob's click on **Install selected** for 5 s; **Cancel** (M1) cancels, and after a cancel **Back** goes back. Hold **shift** while choosing it to also copy system information and logs to the disk ([Getting Logs Off the Unit](Getting-Logs-Off-the-Unit)) |
 
 ## OS files
 
@@ -83,15 +85,16 @@ The Boot page's last section lists the files in the folder `os` on the internal 
 `.ldr`, in name order, each with its size: the first seven (a line says how many more there are). The
 folder is read once the page shows (`Reading /os...` until then) and again each time the page comes back
 from a screen below it. Copy files there with MTP (the developer menu's MTP file transfer) or the host
-link; the folder is not made for you. Choosing a file opens its screen, whose **Back** returns to Boot:
+link; the folder is not made for you. Choosing a file opens its screen, on **Boot once**, whose **Back**
+returns to Boot:
 
 <img src="../docs/ui/view-os-file.png" width="480" alt="OS File">
 
 | Item | What it does |
 | --- | --- |
-| Install | A hold: M4 for 5 s on its sheet. Writes the file to the eMMC's inactive boot partition, the same steps as the developer menu's Write /os.ldr to boot partition: the partition is made active only after the copy checks out, so a failed install leaves the OS that was there. After a success, **Restart** restarts into the new OS and **Back** goes back to Boot |
 | Boot once | Restarts the unit, and that one start loads the OS from this file instead of the eMMC's boot partition, also with Start in boot menu on. Nothing is written. Without a usable file, or with DSP2 not answering, it does not restart and says why; a file that fails at the start opens the boot menu with the reason |
-| Remove | A hold: M4 for 5 s on its sheet. Deletes the file from the drive. The OS on the eMMC is not changed |
+| Install | A hold: **Select** or a knob's click held 5 s. Writes the file to the eMMC's inactive boot partition, the same steps as the developer menu's Write /os.ldr to boot partition: the partition is made active only after the copy checks out, so a failed install leaves the OS that was there. After a success, **Restart** restarts into the new OS and **Back** goes back to Boot |
+| Remove | A hold: **Select** or a knob's click held 5 s. Deletes the file from the drive. The OS on the eMMC is not changed |
 
 Boot once names the file by its place in the list, so add, rename or remove nothing in `os` between the
 choice and the restart. DSP2 finds its own copy by the file's length and CRC.
@@ -108,8 +111,8 @@ The third tab (M3 on a top page).
 | Power | Confirm power-on and Auto-off ([below](#power)), when the PSoC keeps them |
 | Start in boot menu | Every start opens this menu |
 | Developer mode | Off by default. On: shows the developer menu and adds a USB serial port |
-| Protected writes | Lets installs write the bootloader slots (the list of parts offers the bootloader only while it is on), and lets a computer change the unit's serial and identity. Choosing it opens its screen, which says what it allows; there, **Turn on** and M4 held for 5 s on its sheet turn it on. While it is on, choosing it turns it off. Lasts until the next restart. No install writes the first stage, with or without it |
-| Host link | On by default. On: a computer or a page may use the [host link](Developer-Host-Link) once the unit approves it (**Allow**, M4 held on its sheet); its two PSoC requests, the backplane link and the backplane reset, need no hold: the unit warns and counts down 15 s instead (but in a trusted session), and switching it off (or **Cancel** on it) stops them. Off: it is answered only that the link is off, and nothing over USB changes the unit. Its value says `On, no hold` (red) while the developer menu's Host link without hold is on, and `On, trusted` (red) while a computer has a [trusted session](Developer-Host-Link#a-trusted-key) |
+| Protected writes | Lets installs write the bootloader slots (the list of parts offers the bootloader only while it is on), and lets a computer change the unit's serial and identity. Choosing it opens its screen, which says what it allows; there, **Turn on** with **Select** or a knob's click held 5 s turns it on. While it is on, choosing it turns it off. Lasts until the next restart. No install writes the first stage, with or without it |
+| Host link | On by default. On: a computer or a page may use the [host link](Developer-Host-Link) once the unit approves it (**Allow**, held 5 s); its two PSoC requests, the backplane link and the backplane reset, need no hold: the unit warns and counts down 15 s instead (but in a trusted session), and switching it off (or **Cancel** on it) stops them. Off: it is answered only that the link is off, and nothing over USB changes the unit. Its value says `On, no hold` (red) while the developer menu's Host link without hold is on, and `On, trusted` (red) while a computer has a [trusted session](Developer-Host-Link#a-trusted-key) |
 | MTP target | macOS or Windows: which MTP interface the developer menu offers |
 
 ### Where they are kept
@@ -138,9 +141,9 @@ until the next start; Start in boot menu shows what the next start will read.
 | Item | What it does |
 | --- | --- |
 | Color scheme | One of sixteen: Amber, Mono, Paper, Night, Ember, Moss, Glacier, Phosphor, Grape, Cobalt, Copper, Neon, Slate, Dune, Sakura and Mint ([the colors](Screen-Style-Guide#color-schemes)); Mono draws every screen in gray. Choosing it opens their list, the one in force marked `In use`: turning a knob shows the selected one on the whole screen, **Select** keeps it, **Back** leaves the scheme as it was. The number key 3 steps to the next. The default is Mono on the OP-XY and Amber on the OP-1F; a saved setting wins. Kept with the settings above |
-| Row spacing | `Normal` or `Compact`: Compact sets the rows as tight as the type allows, so more fit on a screen (at Large, the rows of Normal), at once. Each press switches; the number key 5 does the same. The default is Normal. Kept with the settings above |
+| Row spacing | `Normal` or `Compact`: Compact sets the rows as tight as the type allows, so more fit on a screen (at Large, the rows of Normal), at once. Each press switches; the number key 5 does the same. The default is Compact. Kept with the settings above |
 | Boot logo | Your own picture at the start in place of the built-in logo ([Boot Logo](Boot-Logo)). Its state: `Built-in`, `Custom`, `No room` when this image leaves no room for one, `Unavailable` when this start may not save one (as for the settings) |
-| Text size | `Small`, `Normal` or `Large`: the boot menu's type, at once ([the sizes](Screen-Style-Guide#type)). Each press steps to the next size, round from Large to Small; the number key 7 does the same. The default is Normal. Kept with the settings above |
+| Text size | `Small`, `Normal` or `Large`: the boot menu's type, at once ([the sizes](Screen-Style-Guide#type)). Each press steps to the next size, round from Large to Small; the number key 7 does the same. The default is Large. Kept with the settings above |
 
 ### Power
 
@@ -167,13 +170,13 @@ The fourth tab (M4 on a top page).
 | --- | --- |
 | Key test | Press every key and knob. **Shift + 8** leaves it |
 | Reset volume calibration | Resets the volume knob's calibration, then returns to Boot |
-| Remove content packs | Shown when packs are installed. Choose a pack and hold M4 on its sheet to remove it |
-| Format drive | Erases the whole internal drive. On its screen, choose **Format drive** and hold M4 on its sheet. After the format the unit opens **Install Firmware** |
+| Remove content packs | Shown when packs are installed. Hold **Select** or a knob's click on a pack for 5 s to remove it |
+| Format drive | Erases the whole internal drive. On its screen, hold **Select** or a knob's click on **Format drive** for 5 s. After the format the unit opens **Install Firmware** |
 | Factory reset | Removes user data ([below](#factory-reset)) |
 
 ### Factory reset
 
-Removes your user data. A factory reset always asks for confirmation: M4 held on its sheet until the bar is full.
+Removes your user data. A factory reset always asks for confirmation: its sheet, with the key held until the bar is full.
 
 > **Warning.** This cannot be undone. Copy anything you want to keep first.
 
@@ -190,13 +193,14 @@ unit. To erase everything instead, use **Format drive**.
 1. Charge the unit, or keep it on USB.
 2. Open the boot menu: hold **com** or the white knob while you switch on.
 3. Press **M4**: the **System** tab.
-4. Turn knob 1 to select **Factory reset**, and click the knob. Its sheet opens: `Factory reset?`.
-5. Press and hold **M4**. A bar fills; keep holding until it is full, 5 s; the reset starts then. Letting
-   go earlier, **M1** (Cancel), or pressing any other key cancels and nothing is removed.
+4. Turn knob 1 to select **Factory reset**.
+5. Press and hold the knob. Its sheet opens, `Factory reset?`, and a bar fills; keep holding until it is
+   full, 5 s; the reset starts then. Letting go earlier, **M1** (Cancel), pressing any other key or
+   turning a knob cancels and nothing is removed.
 6. Wait for `User data removed. Restart the OP-XY.`
 7. Switch the unit off and on.
 
-<img src="../docs/ui/view-system-held.png" width="480" alt="The factory reset's sheet, M4 held for half the time">
+<img src="../docs/ui/view-system-held.png" width="480" alt="The factory reset's sheet, the knob held for half the time">
 
 With the number keys, from Boot: **5** (sound key 5) opens System, and **7** (sound key 7) held for 5 s resets.
 
@@ -231,8 +235,8 @@ The factory reset and Protected writes stay out of its reach.
 | Screen shows | Keys |
 | --- | --- |
 | `No key. Send one from the computer now.` | **Back** to Developer |
-| `Key set.` (and `Wrong key 5 times: refused until restart.` after five wrong answers) | **Forget key**, with M4 held on its sheet: removes the key, then `Key forgotten.` and **Back** to Trusted Key; **Back** to Developer |
-| `Trust this computer's key?`, the key in full, and `It replaces the key set now.` when one is set | **Trust**, with M4 held on its sheet, saves it (`Key saved: this computer is trusted.`); **Cancel**. No timeout; leaving the screen cancels |
+| `Key set.` (and `Wrong key 5 times: refused until restart.` after five wrong answers) | **Forget key**, held 5 s: removes the key, then `Key forgotten.` and **Back** to Trusted Key; **Back** to Developer |
+| `Trust this computer's key?`, the key in full, and `It replaces the key set now.` when one is set | **Trust**, held 5 s, saves it (`Key saved: this computer is trusted.`); **Cancel**. No timeout; leaving the screen cancels |
 
 Only the unit's own keys act on this screen. Saving or forgetting a key ends a computer's trusted session.
 The key is kept with the settings, a new image starts with none, and the factory reset removes it. A save

@@ -22,9 +22,10 @@ You need a USB cable, a computer, and the firmware package file (its name contai
 3. Eject the disk. After a short wait the unit checks and unpacks the package, then lists its parts. If the
    package's signature does not match, a warning comes first ([Signatures](#signatures)).
 4. Choose the parts to install: turn knob 1 to a part's row, and click the knob (or press **M4**,
-   Select) to switch it between `No` and `Yes`. Every part starts at `No`. Then choose **Install
-   selected** at the top: its sheet opens. Hold **M4** for 5 s, until the bar is full. **Cancel** (M1),
-   or 60 s with no key, cancels: nothing is installed. Then **Back** (M1) goes back to the boot menu and
+   Select) to switch it between `No` and `Yes`. Every part starts at `No`. Then select **Install
+   selected** at the top, and press and hold **M4** (Select) or the knob: its sheet opens, and the bar
+   fills; keep holding for 5 s, until it is full. Letting go earlier cancels the hold; **Cancel** (M1),
+   or 60 s with no key, cancels the install: nothing is installed. Then **Back** (M1) goes back to the boot menu and
    **Restart** restarts; you can also copy the package to the disk again.
 5. Do not switch off while it runs. Steps show as `Installed`, `Not included` or `Skipped`.
 6. At `Done!`, choose **Restart** to restart into the OS, or switch off and on.
@@ -33,7 +34,7 @@ You need a USB cable, a computer, and the firmware package file (its name contai
 
 <img src="../docs/ui/view-upgrade-select.png" width="480" alt="The parts of a package, all at No">
 
-<img src="../docs/ui/view-upgrade-held.png" width="480" alt="Install selected, M4 held on its sheet">
+<img src="../docs/ui/view-upgrade-held.png" width="480" alt="Install selected, M4 held: its sheet">
 
 | Part | Number key |
 | --- | --- |
@@ -71,7 +72,7 @@ check has one of three results:
 | Signature | What happens |
 | --- | --- |
 | Valid | The list says `Signed by TE`, and so does the run. A bootloader that is not a waffle-boot build is called a return to stock |
-| Does not match (or the unit's key cannot be read) | A warning comes before the list: choose **Install anyway** and hold **M4** for 5 s on its sheet to go on to it, or press **Cancel** (M1) to cancel (60 s with no key cancel too). Then every part installs as usual. An install a computer runs through an approved [host link](Developer-Host-Link) session has no warning: the computer is told instead |
+| Does not match (or the unit's key cannot be read) | A warning comes before the list: hold **Select** (M4) or a knob's click on **Install anyway** for 5 s to go on to it, or press **Cancel** (M1) to cancel (60 s with no key cancel too). Then every part installs as usual. An install a computer runs through an approved [host link](Developer-Host-Link) session has no warning: the computer is told instead |
 | None (the package carries none, or a blank one) | No warning. Every part installs as usual |
 
 The signature changes only these words and the warning: every part can be chosen from any package, the
@@ -81,9 +82,9 @@ bootloader too with Protected writes on.
 
 An OS image (`.ldr`) copied into the folder `os` on the internal drive, with MTP or the host link, shows
 under Boot's **OS files**. From there one can be tried for a single start (**Boot once**,
-nothing written) or installed (**Install**, M4 held on its sheet): the install writes the inactive boot partition and
+nothing written) or installed (**Install**, held 5 s): the install writes the inactive boot partition and
 makes it active only once the copy checks out, so the OS that was there stays if it fails. The files
-stay on the drive until removed (**Remove**, M4 held on its sheet). See [the boot menu](Boot-Menu#os-files).
+stay on the drive until removed (**Remove**, held 5 s). See [the boot menu](Boot-Menu#os-files).
 
 ## If it does not work
 
@@ -91,7 +92,7 @@ stay on the drive until removed (**Remove**, M4 held on its sheet). See [the boo
 | --- | --- |
 | `No valid package` | No file with `tfw` in its name in the disk's top folder, or the package was refused. The reason line says why ([the reasons](Building-Custom-OS-Updates#refusal-reasons)) |
 | `Nothing installed.` after the list | The list, or the signature warning before it, was canceled or ran out of time. Copy the package to the disk again, press **Back** (M1) to go back, or choose **Restart** |
-| `Signature does not match.` | The package's signature does not verify, or the unit's key cannot be read ([Signatures](#signatures)). Choose **Install anyway** and hold M4 to install its other parts anyway |
+| `Signature does not match.` | The package's signature does not verify, or the unit's key cannot be read ([Signatures](#signatures)). Hold **Install anyway** to install its other parts anyway |
 | `Upgrade failed.` or `Installation failed.` | A step failed; its row says which. Switch off and on, then install again |
 | `Last install did not finish.` | The unit stopped mid-install. Install the same package again |
 | `Bootloader  Skipped: written, runs on restart` | The same package was installed again before a restart: its bootloader is already in the other slot and starts after the next restart |

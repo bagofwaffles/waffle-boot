@@ -29,8 +29,8 @@ Device Info or the developer menu, with nothing under way):
 
 <img src="../docs/ui/view-approve.png" width="480" alt="Host Link: Allow this computer?">
 
-Only the unit's own keys answer it: **Allow**, then **M4** held for 5 s on its sheet, allows (with the
-number keys, 1 held); **Cancel** (M1, or 8) refuses, and 60 s with no key is a timeout. A knob click
+Only the unit's own keys answer it: **Select** (M4) or a knob's click held 5 s on **Allow** allows (with
+the number keys, 1 held); **Cancel** (M1, or 8) refuses, and 60 s with no key is a timeout. A knob turn
 starts no hold. The screen it covered comes back after the answer. The computer
 reads the answer with SESSION. Until then every call that needs approval answers status 2, so a page can
 ask for the hold on the unit.
@@ -75,7 +75,7 @@ again.
    <img src="../docs/ui/view-trusted-key.png" width="480" alt="Trusted Key: Trust this computer's key?">
 
    Check that the key shown is the one sent.
-3. Choose **Trust** and hold **M4** for 5 s on its sheet to save it (`Key saved: this computer is
+3. Hold **Select** (M4) or a knob's click on **Trust** for 5 s to save it (`Key saved: this computer is
    trusted.`), or press **Cancel** (M1) to cancel. The
    screen has no timeout; leaving it any other way cancels too. Only the unit's own keys act here: a key a computer sends (`dev-key`) never
    accepts, cancels or forgets.
@@ -84,7 +84,7 @@ The client reads KEY_CHALLENGE's `gen` before the offer, asks again every quarte
 offer shows, and then knows it was saved when `gen` changed, canceled when it did not. It sends no
 answer for that.
 
-With a key set, the screen says `Key set.`; **Forget key**, with M4 held 5 s on its sheet, removes it
+With a key set, the screen says `Key set.`; **Forget key**, held 5 s, removes it
 (`Key forgotten.`, then **Back** to Trusted Key). Saving or forgetting a key ends any trusted session.
 The developer menu's Trusted key shows `Set` or `None`.
 
