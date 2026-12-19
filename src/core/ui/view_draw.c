@@ -335,16 +335,22 @@ static void heading(struct ui_gfx *g, const struct ui_palette *p, const char *s,
 }
 
 static void item(struct ui_gfx *g, const struct ui_palette *p, const struct metrics *mt,
-		 const struct ui_row *r, int y, bool sel)
+		 const struct ui_row *r, int y, bool sel, bool digits)
 {
 	const int cy = y + mt->row / 2;
 	const size_t ln = part(r->text, wb_strlen(r->text), 0);
+	const uint16_t ink = r->icon == UI_ICON_WARNING ? p->danger : sel ? p->acc : p->dim;
 	int left;
 	struct ui_rect was;
 
-	if (r->icon != UI_NO_ICON)
-		ui_icon(g, (enum ui_icon)r->icon, X_ICON, cy - 6,
-			r->icon == UI_ICON_WARNING ? p->danger : sel ? p->acc : p->dim);
+	if (digits && r->key >= 1u && r->key <= 8u) {
+		/* S-15.219: its number key in the icon's place */
+		const char d = (char)('0' + r->key);
+
+		text_center(g, X_ICON, X_ICON + 12, cy, UI_FACE_SMALL_BOLD, &d, 1, ink);
+	} else if (r->icon != UI_NO_ICON) {
+		ui_icon(g, (enum ui_icon)r->icon, X_ICON, cy - 6, ink);
+	}
 	left = value(g, p, mt, r, XR, cy);
 	was = clip_in(g, 0, y, left - 8, mt->row);
 	(void)text_at(g, X_LABEL, cy, UI_FACE_BODY, r->text, ln, p->text);
@@ -525,11 +531,27 @@ static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p
 	/* where the scroll goes: the selection whole in view; content alone
 	 * shows its newest rows on the screens that add them as they go */
 	total = layout(v, mt, top, h, itop);
+	v->lay_ok = true;
+	v->lay_page = v->page;
+	v->lay_n = n;
+	v->lay_total = total;
+	v->lay_view = view;
+	v->lay_step = mt->text;
+	for (unsigned i = 0; i < n; i++) {
+		v->lay_top[i] = (int16_t)top[i];
+		v->lay_h[i] = (int16_t)h[i];
+	}
 	target = v->scroll_to > 0 ? v->scroll_to : 0;
-	if (v->nitems != 0u && !v->no_keys) {
+	if (v->scroll_free && !v->no_keys) {
+		/* a knob scrolled over rows that are no item */
+		target = v->scroll_req;
+	} else if (v->nitems != 0u && !v->no_keys) {
 		const unsigned r = v->item[v->sel];
-		/* the last item brings what follows it into view as well */
-		const int a = itop[v->sel], b = v->sel + 1u == v->nitems ? total : top[r] + h[r];
+		/* the first item brings what is before it into view as well, the
+		 * last what follows it, when that fits with it */
+		const int a = v->sel == 0u && top[r] + h[r] <= view ? 0 : itop[v->sel];
+		const int b = v->sel + 1u == v->nitems && total - itop[v->sel] <= view ?
+				      total : top[r] + h[r];
 
 		if (a < target)
 			target = a;
@@ -591,7 +613,7 @@ static void rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p
 		if (r->section != NULL)
 			heading(g, p, r->section, y - mt->sec, mt->sec);
 		if (r->kind == UI_ROW_ITEM) {
-			item(g, p, mt, r, y, j == v->sel && !v->no_keys);
+			item(g, p, mt, r, y, j == v->sel && !v->no_keys, v->digits);
 			j++;
 		} else if (r->kind == UI_ROW_TEXT) {
 			content(g, p, r, y, h[i]);

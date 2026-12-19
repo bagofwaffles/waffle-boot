@@ -786,6 +786,44 @@ static void test_view_show(void)
 	display_geometry = NULL;
 }
 
+/*
+ * S-15.219 on the board: shift and tempo turn the view's digits on and off
+ * through opxy_menu_key(), and the menu still has shift; a key down at the
+ * start acts after an up and a down; in the console look they turn nothing.
+ */
+static void test_view_digits(void)
+{
+	struct boot_held h;
+	uint8_t down[(S15_NKEYS + 7u) / 8u];
+
+	memset(&h, 0, sizeof(h));
+	held_setup();
+	memset(down, 0, sizeof down);
+	down[0x37u / 8u] = (uint8_t)(1u << (0x37u % 8u));
+	opxy_menu_keys_down(&m, down);
+	opxy_held_screen(&m, &h);
+	CHECK(m.sv.view_on && m.sv.menu.screen == S15_SCR_MAIN && !ui_view_digits(&m.sv.view));
+	opxy_menu_key(&m, 0x37u, false);
+	CHECK(!ui_view_digits(&m.sv.view));
+	opxy_menu_key(&m, 0x37u, true);
+	CHECK(ui_view_digits(&m.sv.view) && m.sv.menu.shift);
+	opxy_menu_key(&m, 0x37u, false);
+	CHECK(!m.sv.menu.shift);
+	opxy_menu_key(&m, 0x01u, true);
+	opxy_menu_key(&m, 0x01u, false);
+	CHECK(!ui_view_digits(&m.sv.view));
+	/* the console look: the menu's alone */
+	m.sv.view_on = false;
+	opxy_menu_key(&m, 0x37u, true);
+	CHECK(m.sv.menu.shift && !ui_view_digits(&m.sv.view));
+	opxy_menu_key(&m, 0x37u, false);
+	opxy_menu_key(&m, 0x01u, true);
+	opxy_menu_key(&m, 0x01u, false);
+	CHECK(!ui_view_digits(&m.sv.view) && m.sv.menu.screen == S15_SCR_MAIN);
+	m.sv.view_on = true;
+	opxy_usb_stop();
+}
+
 /* The disk's parts in DDR hold S-12.001's sectors (S-01.016). */
 static void test_disk_ddr(void)
 {
@@ -3244,6 +3282,7 @@ int main(void)
 	test_midi_send_waits();
 	test_held_screen();
 	test_view_show();
+	test_view_digits();
 	test_failed_start();
 	test_scan_not_found();
 	test_disk_ddr();

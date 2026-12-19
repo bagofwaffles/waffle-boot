@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * The boot menu's view (waffle/ui/view.h), S-15.213 - S-15.217: the model
+ * The boot menu's view (waffle/ui/view.h), S-15.213 - S-15.219: the model
  * built from the menu's console rows, the keys and knobs turned into the
  * digit keys' events, and the motion's clock. src/core/ui/view_draw.c draws
  * the model.
@@ -521,6 +521,7 @@ static void add_item(struct ui_view *v, unsigned page, enum s15_style st, const 
 	if (r == NULL)
 		return;
 	r->digit = (uint8_t)d;
+	r->key = (uint8_t)d;	/* the console row's own digit (S-15.219) */
 	if (ends_with(label, ln, s15_hold_named))
 		ln -= wb_strlen(s15_hold_named);
 	copy(r->text, sizeof r->text, label, ln);
@@ -862,6 +863,7 @@ static void set_sel(struct ui_view *v, unsigned sel)
 		return;
 	if (sel != v->sel) {
 		v->sel = sel;
+		v->scroll_free = false;	/* the list follows the selection again */
 		follow(&v->t_sel, (int32_t)sel * FULL, v->now, SEL_EPS, v->motion);
 		touch(v);
 	}
@@ -870,6 +872,8 @@ static void set_sel(struct ui_view *v, unsigned sel)
 
 static void open_sheet(struct ui_view *v, const struct ui_row *r);
 static void end_pick(struct ui_view *v);
+static bool hold_running(const struct ui_view *v, int i);
+static bool sel_seen(const struct ui_view *v);
 
 /* Device Info: the running slot and whether the drive is shared over USB,
  * after the menu's values (the console look's bars show them). */
@@ -902,20 +906,6 @@ static void slot_row(struct ui_view *v)
 	v->row[at].style = S15_ST_KV;
 	v->row[at].icon = UI_NO_ICON;
 	copy(v->row[at].text, sizeof v->row[at].text, b.s, b.n);
-}
-
-/* The Developer screen's line on the motion's frames. */
-static void motion_row(struct ui_view *v)
-{
-	char line[S15_LINE + 1u];
-	struct ui_row *r;
-
-	ui_view_motion_line(v, line, sizeof line);
-	if (line[0] == '\0')
-		return;
-	r = new_row(v, UI_ROW_TEXT, S15_ST_DIM);
-	if (r != NULL)
-		copy(r->text, sizeof r->text, line, wb_strlen(line));
 }
 
 /* The main screen's OS files (S-15.203): read once a frame of the screen
@@ -1032,8 +1022,6 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 			v->osf_scan = OSF_WANT;	/* back from a screen below it */
 		osf_rows(v);
 	}
-	if (page == S15_SCR_FACTORY)
-		motion_row(v);
 	if (page == S15_SCR_INFO)
 		slot_row(v);
 	sections(v);
@@ -1069,6 +1057,7 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 	}
 	if (new_page) {
 		v->scroll_to = -1;
+		v->scroll_free = false;
 		close_sheet(v);
 	}
 	v->page = page;
@@ -1218,6 +1207,50 @@ void ui_view_set_select(struct ui_view *v, const struct s15_select *s)
 	touch(v);
 }
 
+bool ui_view_digits_key(const struct ui_view *v, unsigned key)
+{
+	const struct wb_dev_keys *k = &v->dev->keys;
+
+	return key < S15_NKEYS && key != WB_KEY_NONE &&
+	       (key == k->shift || key == k->tempo || key == k->project);
+}
+
+void ui_view_set_digits(struct ui_view *v, bool on)
+{
+	if (v->digits != on) {
+		v->digits = on;
+		touch(v);
+	}
+}
+
+bool ui_view_digits(const struct ui_view *v)
+{
+	return v->digits;
+}
+
+/* S-15.219: a digits key's event, before the menu has it. Its downs and ups
+ * are tracked as the view's own keys are, so that a key down at the start
+ * or before the first screen, or a repeated down, turns nothing. */
+static void digits_event(struct ui_view *v, unsigned key, bool down)
+{
+	if (!down) {
+		set_bit(v->stale, key, false);
+		set_bit(v->taken, key, false);
+		return;
+	}
+	if (bit(v->stale, key) || bit(v->taken, key))
+		return;
+	if (v->menu->screen == S15_SCR_NONE) {
+		set_bit(v->stale, key, true);
+		return;
+	}
+	set_bit(v->taken, key, true);
+	/* a hold under way: the menu's rule ends it, and that is all */
+	if (v->passthrough || v->no_keys || s15_menu_held(v->menu) || hold_running(v, -1))
+		return;
+	ui_view_set_digits(v, !v->digits);
+}
+
 bool ui_view_takes(const struct ui_view *v, unsigned key)
 {
 	return key < S15_NKEYS && (m_of(v->dev, key) >= 0 || click_of(v->dev, key) >= 0);
@@ -1233,6 +1266,8 @@ void ui_view_keys_down(struct ui_view *v, const uint8_t bitmap[(S15_NKEYS + 7u) 
 		if (bit(bitmap, k) && (m_of(v->dev, k) >= 0 || click_of(v->dev, k) >= 0)) {
 			set_bit(v->stale, k, true);
 			set_bit(rest, k, false);
+		} else if (bit(bitmap, k) && ui_view_digits_key(v, k)) {
+			set_bit(v->stale, k, true);	/* the menu has it too */
 		}
 	s15_menu_keys_down(v->menu, rest);
 }
@@ -1286,6 +1321,12 @@ static void choose(struct ui_view *v)
 	if (v->nitems == 0u || v->sel >= v->nitems)
 		return;
 	r = &v->row[v->item[v->sel]];
+	if (v->scroll_free && !sel_seen(v)) {
+		/* the list scrolled away from it: shown again, not chosen */
+		v->scroll_free = false;
+		touch(v);
+		return;
+	}
 	if (v->pick) {
 		keep_pick(v);
 		return;
@@ -1412,6 +1453,10 @@ void ui_view_key(struct ui_view *v, unsigned key, bool down)
 	const int ci = key < S15_NKEYS ? click_of(v->dev, key) : -1;
 
 	if (mi < 0 && ci < 0) {
+		if (ui_view_digits_key(v, key)) {
+			ui_view_sync(v);
+			digits_event(v, key, down);
+		}
 		s15_menu_event(v->menu, key, down);
 		ui_view_sync(v);
 		return;
@@ -1461,6 +1506,76 @@ void ui_view_key(struct ui_view *v, unsigned key, bool down)
 	ui_view_sync(v);
 }
 
+/* ---- a knob's steps over the list (S-15.216) ---- */
+
+/* Whether the last frame's list is the model's. */
+static bool laid_out(const struct ui_view *v)
+{
+	return v->lay_ok && v->lay_page == v->page && v->lay_n == v->nrows;
+}
+
+/* The scroll the list goes to. */
+static int scroll_now(const struct ui_view *v)
+{
+	if (v->scroll_free)
+		return v->scroll_req;
+	return v->scroll_to > 0 ? v->scroll_to : 0;
+}
+
+/* Whether the selected item's row is whole in view at the scroll. */
+static bool sel_seen(const struct ui_view *v)
+{
+	unsigned r;
+	int s;
+
+	if (!laid_out(v) || v->sel >= v->nitems)
+		return true;
+	r = v->item[v->sel];
+	s = scroll_now(v);
+	return v->lay_top[r] >= s && v->lay_top[r] + v->lay_h[r] <= s + v->lay_view;
+}
+
+/* The list a row's height further (down) or back, within its ends, the
+ * selection kept; false at the end. */
+static bool scroll_step(struct ui_view *v, bool down)
+{
+	const int end = v->lay_total > v->lay_view ? v->lay_total - v->lay_view : 0;
+	const int s = scroll_now(v);
+	int to = down ? s + v->lay_step : s - v->lay_step;
+
+	if (to > end)
+		to = end;
+	if (to < 0)
+		to = 0;
+	if (to == s)
+		return false;
+	v->scroll_free = true;
+	v->scroll_req = to;
+	touch(v);
+	return true;
+}
+
+/* One step: the next item when it shows (in part) and the selected one is
+ * not out of view the way the step goes; else the list scrolls a row. */
+static void step(struct ui_view *v, bool down)
+{
+	const int s = scroll_now(v);
+	const unsigned cur = v->item[v->sel];
+	const bool past = down ? v->lay_top[cur] + v->lay_h[cur] > s + v->lay_view :
+				 v->lay_top[cur] < s;
+
+	if (!past && (down ? v->sel + 1u < v->nitems : v->sel > 0u)) {
+		const unsigned n = down ? v->sel + 1u : v->sel - 1u;
+		const unsigned r = v->item[n];
+
+		if (down ? v->lay_top[r] < s + v->lay_view : v->lay_top[r] + v->lay_h[r] > s) {
+			set_sel(v, n);
+			return;
+		}
+	}
+	(void)scroll_step(v, down);
+}
+
 /* S-15.216 */
 void ui_view_turn(struct ui_view *v, unsigned knob, int steps)
 {
@@ -1468,8 +1583,14 @@ void ui_view_turn(struct ui_view *v, unsigned knob, int steps)
 
 	ui_view_sync(v);
 	if (steps == 0 || v->passthrough || v->no_keys || v->sheet != 0u || armed_now(v) ||
-	    s15_menu_held(v->menu) || v->nitems == 0u)
+	    s15_menu_held(v->menu) || (v->nitems == 0u && !laid_out(v)))
 		return;
+	if (v->nitems == 0u) {
+		if (knob != 2u)
+			for (int i = 0; i < (steps < 0 ? -steps : steps); i++)
+				(void)scroll_step(v, steps > 0);
+		return;
+	}
 	r = &v->row[v->item[v->sel]];
 	if (v->pick) {
 		/* any knob: the next or the one before, shown at once */
@@ -1486,6 +1607,11 @@ void ui_view_turn(struct ui_view *v, unsigned knob, int steps)
 			press_digit(v, r->digit);
 			ui_view_sync(v);
 		}
+		return;
+	}
+	if (laid_out(v)) {
+		for (int i = 0; i < (steps < 0 ? -steps : steps); i++)
+			step(v, steps > 0);
 		return;
 	}
 	{
@@ -1547,26 +1673,6 @@ uint32_t ui_view_changes(const struct ui_view *v)
 	return v->changes + s15_menu_changes(v->menu);
 }
 
-void ui_view_motion_line(const struct ui_view *v, char *out, size_t cap)
-{
-	struct s15_buf b;
-
-	if (cap == 0u)
-		return;
-	out[0] = '\0';
-	if (v->last_frames < 2u)
-		return;
-	s15_buf_init(&b);
-	s15_buf_str(&b, "Motion: ");
-	s15_buf_dec(&b, v->last_frames);
-	s15_buf_str(&b, " frames, ");
-	s15_buf_dec(&b, v->last_ms / (v->last_frames - 1u));
-	s15_buf_str(&b, " ms each, worst ");
-	s15_buf_dec(&b, v->last_worst);
-	s15_buf_str(&b, " ms");
-	copy(out, cap, b.s, b.n);
-}
-
 /* ---- for view_draw.c ---- */
 
 int32_t ui_view_scroll(struct ui_view *v, int target)
@@ -1586,32 +1692,10 @@ int32_t ui_view_scroll(struct ui_view *v, int target)
 	return at >= 0 ? (at + SCROLL_SUB / 2) / SCROLL_SUB : -((SCROLL_SUB / 2 - at) / SCROLL_SUB);
 }
 
-/* A motion's frames: the first at its start, the last once it is done
- * (the frame that shows it at rest). The Developer screen shows them. */
 void ui_view_drawn(struct ui_view *v)
 {
 	struct ui_view_held *h = &v->held[v->target & 1u];
 
-	if (v->anim && v->now - v->anim_t1 > v->anim_worst)
-		v->anim_worst = v->now - v->anim_t1;
-	if (ui_view_animating(v)) {
-		if (!v->anim) {
-			v->anim = true;
-			v->anim_n = 0;
-			v->anim_t0 = v->now;
-			v->anim_worst = 0;
-		}
-		if (v->anim_n < 0xFFFFu)
-			v->anim_n++;
-		v->anim_t1 = v->now;
-	} else if (v->anim) {
-		v->anim = false;
-		v->last_frames = (uint16_t)(v->anim_n < 0xFFFFu ? v->anim_n + 1u : v->anim_n);
-		v->last_ms = v->now - v->anim_t0;
-		v->last_worst = v->anim_worst;
-		if (v->page == S15_SCR_FACTORY)
-			v->dirty = true;	/* its line again */
-	}
 	h->ok = true;
 	h->at = v->now;
 	h->menu = s15_menu_changes(v->menu);

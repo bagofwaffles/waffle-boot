@@ -440,6 +440,10 @@ static int view_shots(const char *d)
 		setup(); vstart((enum ui_scheme)s);
 		bad |= vshot(d, name);
 	}
+	/* shift down: the number keys' digits in the icons' place (S-15.219) */
+	setup(); vstart(A);
+	vpress(0x37);
+	bad |= vshot(d, "view-boot-digits");
 	setup(); vstart(A);
 	vpress(0x07);
 	bad |= vshot(d, "view-install");
@@ -452,6 +456,9 @@ static int view_shots(const char *d)
 	setup(); npacks = 3; vstart(A);
 	vpress(0x09);
 	bad |= vshot(d, "view-system");
+	vpress(0x37);
+	bad |= vshot(d, "view-system-digits");
+	vpress(0x37);
 	/* the factory reset's sheet, M4 held 2.5 of the 5 s */
 	vto(7);
 	vpress(0x0A);

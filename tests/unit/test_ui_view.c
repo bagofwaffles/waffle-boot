@@ -4,14 +4,15 @@
  * menu: the model of every screen the view reaches, the tabs and the menu's route to them, the
  * selection kept, the holds confirmed on a sheet with M4 alone, knob 2 on
  * a switch and on the Display screen's scheme, the look following
- * the settings, keys rows, the keys the view passes on, and keys down
- * before the start.
+ * the settings, keys rows, the keys the view passes on, keys down
+ * before the start, the scroll over rows that are no item, and the number
+ * keys' digits.
  *
  * What the menu does is read back from the fake environment's records,
  * never from the view's account of it.
  *
  * Requirements: S-15.013, S-15.015, S-15.140, S-15.170, S-15.173, S-15.205,
- * S-15.212, S-02.105.
+ * S-15.212, S-15.216, S-15.219, S-02.105.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -353,13 +354,18 @@ static void check_model(struct unit *u)
 	}
 }
 
+static void check_scroll(const struct unit *u);
+
 /* Every item's screen from here: knob 1 to it and its click, no hold. */
 static void walk(struct unit *u, unsigned depth)
 {
 	const unsigned page = u->v.page * 8u + (unsigned)ui_view_tab(&u->v) % 8u;
 
 	check_model(u);
-	if (u->v.passthrough || seen_before(page) || depth == 0u)
+	if (u->v.passthrough || seen_before(page))
+		return;
+	check_scroll(u);
+	if (depth == 0u)
 		return;
 	for (unsigned i = 0; i < u->v.nitems; i++) {
 		struct unit c = *u;
@@ -1155,12 +1161,10 @@ static uint16_t pixel(const uint8_t *fb, unsigned x, unsigned y)
 }
 
 /* A frame that only a motion changed draws its band alone, and the frames
- * end as one drawn whole would; the Developer screen counts them. */
+ * end as one drawn whole would. */
 static void test_frames(void)
 {
 	static struct unit u;
-	unsigned frames = 0;
-	char line[64];
 
 	wb_display_init(&disp_a, fb_a);
 	wb_display_init(&disp_b, fb_b);
@@ -1187,45 +1191,6 @@ static void test_frames(void)
 		      scheme);
 	}
 
-	/* the Developer screen: the last motion's frames */
-	setup(&u, 0);
-	start(&u);
-	CHECK(to(&u, 3), "Developer menu");
-	press(&u, K1);
-	CHECK(u.m.screen == S15_SCR_FACTORY, "Developer");
-	ui_view_motion_line(&u.v, line, sizeof line);
-	CHECK(line[0] == '\0', "no motion yet");
-	later(&u, 1000);
-	render(&u, &disp_a);
-	ui_view_turn(&u.v, 1, 1);
-	while (ui_view_animating(&u.v) || frames == 0u) {
-		render(&u, &disp_a);
-		frames++;
-		later(&u, 30);
-	}
-	render(&u, &disp_a);
-	frames++;
-	ui_view_motion_line(&u.v, line, sizeof line);
-	CHECK(u.v.last_frames == frames, "%u frames counted, %u drawn", u.v.last_frames, frames);
-	CHECK(strstr(line, "frames, 30 ms each, worst 30 ms") != NULL, "\"%s\"", line);
-	ui_view_sync(&u.v);
-	CHECK(u.v.nrows > 0u && strcmp(u.v.row[u.v.nrows - 1u].text, line) == 0 &&
-	      u.v.row[u.v.nrows - 1u].style == S15_ST_DIM, "the screen's last row says it");
-	/* one late frame: the worst */
-	later(&u, 1000);
-	render(&u, &disp_a);
-	ui_view_turn(&u.v, 1, 1);
-	render(&u, &disp_a);
-	later(&u, 17);
-	render(&u, &disp_a);
-	later(&u, 34);
-	render(&u, &disp_a);
-	while (ui_view_animating(&u.v)) {
-		later(&u, 17);
-		render(&u, &disp_a);
-	}
-	ui_view_motion_line(&u.v, line, sizeof line);
-	CHECK(u.v.last_worst == 34u && strstr(line, ", worst 34 ms") != NULL, "\"%s\"", line);
 }
 
 /*
@@ -1302,6 +1267,345 @@ static void test_twin_bands(void)
 	twin_frame(&u, &k, &checked);
 	twin_frame(&u, &k, &checked);
 	CHECK(checked == 38u && bands >= 20u, "%u frames, %u bands", checked, bands);
+}
+
+/* ---- the scroll: every row can be brought into view ------------------ */
+
+/* A frame drawn, its motion let settle, and a frame again: the list at the
+ * scroll it went to. */
+static void settle(struct unit *u)
+{
+	render(u, &disp_a);
+	later(u, 1000);
+	render(u, &disp_a);
+}
+
+/* The rows whole in view at the list's scroll, marked in seen. */
+static void mark_seen(const struct unit *u, bool seen_rows[])
+{
+	const struct ui_view *v = &u->v;
+	const int s = v->scroll_to > 0 ? v->scroll_to : 0;
+
+	for (unsigned i = 0; i < v->lay_n; i++)
+		if (v->lay_top[i] >= s && v->lay_top[i] + v->lay_h[i] <= s + v->lay_view)
+			seen_rows[i] = true;
+}
+
+/* Knob 1 from the screen's top to its end and back: every row whole in
+ * view at some step, the end reached each way, the scroll at 0 again at the
+ * top, and on the way down the selection never past an item not shown. */
+static void scroll_walk(struct unit *u, const char *what)
+{
+	struct ui_view *v = &u->v;
+	bool seen_rows[UI_VIEW_ROWS];
+	unsigned n, steps;
+
+	memset(seen_rows, 0, sizeof seen_rows);
+	wb_display_init(&disp_a, fb_a);
+	settle(u);
+	if (v->passthrough || v->no_keys)
+		return;
+	CHECK(v->lay_ok && v->lay_n == v->nrows, "%s: laid out", what);
+	n = v->nrows;
+	/* to the top first */
+	for (steps = 0; steps < 4u * UI_VIEW_ROWS; steps++) {
+		mark_seen(u, seen_rows);
+		ui_view_turn(v, 1, -1);
+		settle(u);
+	}
+	mark_seen(u, seen_rows);
+	CHECK(v->scroll_to <= 0, "%s: at the top, scroll %d", what, v->scroll_to);
+	CHECK(v->nitems == 0u || v->sel == 0u, "%s: the first item at the top", what);
+	for (steps = 0; steps < 4u * UI_VIEW_ROWS; steps++) {
+		const unsigned was = v->sel;
+
+		ui_view_turn(v, 1, 1);
+		settle(u);
+		CHECK(v->nitems == 0u || v->sel <= was + 1u, "%s: the selection jumped", what);
+		mark_seen(u, seen_rows);
+	}
+	CHECK(v->lay_total <= v->lay_view || v->scroll_to == v->lay_total - v->lay_view,
+	      "%s: at the end, scroll %d of %d", what, v->scroll_to, v->lay_total - v->lay_view);
+	CHECK(v->nitems == 0u || v->sel + 1u == v->nitems, "%s: the last item at the end", what);
+	for (steps = 0; steps < 4u * UI_VIEW_ROWS; steps++) {
+		ui_view_turn(v, 1, -1);
+		settle(u);
+		mark_seen(u, seen_rows);
+	}
+	CHECK(v->scroll_to <= 0, "%s: back at the top, scroll %d", what, v->scroll_to);
+	for (unsigned i = 0; i < n; i++)
+		CHECK(seen_rows[i], "%s: row %u (\"%s\") never whole in view", what, i,
+		      v->row[i].text);
+}
+
+/* Every screen test_screens reaches: on a copy. */
+static void check_scroll(const struct unit *u)
+{
+	static struct unit c;
+	char what[32];
+
+	c = *u;
+	wire(&c);
+	snprintf(what, sizeof what, "screen %d tab %d", (int)c.m.screen, (int)ui_view_tab(&c.v));
+	scroll_walk(&c, what);
+}
+
+/* The screens whose rows outrun the room: Device Info's values above its
+ * items, Battery, Developer, the Boot tab with and without OS files. The
+ * first item brings every row before it into view, and a turn past it
+ * scrolls on, a row at a time. */
+static void test_scroll(void)
+{
+	static struct unit u;
+
+	wb_display_init(&disp_a, fb_a);
+	setup(&u, 0);
+	start(&u);
+	settle(&u);
+	later(&u, 10);
+	settle(&u);
+	CHECK(u.r.lists == 1u, "the OS files read");
+	scroll_walk(&u, "Boot with OS files");
+	setup(&u, 0);
+	u.r.no_files = true;
+	start(&u);
+	settle(&u);
+	later(&u, 10);
+	scroll_walk(&u, "Boot without OS files");
+
+	setup(&u, 0);
+	start(&u);
+	CHECK(to(&u, 4), "Device info");
+	press(&u, K1);
+	CHECK(u.m.screen == S15_SCR_INFO, "Device Info");
+	settle(&u);
+	CHECK(u.v.lay_total > u.v.lay_view, "Device Info outruns the room");
+	/* up from its first item: to the top, the values above it shown */
+	CHECK(u.v.sel == 0u, "the first item");
+	ui_view_turn(&u.v, 1, -1);
+	settle(&u);
+	ui_view_turn(&u.v, 1, -2 * (int)UI_VIEW_ROWS);
+	settle(&u);
+	CHECK(u.v.scroll_to <= 0 && u.v.sel == 0u, "Device Info at its top: %d", u.v.scroll_to);
+	/* a click while the item is out of view shows it and does nothing */
+	if (u.v.scroll_free) {
+		press(&u, K1);
+		CHECK(u.m.screen == S15_SCR_INFO && !u.v.scroll_free, "shown, not chosen");
+	}
+	scroll_walk(&u, "Device Info");
+	CHECK(to(&u, 2), "Battery");
+	press(&u, K1);
+	CHECK(u.m.screen == S15_SCR_BATTERY, "Battery");
+	scroll_walk(&u, "Battery");
+
+	setup(&u, 0);
+	start(&u);
+	CHECK(to(&u, 3), "Developer menu");
+	press(&u, K1);
+	CHECK(u.m.screen == S15_SCR_FACTORY, "Developer");
+	scroll_walk(&u, "Developer");
+}
+
+/* A screen of the given rows ("" a text row, else an item's line), shown
+ * on Device Info's second page. */
+static void long_screen(struct unit *u, const char *const rows[], size_t n, bool notice)
+{
+	setup(u, 0);
+	start(u);
+	CHECK(to(u, 4), "Device info");
+	press(u, K1);
+	press(u, K1);
+	CHECK(u->m.screen == S15_SCR_INFO2, "Device Info's second page");
+	u->m.option_on = notice;
+	s15_console_clear(&u->m.con);
+	for (size_t i = 0; i < n; i++)
+		s15_console_add(&u->m.con, rows[i][0] == '\0' ? S15_ST_TEXT : S15_ST_ITEM,
+				rows[i][0] == '\0' ? "Some information" : rows[i]);
+	u->m.changes++;
+	ui_view_sync(&u->v);
+}
+
+/* Rows that are no item, more than the room holds: before the first item,
+ * between two items, and on a screen without items. */
+static void test_scroll_long(void)
+{
+	static struct unit u;
+	static const char *const before[] = { "", "", "", "", "", "", "", "", "1 One" };
+	static const char *const between[] = { "1 One", "", "", "", "", "", "", "", "2 Two" };
+	static const char *const none[] = { "", "", "", "", "", "", "", "", "" };
+
+	long_screen(&u, before, 9, false);
+	settle(&u);
+	CHECK(u.v.nitems == 1u && u.v.lay_total > u.v.lay_view && u.v.scroll_to > 0,
+	      "the item shown, the rows before it cut");
+	ui_view_turn(&u.v, 1, -1);
+	settle(&u);
+	CHECK(u.v.scroll_free && u.v.scroll_to == u.v.lay_total - u.v.lay_view - u.v.lay_step,
+	      "a row back: %d", u.v.scroll_to);
+	scroll_walk(&u, "rows before the item");
+	long_screen(&u, between, 9, true);
+	settle(&u);
+	CHECK(u.v.nitems == 2u && u.v.lay_top[u.v.item[1]] > u.v.lay_view,
+	      "the items more than a room apart");
+	ui_view_turn(&u.v, 1, 1);
+	settle(&u);
+	CHECK(u.v.sel == 0u && u.v.scroll_free, "a row down, the selection kept");
+	scroll_walk(&u, "rows between the items");
+	long_screen(&u, none, 9, true);
+	settle(&u);
+	CHECK(u.v.nitems == 0u && u.v.lay_total > u.v.lay_view, "no item, more than the room");
+	scroll_walk(&u, "no item");
+}
+
+/* ---- the number keys' digits (S-15.219) ---------------------------- */
+
+#define SHIFT 0x37u
+#define TEMPO 0x01u
+
+/* Each item's digit shown: its console row's digit, none for an OS file's
+ * row or the scheme picker's. */
+static void check_keys(const struct unit *u, const char *what)
+{
+	const struct ui_view *v = &u->v;
+
+	for (unsigned i = 0; i < v->nitems; i++) {
+		const struct ui_row *r = &v->row[v->item[i]];
+
+		if (v->pick || r->digit >= UI_VIEW_FILE)
+			CHECK(r->key == 0u, "%s: \"%s\" has digit %u", what, r->text, r->key);
+		else
+			CHECK(r->key == r->digit && console_item(&u->m, r->digit),
+			      "%s: \"%s\" digit %u, the console's %u", what, r->text, r->key,
+			      r->digit);
+	}
+}
+
+static void test_digits(void)
+{
+	static struct unit u;
+	static uint8_t off[S13C_FRAME_BYTES];
+	uint8_t down[(S15_NKEYS + 7u) / 8u];
+
+	wb_display_init(&disp_a, fb_a);
+	setup(&u, 0);
+	/* the keys: shift and tempo on the OP-XY; no project key recorded */
+	for (unsigned k = 0; k < S15_NKEYS; k++)
+		CHECK(ui_view_digits_key(&u.v, k) == (k == SHIFT || k == TEMPO), "key 0x%02x", k);
+	CHECK(!ui_view_digits_key(&u.v, WB_KEY_NONE), "none");
+	start(&u);
+	CHECK(!ui_view_digits(&u.v), "off at the start");
+	settle(&u);
+	later(&u, 10);
+	settle(&u);
+	check_keys(&u, "Boot");
+	memcpy(off, fb_a, sizeof off);
+	/* each press turns them on or off; the menu has shift as well */
+	key(&u, SHIFT, true);
+	CHECK(ui_view_digits(&u.v) && u.m.shift, "shift: on, the menu's shift down");
+	key(&u, SHIFT, true);
+	CHECK(ui_view_digits(&u.v), "a repeated down: no change");
+	key(&u, SHIFT, false);
+	CHECK(!u.m.shift, "the menu's shift up");
+	settle(&u);
+	CHECK(memcmp(off, fb_a, sizeof off) != 0, "drawn otherwise");
+	/* only the icons' place differs */
+	for (unsigned y = 0; y < 198u; y++)
+		for (unsigned x = 46; x < 480u; x++)
+			if (pixel(off, x, y) != pixel(fb_a, x, y)) {
+				CHECK(false, "(%u, %u) changed", x, y);
+				y = 198u;
+				break;
+			}
+	press(&u, TEMPO);
+	CHECK(!ui_view_digits(&u.v), "tempo: off");
+	settle(&u);
+	CHECK(memcmp(off, fb_a, sizeof off) == 0, "as before");
+	press(&u, TEMPO);
+	CHECK(ui_view_digits(&u.v), "tempo: on");
+	/* kept on every tab and screen below them */
+	press(&u, M3);
+	check_keys(&u, "Settings");
+	CHECK(ui_view_digits(&u.v), "on in Settings");
+	CHECK(to(&u, 3), "Display");
+	press(&u, K1);
+	CHECK(u.m.screen == S15_SCR_DISPLAY, "Display");
+	check_keys(&u, "Display");
+	press(&u, K1);		/* the scheme picker: no digits of the menu's */
+	CHECK(u.v.pick, "the picker");
+	check_keys(&u, "the picker");
+	press(&u, M1);
+	press(&u, M1);
+	press(&u, M4);
+	check_keys(&u, "System");
+	CHECK(ui_view_digits(&u.v), "still on");
+	press(&u, SHIFT);
+	CHECK(!ui_view_digits(&u.v), "off");
+
+	/* never a hold: shift on Factory reset selected arms nothing */
+	CHECK(to(&u, 7), "Factory reset");
+	key(&u, SHIFT, true);
+	CHECK(u.m.armed == S15_ARM_NONE && ui_view_sheet(&u.v) == 0u, "shift armed nothing");
+	later(&u, S15_HOLD_MS);
+	key(&u, SHIFT, false);
+	CHECK(u.r.clears == 0u, "no reset");
+	press(&u, SHIFT);	/* off again */
+	CHECK(!ui_view_digits(&u.v), "off");
+	/* during M4's hold: each ends it and turns nothing */
+	{
+		static const unsigned keys[] = { SHIFT, TEMPO };
+
+		for (size_t i = 0; i < 2u; i++) {
+			sheet_hold(&u, 7, 2000, false);
+			press(&u, keys[i]);
+			CHECK(u.m.armed == S15_ARM_NONE && ui_view_sheet(&u.v) == 0u &&
+			      !ui_view_digits(&u.v), "0x%02x ended M4's hold, no digits", keys[i]);
+			later(&u, S15_HOLD_MS);
+			key(&u, M4, false);
+			CHECK(u.r.clears == 0u, "0x%02x: no reset", keys[i]);
+		}
+	}
+	/* during the number key's own hold */
+	key(&u, D7, true);
+	CHECK(u.m.armed == S15_ARM_RESET, "7 held");
+	press(&u, TEMPO);
+	CHECK(u.m.armed == S15_ARM_NONE && !ui_view_digits(&u.v), "tempo ended 7's hold");
+	later(&u, S15_HOLD_MS);
+	key(&u, D7, false);
+	CHECK(u.r.clears == 0u, "no reset after tempo");
+	/* during a long operation: nothing */
+	s15_menu_hold(&u.m);
+	press(&u, SHIFT);
+	CHECK(!ui_view_digits(&u.v), "held: nothing");
+	s15_menu_release(&u.m);
+	/* the key test draws itself: nothing */
+	CHECK(to(&u, 1), "Key test");
+	press(&u, K1);
+	CHECK(u.m.keytest && u.v.passthrough, "key test");
+	press(&u, TEMPO);
+	CHECK(!ui_view_digits(&u.v), "key test: nothing");
+
+	/* down at the start: nothing until up and down again */
+	setup(&u, 0);
+	memset(down, 0, sizeof down);
+	down[SHIFT / 8u] = (uint8_t)(1u << (SHIFT % 8u));
+	ui_view_keys_down(&u.v, down);
+	start(&u);
+	key(&u, SHIFT, true);
+	key(&u, SHIFT, false);
+	CHECK(!ui_view_digits(&u.v), "down at the start: nothing");
+	press(&u, SHIFT);
+	CHECK(ui_view_digits(&u.v), "after its release");
+	/* before the first screen: nothing */
+	setup(&u, 0);
+	key(&u, TEMPO, true);
+	start(&u);
+	key(&u, TEMPO, false);
+	CHECK(!ui_view_digits(&u.v), "before the first screen: nothing");
+	/* the OP-1F: shift alone */
+	ui_view_init(&u.v, &u.m, &wb_device_op1f);
+	for (unsigned k = 0; k < S15_NKEYS; k++)
+		CHECK(ui_view_digits_key(&u.v, k) == (k == wb_device_op1f.keys.shift),
+		      "OP-1F key 0x%02x", k);
 }
 
 /* No header: a tab's page starts its rows at the top; protected writes on
@@ -1388,5 +1692,8 @@ int main(void)
 	test_frames();
 	test_twin_bands();
 	test_top();
+	test_scroll();
+	test_scroll_long();
+	test_digits();
 	return check_done("test_ui_view");
 }

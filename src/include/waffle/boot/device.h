@@ -116,6 +116,10 @@ struct wb_dev_keys {
 	uint8_t confirm;		/* device.key.confirm */
 	uint8_t com;			/* device.key.com, one of hold[] */
 	uint8_t recovery;		/* device.key.recovery: the chord key */
+	/* Not in S-18.030's table: the keys besides shift that show the
+	 * view's digits (S-15.219), or WB_KEY_NONE where not recorded */
+	uint8_t tempo;			/* S-07.030's tempo (metronome) key */
+	uint8_t project;
 };
 
 /* S-18.030, knobs (S-07.091): the turns of knobs 1 to count. */

@@ -102,6 +102,10 @@ const struct wb_device wb_device_opxy = {
 		.confirm = 0x0Du,
 		.com = 0x18u,
 		.recovery = 0x09u,
+		.tempo = 0x01u,
+		/* SPEC-Q: Q-PROJECT-KEY: the project key's number is not
+		 * recorded */
+		.project = NONE,
 	},
 	.knobs = {
 		.count = 4u,
@@ -174,6 +178,10 @@ const struct wb_device wb_device_op1f = {
 		.confirm = 0x39u,
 		.com = 0x2Cu,
 		.recovery = 0x09u,			/* provisional */
+		/* SPEC-Q: Q-PROJECT-KEY: the OP-1F's tempo and project keys'
+		 * numbers are not recorded */
+		.tempo = NONE,
+		.project = NONE,
 	},
 	/* SPEC-Q: Q-PSOC-1F: the OP-1F's PSoC is not established to send
 	 * 0x45 {e hi lo}; no knob is read there */

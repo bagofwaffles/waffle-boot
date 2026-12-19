@@ -72,6 +72,7 @@ struct ui_row {
 	uint8_t kind;		/* enum ui_row_kind */
 	uint8_t style;		/* enum s15_style of its console row */
 	uint8_t digit;		/* an item's, 1 to 8, or UI_VIEW_FILE and its place */
+	uint8_t key;		/* the number key's digit for it on the menu's screen, 0 for none */
 	uint8_t icon;		/* enum ui_icon, or UI_NO_ICON */
 	uint8_t value;		/* enum ui_value */
 	bool on;		/* a switch on, a pick at Yes */
@@ -174,6 +175,16 @@ struct ui_view {
 	struct ui_tween t_tab;		/* the tab line's x */
 	struct ui_tween t_sheet;	/* 0 to 1024 */
 	int scroll_to;			/* the scroll the selection wants */
+	/* a knob's scroll over rows that are no item (S-15.216): the list
+	 * held at scroll_req, the selection kept, until the selection moves */
+	bool scroll_free;
+	int scroll_req;
+	/* the last frame's list, for the knobs: each row's top and height,
+	 * the list's height, the room for it and a knob step's scroll */
+	bool lay_ok;
+	unsigned lay_page, lay_n;
+	int16_t lay_top[UI_VIEW_ROWS], lay_h[UI_VIEW_ROWS];
+	int lay_total, lay_view, lay_step;
 	uint32_t changes;
 
 	/* what each frame buffer holds: what a motion's frame need not draw
@@ -182,14 +193,9 @@ struct ui_view {
 	unsigned target;		/* the buffer the next frame is drawn into */
 	struct ui_view_held held[2];
 
-	/* the frames of the motion under way, and of the last one */
-	bool anim;
-	uint16_t anim_n;
-	uint32_t anim_t0, anim_t1;
-	uint32_t anim_worst;		/* the longest time between two of its frames */
-	uint16_t last_frames;		/* frames the last motion drew, 0 for none yet */
-	uint32_t last_ms;		/* from its first frame to its last */
-	uint32_t last_worst;		/* the longest time between two of them */
+	/* S-15.219: the rows show their number keys' digits in their icons'
+	 * place */
+	bool digits;
 
 	/* S-15.218: the scheme picker over the Display screen; the look shows
 	 * the scheme selected until it is kept or left */
@@ -225,11 +231,24 @@ void ui_view_keys_down(struct ui_view *v, const uint8_t bitmap[(S15_NKEYS + 7u) 
  * under way, a down of any of the view's keys but the holding one cancels
  * it and does nothing else. */
 void ui_view_key(struct ui_view *v, unsigned key, bool down);
+/* S-15.219: shift, tempo or project down (where the device names them)
+ * turns the rows' digits on or off; the key goes on to the menu as well.
+ * Not before the first screen, for a key down at the start, during a long
+ * operation, a hold (which the key ends, as any key does), or on a screen
+ * the view does not draw or where no key acts. Off at init. */
+void ui_view_set_digits(struct ui_view *v, bool on);
+bool ui_view_digits(const struct ui_view *v);
+/* Whether key turns the digits on or off on this device. */
+bool ui_view_digits_key(const struct ui_view *v, unsigned key);
 /* Whether key is one of the view's own: M1 to M4 or a knob's click. */
 bool ui_view_takes(const struct ui_view *v, unsigned key);
 /* Whole steps of knob 1 to 4 (s07_knob_take()), clockwise positive. Knob 2
  * turns a switch toward on (clockwise) or off, once per call; the others
- * move the selection. On the scheme picker (S-15.218) every knob moves the
+ * move the selection, a step at a time: to the next item while it is in
+ * view, else the list scrolls a row toward it (or toward the list's end
+ * past the first or last item, or on a screen without items), so that
+ * every row can be brought into view and the selection never jumps over
+ * rows not seen. On the scheme picker (S-15.218) every knob moves the
  * selection, and the look shows the scheme selected. A turn never begins
  * or confirms a hold. */
 void ui_view_turn(struct ui_view *v, unsigned knob, int steps);
@@ -263,9 +282,6 @@ unsigned ui_view_selected(const struct ui_view *v);
 enum ui_tab ui_view_tab(const struct ui_view *v);
 /* The sheet's digit, 0 for none. */
 unsigned ui_view_sheet(const struct ui_view *v);
-/* The Developer screen's line on the last motion's frames ("Motion: 9
- * frames, 17 ms each, worst 18") into out, or "" while none has ended. */
-void ui_view_motion_line(const struct ui_view *v, char *out, size_t cap);
 extern const char *const ui_tab_names[UI_TAB_COUNT];
 
 /* ---- shared by the view's sources (view.c, view_draw.c) ---- */
@@ -276,7 +292,7 @@ int32_t ui_tween_at(const struct ui_tween *t, uint32_t now);
 unsigned ui_view_hold_fill(const struct ui_view *v);
 /* The scroll the frame draws, following target (pixels). */
 int32_t ui_view_scroll(struct ui_view *v, int target);
-/* A frame drawn at the view's time: the motion's frames counted. */
+/* A frame drawn at the view's time: what its buffer now holds. */
 void ui_view_drawn(struct ui_view *v);
 
 #endif /* WAFFLE_UI_VIEW_H */
