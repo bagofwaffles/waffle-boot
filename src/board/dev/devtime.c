@@ -590,8 +590,9 @@ static bool x_free(void *ctx, uint64_t *bytes)
 	return true;
 }
 
-/* The probes' payload: never written anywhere. */
-static _Alignas(4) uint8_t zeros[S09_WRITE_MAX];
+/* The probes' payload, zeros, never written anywhere: the piece, which
+ * nothing holds once the extraction is over (probe_all()). */
+_Static_assert(S09_WRITE_MAX <= PIECE, "a probe's payload fits the piece");
 
 struct batch {
 	uint32_t sent;
@@ -628,7 +629,7 @@ static bool probe(struct s09_files *f, unsigned kind, struct batch *b)
 		} else {
 			uint32_t got;
 
-			r = s09_master_call(f->m, &w, zeros, len, NULL, 0u, &got,
+			r = s09_master_call(f->m, &w, piece, len, NULL, 0u, &got,
 					    &err);
 		}
 		if (i == 0u)
@@ -650,6 +651,7 @@ static uint8_t probe_all(struct opxy_master *m,
 	memset(b, 0, sizeof(b[0]) * OPXY_PROBE_BATCHES);
 	if (!m->slave_present || f->m == NULL || f->m->absent)
 		return OPXY_EXTRACT_NO_SLAVE;
+	memset(piece, 0, sizeof(piece));
 	for (unsigned k = 0; k < OPXY_PROBE_BATCHES; k++) {
 		if (!probe(f, k, &b[k])) {
 			memset(b, 0, sizeof(b[0]) * OPXY_PROBE_BATCHES);
