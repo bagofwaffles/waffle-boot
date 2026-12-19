@@ -447,8 +447,8 @@ extern const char s15_os_files_where[];		/* S15_ST_DIM, over the list */
 extern const char s15_os_files_none[];		/* S15_ST_TEXT: an empty list */
 extern const char s15_os_files_how[];		/* S15_ST_DIM, under it */
 extern const char s15_os_files_unread[];	/* S15_ST_ERROR: /os could not be read */
-extern const char s15_os_install_item[];	/* S15_ST_ITEM, digit 1 */
-extern const char s15_os_once_item[];		/* S15_ST_ITEM, digit 2 */
+extern const char s15_os_once_item[];		/* S15_ST_ITEM, digit 1 */
+extern const char s15_os_install_item[];	/* S15_ST_ITEM, digit 2 */
 extern const char s15_os_remove_item[];		/* S15_ST_ITEM, digit 5 */
 extern const char s15_os_kept[];		/* S15_ST_DIM: a removal's result */
 /* A named file's reason, for s15_reason_line(): s15_osw_reason()'s, with

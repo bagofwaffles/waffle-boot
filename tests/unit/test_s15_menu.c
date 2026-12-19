@@ -1002,7 +1002,7 @@ static const struct rstate rstates[] = {
 	{ "screen=os_files", S15_SCR_OS_FILES, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "files=0,screen=os_files", S15_SCR_OS_FILES, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "screen=os_file", S15_SCR_OS_FILE, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
-	{ "armed=1,pending=1,screen=os_file", S15_SCR_OS_FILE, false, false, true, OPT_OFF, true, 1u, false, false, MTP_OFF, false, false, true, false, false, false },
+	{ "armed=1,pending=2,screen=os_file", S15_SCR_OS_FILE, false, false, true, OPT_OFF, true, 2u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "armed=1,pending=5,screen=os_file", S15_SCR_OS_FILE, false, false, true, OPT_OFF, true, 5u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "screen=os_done", S15_SCR_OS_DONE, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "screen=boot_prompt", SCR_PROMPT, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
@@ -1023,7 +1023,7 @@ static unsigned held_key(const struct rstate *st)
 	if (st->screen == S15_SCR_OPTION && st->opt == OPT_PENDING)
 		return 0x0fu;
 	if (st->screen == S15_SCR_OS_FILE && st->armed)
-		return st->pending == 1u ? 0x06u : 0x12u;	/* S-15.204 */
+		return st->pending == 2u ? 0x07u : 0x12u;	/* S-15.204 */
 	return NO_KEY;
 }
 
@@ -1301,10 +1301,10 @@ static void observe(struct toks *t, const struct rstate *st,
 	 * drawn idle again; S-15.205: its removal */
 	if (os_armed_before == S15_ARM_NONE && (M.armed == S15_ARM_OS_INSTALL ||
 						M.armed == S15_ARM_OS_REMOVE))
-		add(t, M.armed == S15_ARM_OS_INSTALL ? "os_arm:1" : "os_arm:5");
+		add(t, M.armed == S15_ARM_OS_INSTALL ? "os_arm:2" : "os_arm:5");
 	if (os_armed_before != S15_ARM_NONE && M.armed == S15_ARM_NONE &&
 	    M.screen == S15_SCR_OS_FILE && F.os_write == 0u && F.n_removed == 0u &&
-	    on_screen("item:1 Install\tReplaces the OS at restart"))
+	    on_screen("item:2 Install\tReplaces the OS at restart"))
 		add(t, "os_cancel");
 	for (unsigned i = 0; i < F.n_removed; i++)
 		if (strncmp(F.removed[i], "/yaffs2/os/", 11) == 0)
@@ -1461,7 +1461,7 @@ static void rules_hold(const struct rstate *st)
 	     st->screen == S15_SCR_PACKS ? tok(&got, want) :
 	     st->screen == S15_SCR_FORMAT ? tok(&got, "format") :
 	     /* S-15.204: the write, its result's view; S-15.205: the removal */
-	     st->screen == S15_SCR_OS_FILE ? (st->pending == 1u ?
+	     st->screen == S15_SCR_OS_FILE ? (st->pending == 2u ?
 	     tok(&got, "os_write") && M.screen == S15_SCR_FACTORY &&
 	     M.osw == S15_OSW_VIEW_DONE && strcmp(F.osf_path, "") == 0 :
 	     tok(&got, "os_remove") && M.screen == S15_SCR_OS_DONE) :
@@ -1883,12 +1883,12 @@ static void test_rules(void)
 					rule(R_OS_ONCE, down && ((d == 3u &&
 					     before == S15_SCR_FACTORY && st->mtp == MTP_OFF &&
 					     !st->osw_done && !st->osw_written) ||
-					     (d == 2u && before == S15_SCR_OS_FILE && !armed_st)),
+					     (d == 1u && before == S15_SCR_OS_FILE && !armed_st)),
 					     n, key, down, &got);
 
 				/* S-15.203 - S-15.205: the list's digits open their
-				 * files and 8 goes back; on a file, 2 starts it once,
-				 * 1 and 5 alone begin their holds; only a hold's time
+				 * files and 8 goes back; on a file, 1 starts it once,
+				 * 2 and 5 alone begin their holds; only a hold's time
 				 * installs or removes */
 				if (before == S15_SCR_OS_FILES && down) {
 					const unsigned files = strstr(n, "files=0") ? 0u : 2u;
@@ -1899,13 +1899,13 @@ static void test_rules(void)
 					     n, key, down, &got);
 				}
 				if (before == S15_SCR_OS_FILE && down && !armed_st) {
-					const bool arms = (d == 1u || d == 5u) &&
+					const bool arms = (d == 2u || d == 5u) &&
 							  !(key >= 0x0au && key <= 0x0du);
 					char want[16];
 
 					snprintf(want, sizeof want, "os_arm:%u", d);
 					rule(R_OS_FILES, d == 8u ? next == S15_SCR_OS_FILES :
-					     d == 2u ? next == S15_SCR_OS_FILE &&
+					     d == 1u ? next == S15_SCR_OS_FILE &&
 					     only(&got, "once_check") :
 					     arms ? next == S15_SCR_OS_FILE && only(&got, want) :
 					     next == before && got.n == 0u, n, key, down, &got);
@@ -2093,19 +2093,27 @@ static void test_os_files(void)
 	expect_title("os_file");
 	expect_screen("os_file");
 	ev(0x06, true);
-	CHECK(M.armed == S15_ARM_OS_INSTALL, "S-15.204 1 holds Install");
-	expect_screen("os_file_armed_install");
+	CHECK(M.armed == S15_ARM_NONE && M.screen == S15_SCR_OS_FILE && F.once_checks == 1u,
+	      "S-15.204 1 is Boot once, no hold");
 	ev(0x06, false);
+	reset_fake(); default_boot(); os_files_two(); start();
+	press(0x13);
+	press(0x06);
+	expect_screen("os_file");
+	ev(0x07, true);
+	CHECK(M.armed == S15_ARM_OS_INSTALL, "S-15.204 2 holds Install");
+	expect_screen("os_file_armed_install");
+	ev(0x07, false);
 	CHECK(M.armed == S15_ARM_NONE && F.os_write == 0u, "S-15.204 released: nothing");
 	expect_screen("os_file");
 	/* Boot once of a file that can't start: the reason under its screen */
 	F.once_file.why = S15_OSW_WHY_MISSING;
-	press(0x07);
+	press(0x06);
 	CHECK(F.once_checks == 1u && F.once == 0u && M.screen == S15_SCR_OS_FILE &&
 	      strcmp(F.osf_path, "") == 0, "S-15.204 Boot once refused, the file let go");
 	expect_screen("os_file_once_failed");
 	/* Install: the OS write from the file, then 8 back to the list */
-	hold(0x06);
+	hold(0x07);
 	CHECK(F.os_write == 1u && M.screen == S15_SCR_FACTORY &&
 	      F.osf_named >= 2u && strcmp(F.osf_path, "") == 0,
 	      "S-15.204 Install wrote, the file let go after");
@@ -2137,7 +2145,7 @@ static void test_os_files(void)
 	/* Boot once that starts: the place it names, the restarting line */
 	reset_fake(); default_boot(); os_files_two(); start();
 	F.once_rc = S15_ONCE_STARTED;
-	press(0x13); press(0x07); press(0x07);
+	press(0x13); press(0x07); press(0x06);
 	CHECK(F.once == 1u && F.once_checks == 1u && M.screen == S15_SCR_STARTING &&
 	      strcmp(F.osf_path, "/yaffs2/os/op-xy-1.2.0.ldr") == 0 && F.osf_place == 1u,
 	      "S-15.204 Boot once: place 2's file, then the restart");
@@ -2187,7 +2195,7 @@ static void test_os_files(void)
 	press(0x15);
 	CHECK(M.screen == S15_SCR_MAIN && F.osf_reads == 1u, "S-15.204 8: the main screen");
 	CHECK(s15_menu_os_file(&M, 0), "again");
-	hold(0x06);
+	hold(0x07);
 	CHECK(F.os_write == 1u && M.screen == S15_SCR_FACTORY &&
 	      appended("8 Back to Main Menu"), "S-15.204 Install, back to the main screen");
 	press(0x15);

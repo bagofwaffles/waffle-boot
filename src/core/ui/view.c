@@ -99,9 +99,9 @@ static const struct entry table[] = {
 	{ S15_SCR_INFO, 1, UI_ICON_INFO, E_NEXT, 0, NULL, NULL, NULL },
 	{ S15_SCR_INFO, 2, UI_ICON_BATTERY, E_NEXT, 0, NULL, NULL, NULL },
 	{ S15_SCR_OS_FILES, 0, UI_ICON_FILE, E_ANY | E_NEXT, 0, NULL, NULL, NULL },
-	{ S15_SCR_OS_FILE, 1, UI_ICON_INSTALL, 0, 0, NULL,
+	{ S15_SCR_OS_FILE, 1, UI_ICON_PLAY, 0, 0, NULL, NULL, NULL },
+	{ S15_SCR_OS_FILE, 2, UI_ICON_INSTALL, 0, 0, NULL,
 	  "Replaces the OS at restart.", "Install this OS file?" },
-	{ S15_SCR_OS_FILE, 2, UI_ICON_PLAY, 0, 0, NULL, NULL, NULL },
 	{ S15_SCR_OS_FILE, 5, UI_ICON_WARNING, 0, 0, NULL,
 	  "Delete the file from the drive.", "Remove this OS file?" },
 	{ S15_SCR_FACTORY, 2, UI_ICON_LINK, 0, 0, NULL, NULL, NULL },
@@ -1038,7 +1038,9 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 
 	/* the selection: the same digit, else the place it had */
 	{
-		const unsigned want = v->sel_digit[page % UI_VIEW_SCREENS];
+		/* S-15.204: an OS file's screen opens on Boot once */
+		const unsigned want = new_page && page == S15_SCR_OS_FILE ? 1u :
+				      v->sel_digit[page % UI_VIEW_SCREENS];
 		unsigned sel = new_page ? 0u : v->sel;
 
 		for (unsigned i = 0; i < v->nitems; i++)

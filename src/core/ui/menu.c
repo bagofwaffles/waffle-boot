@@ -1252,11 +1252,11 @@ static void draw_os_file(struct s15_menu *m, unsigned armed, unsigned after)
 	sline(m, S15_ST_DIM, b.s);
 	if (after == 0u)
 		blank(m);
-	if (armed == 1u)
-		held_item(m, 1u, "Install");
+	sline(m, S15_ST_ITEM, s15_os_once_item);
+	if (armed == 2u)
+		held_item(m, 2u, "Install");
 	else
 		sline(m, S15_ST_ITEM, s15_os_install_item);
-	sline(m, S15_ST_ITEM, s15_os_once_item);
 	if (armed == 5u)
 		held_item(m, 5u, "Remove");
 	else
@@ -1340,18 +1340,18 @@ static void os_remove(struct s15_menu *m)
 	sline(m, S15_ST_BACK, os_back_row(m));
 }
 
-/* S-15.204: 1 and 5 start their holds, 2 restarts at once, 8 goes back. */
+/* S-15.204: 1 restarts at once, 2 and 5 start their holds, 8 goes back. */
 static void os_file_key(struct s15_menu *m, unsigned key)
 {
 	const unsigned d = s15_digit(m->dev, key);
 
 	if (d == 8u) {
 		os_files_back(m);
-	} else if (d == 2u) {
+	} else if (d == 1u) {
 		os_boot_once(m);
-	} else if ((d == 1u || d == 5u) && !knob_click(m, key) && !m->host_event) {
+	} else if ((d == 2u || d == 5u) && !knob_click(m, key) && !m->host_event) {
 		draw_os_file(m, d, 0u);
-		hold_begin(m, d == 1u ? S15_ARM_OS_INSTALL : S15_ARM_OS_REMOVE, key);
+		hold_begin(m, d == 2u ? S15_ARM_OS_INSTALL : S15_ARM_OS_REMOVE, key);
 	}
 }
 
@@ -3371,7 +3371,7 @@ enum s15_arm s15_menu_arm_of(const struct s15_menu *m, unsigned digit)
 	case S15_SCR_LOGO_VIEW:
 		return digit == 1u ? S15_ARM_LOGO_SAVE : S15_ARM_NONE;
 	case S15_SCR_OS_FILE:
-		return digit == 1u ? S15_ARM_OS_INSTALL :
+		return digit == 2u ? S15_ARM_OS_INSTALL :
 		       digit == 5u ? S15_ARM_OS_REMOVE : S15_ARM_NONE;
 	case S15_SCR_KEY:
 		if (digit == 1u && m->offer_len != 0u)
