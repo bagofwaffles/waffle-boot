@@ -282,13 +282,15 @@ int uv_text_h(const struct ui_gfx *g, const struct uv_list *l, const struct ui_r
 {
 	enum ui_face f;
 	const char *s;
-	size_t n, cut[4];
+	size_t n;
 	int x;
-	unsigned k = 1;
 
-	if (l->wrap && prose(l, r, &f, &x, &s, &n) && n != 0u)
-		k = wrap(g, f, s, n, l->xe - x, cut, 3);
-	return l->m.text * (int)k;
+	if (l->wrap && prose(l, r, &f, &x, &s, &n) && n != 0u) {
+		size_t cut[4];
+
+		return l->m.text * (int)wrap(g, f, s, n, l->xe - x, cut, 3);
+	}
+	return l->m.text;
 }
 
 static int row_h(const struct ui_gfx *g, const struct uv_list *l, const struct ui_row *r)
@@ -449,7 +451,7 @@ void uv_heading(struct ui_gfx *g, const struct ui_palette *p, const char *s, int
 	ui_fill(g, end + 8, cy, XR - end - 8, 1, p->line);
 }
 
-static void item(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
+static void item(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
 		 const struct uv_list *l, const struct ui_row *r, int y, bool sel)
 {
 	const struct uv_metrics *mt = &l->m;

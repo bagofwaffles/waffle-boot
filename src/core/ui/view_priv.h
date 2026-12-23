@@ -204,7 +204,7 @@ struct uv_list {
 	bool unlit;		/* the selection kept, not shown */
 	bool still;		/* no selection: the knobs only scroll */
 	/* an item's row from y, l->m.row high */
-	void (*item)(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
+	void (*item)(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
 		     const struct uv_list *l, const struct ui_row *r, int y, bool sel);
 	/* its rows' tops and heights, or NULL for one after another */
 	int (*layout)(const struct ui_view *v, const struct ui_gfx *g, const struct uv_list *l,

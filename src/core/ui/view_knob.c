@@ -146,7 +146,7 @@ static void rail(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p
 	(void)uv_text_at(g, 16, g->height - 16, UI_FACE_SMALL, slot.s, slot.n, p->dim);
 }
 
-static void knob_item(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
+static void knob_item(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
 		      const struct uv_list *l, const struct ui_row *r, int y, bool sel)
 {
 	const int cy = y + l->m.row / 2;
@@ -189,7 +189,7 @@ static void knob_draw(struct ui_view *v, struct uv_frame *f)
 		const char *s = uv_name(v);
 		size_t n = 0;
 
-		for (; s[n] != '\0' && n < sizeof up; n++)
+		for (; n < sizeof up && s[n] != '\0'; n++)
 			up[n] = s[n] >= 'a' && s[n] <= 'z' ? (char)(s[n] - 'a' + 'A') : s[n];
 		(void)uv_text_at(g, X_TEXT, y0 + head / 2 + 1, UI_FACE_SMALL_BOLD, up, n, p.dim);
 	}

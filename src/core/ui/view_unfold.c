@@ -559,13 +559,12 @@ static int segments(struct ui_gfx *g, const struct ui_palette *p, const struct u
 }
 
 /* The selected row's choices, or -1 for a row with none. */
-static int row_choices(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
+static int row_choices(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
 		       const struct uv_list *l, const struct ui_row *r, int y)
 {
 	static const char *const files[] = { "Boot once", "Install", "Remove" };
 	static const char *const onoff[] = { "Off", "On" };
 	const unsigned o = opt_of(r);
-	const char *name[4];
 
 	if (is_file(r) && v->top) {
 		const unsigned c = choice_of(v, r);
@@ -579,6 +578,7 @@ static int row_choices(struct ui_view *v, struct ui_gfx *g, const struct ui_pale
 		const unsigned at = v->fold.pend && v->fold.opt == o ?
 					    v->fold.at : s15_menu_opt(v->menu, (enum s15_opt)o);
 		const unsigned shown = n > 4u ? 3u : n;
+		const char *name[4];
 		unsigned first = 0;
 
 		if (n > 4u)
@@ -590,7 +590,7 @@ static int row_choices(struct ui_view *v, struct ui_gfx *g, const struct ui_pale
 	return -1;
 }
 
-static void unfold_item(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
+static void unfold_item(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
 			const struct uv_list *l, const struct ui_row *r, int y, bool sel)
 {
 	const int cy = y + l->m.row / 2, xi = l->x_icon + r->in, xl = l->x_label + r->in;

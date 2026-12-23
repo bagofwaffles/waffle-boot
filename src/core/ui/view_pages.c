@@ -195,7 +195,7 @@ static bool places(const struct ui_view *v, uint8_t at[UI_VIEW_ROWS])
 static int pages_layout(const struct ui_view *v, const struct ui_gfx *g, const struct uv_list *l,
 			int top[], int h[])
 {
-	uint8_t at[UI_VIEW_ROWS];
+	uint8_t at[UI_VIEW_ROWS] = { 0 };
 	const bool set = places(v, at);
 	int y = 0;
 
@@ -252,7 +252,7 @@ static void held_row(const struct ui_view *v, struct ui_gfx *g, const struct ui_
 	}
 }
 
-static void pages_item(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
+static void pages_item(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
 		       const struct uv_list *l, const struct ui_row *r, int y, bool sel)
 {
 	const int cy = y + l->m.row / 2;
@@ -301,7 +301,7 @@ static void pages_draw(struct ui_view *v, struct uv_frame *f)
 	struct ui_gfx *g = &f->g;
 	const struct ui_palette *p = &f->full;
 	const int y0 = TOP + (f->f.option_on ? f->m.notice : 0);
-	uint8_t at[UI_VIEW_ROWS];
+	uint8_t at[UI_VIEW_ROWS] = { 0 };
 	const bool set = places(v, at);
 	struct uv_list l = {
 		.m = f->m, .x = 0, .w = g->width, .y0 = y0, .y1 = UV_BAR_Y - 2,

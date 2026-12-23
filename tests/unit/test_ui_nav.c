@@ -646,12 +646,18 @@ static void test_pages_boot(void)
 			CHECK(u.v.nitems == 2u + dev + shown + (n > 4u ? 1u : 0u),
 			      "%u files, developer mode %u: %u rows", n, dev, u.v.nitems);
 			for (unsigned d = 1; d <= 8u; d++) {
-				const enum s15_screen want =
-					d == 1u ? S15_SCR_STARTING : d == 2u ? S15_SCR_INFO :
-					d == 3u && dev != 0u ? S15_SCR_FACTORY :
-					d >= 4u && d < 4u + shown ? S15_SCR_OS_FILE :
-					d == 7u && n > 4u ? S15_SCR_OS_FILES : S15_SCR_MAIN;
+				enum s15_screen want = S15_SCR_MAIN;
 
+				if (d == 1u)
+					want = S15_SCR_STARTING;
+				else if (d == 2u)
+					want = S15_SCR_INFO;
+				else if (d == 3u)
+					want = dev != 0u ? S15_SCR_FACTORY : S15_SCR_MAIN;
+				else if (d - 4u < shown)
+					want = S15_SCR_OS_FILE;
+				else if (d == 7u && n > 4u)
+					want = S15_SCR_OS_FILES;
 				c = u;
 				wire(&c);
 				press(&c, num(d));
