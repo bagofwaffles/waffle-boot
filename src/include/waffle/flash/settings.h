@@ -28,14 +28,18 @@
  * S02_STORE_KEY_MAX; bytes 3 to 3 + L - 1: the key, each 0x20 to 0x7E.
  * S-02.115: byte 3 + L, Confirm power-on, 1 on and any other value off;
  * byte 4 + L, Auto-off's minutes, one of S02_STORE_AUTO_OFF, any other
- * value off. A writer with no key and both power settings off writes N = 1
+ * value off. S-02.120: byte 5 + L, the navigation style, 1 to
+ * S02_STORE_NAV_MAX; another value, or no such byte, reads as 0, Tabs. A
+ * writer with no key, both power settings off and Tabs writes N = 1
  * while the host link is on, no scheme past Night is set, the text size
  * is Normal and the row spacing Normal, N = 2 otherwise; with a key and both
  * off, N = 3 + L; with either power setting on, N = 5 + L, L 0 without a
- * key. A reader takes any N from 1 up, uses the bytes it knows and ignores
+ * key; with a style other than Tabs, N = 6 + L, the power bytes written
+ * whether on or off. A reader takes any N from 1 up, uses the bytes it knows and ignores
  * the rest; a key whose length or bytes are out of range, or that N does
- * not hold, reads as no key; the power bytes read off when N does not hold
- * them or byte 2 is not 0 or a key's length. Byte 1 is S-02.096's too.
+ * not hold, reads as no key; the power bytes read off, and the style Tabs,
+ * when N does not hold them or byte 2 is not 0 or a key's length. Byte 1
+ * is S-02.096's too.
  *
  * A page is used when any of its bytes is not 0xFF. The sector reads valid
  * when its used pages are its first ones, with no erased page before a used
@@ -100,10 +104,12 @@ enum s02_store_scheme {
 #define S02_STORE_KEY_MAX     32u
 /* S-02.115: Auto-off's minutes a record keeps, 0 for off */
 #define S02_STORE_AUTO_OFF    { 15u, 30u, 60u }
+#define S02_STORE_NAV_MAX     4u	/* S-02.120: the last navigation style */
 /* The record a writer writes: one payload byte, two with the host link
- * off or byte 1's look not all 0, 3 and the key's with a key, and 2 more with a power setting on. */
+ * off or byte 1's look not all 0, 3 and the key's with a key, 2 more with
+ * a power setting on, and 1 more with a style other than Tabs. */
 #define S02_STORE_WRITTEN     (S02_STORE_HEADER + 1u + S02_STORE_CRC)
-#define S02_STORE_WRITTEN_MAX (S02_STORE_HEADER + 5u + S02_STORE_KEY_MAX + S02_STORE_CRC)
+#define S02_STORE_WRITTEN_MAX (S02_STORE_HEADER + 6u + S02_STORE_KEY_MAX + S02_STORE_CRC)
 
 struct s02_store {
 	bool dev_mode;		/* developer mode */
@@ -119,6 +125,7 @@ struct s02_store {
 	uint8_t scheme2;	/* S-02.117: a scheme past Night, 1 to 12; 0 none */
 	uint8_t size;		/* S-02.118: enum s02_store_size */
 	bool compact;		/* S-02.119: the row spacing Compact */
+	uint8_t nav;		/* S-02.120: the navigation style, 0 for Tabs */
 };
 
 /* The running slot as this start found it (S-01.002, S-02.054): its index,
@@ -143,8 +150,8 @@ enum s02_store_rc {
 uint32_t s02_store_off(unsigned slot);
 /* The defaults: developer mode off, color off, MTP for macOS, start in boot
  * menu off, host link on, no trusted key, Confirm power-on and Auto-off
- * off, the scheme by the color bit, the text size Large and the row
- * spacing Compact (a record of them has byte 1). The board takes the color's by
+ * off, the scheme by the color bit, the text size Large, the row spacing
+ * Compact (a record of them has byte 1) and Tabs. The board takes the color's by
  * device where no record gives it (opxy_store_defaults(), S-15.173). */
 void s02_store_defaults(struct s02_store *s);
 /* S-02.114: whether n bytes at k make a trusted key: S02_STORE_KEY_MIN to

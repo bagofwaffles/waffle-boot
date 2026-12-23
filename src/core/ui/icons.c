@@ -265,6 +265,20 @@ static const uint16_t icons[UI_ICON_COUNT][UI_ICON_SIZE] = {
 		ROW(_,_,_,_,_,_,_,_,_,_,_,_),
 		ROW(_,_,_,_,_,_,_,_,_,_,_,_),
 	},
+	[UI_ICON_PANES] = {
+		ROW(_,_,_,_,_,_,_,_,_,_,_,_),
+		ROW(X,X,X,X,X,X,X,X,X,X,X,X),
+		ROW(X,_,_,_,_,_,_,_,_,_,_,X),
+		ROW(X,_,X,X,X,X,X,X,_,_,_,X),
+		ROW(X,_,_,_,_,_,_,_,_,_,_,X),
+		ROW(X,_,X,X,X,X,_,_,_,_,_,X),
+		ROW(X,_,_,_,_,_,_,_,_,_,_,X),
+		ROW(X,X,X,X,X,X,X,X,X,X,X,X),
+		ROW(X,X,X,X,_,_,_,_,_,_,_,X),
+		ROW(X,X,X,X,_,_,_,_,_,_,_,X),
+		ROW(X,X,X,X,X,X,X,X,X,X,X,X),
+		ROW(_,_,_,_,_,_,_,_,_,_,_,_),
+	},
 };
 
 #undef ROW

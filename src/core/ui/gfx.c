@@ -8,6 +8,7 @@
 
 #include <stdbool.h>
 
+#include "waffle/display/display.h"
 #include "waffle/ui/fonts.h"
 
 /* An sRGB color 0xRRGGBB in RGB565, as the style guide converts them. */
@@ -174,7 +175,7 @@ void ui_gfx_init(struct ui_gfx *g, const struct ui_draw_ops *ops, int width, int
 
 void ui_gfx_set_size(struct ui_gfx *g, enum ui_text_size size)
 {
-	g->size = (uint8_t)((unsigned)size < UI_SIZE_COUNT ? size : UI_SIZE_NORMAL);
+	g->size = (uint8_t)((unsigned)size <= UI_SIZE_CONSOLE ? size : UI_SIZE_NORMAL);
 }
 
 void ui_clip_clear(struct ui_gfx *g)
@@ -290,14 +291,15 @@ void ui_frame(struct ui_gfx *g, int x, int y, int w, int h, unsigned t,
 
 /* ---- masks: glyphs and icons ---- */
 
-enum mask_kind { MASK_GRAY, MASK_ICON };
+enum mask_kind { MASK_GRAY, MASK_BITS, MASK_ICON };
 
 /* A mask w x h pixels wide, its rows in one of the forms above. */
 struct mask {
 	enum mask_kind kind;
-	const uint8_t *b8;	/* gray: the nibbles */
-	const uint16_t *b16;	/* icon: a word a row */
+	const uint8_t *b8;	/* gray: the nibbles; bits: a byte a row, or NULL */
+	const uint16_t *b16;	/* bits, icon: a word a row */
 	int w, h;
+	int bold;		/* bits: 1 draws them again a pixel to the right */
 };
 
 /* Pixel (i, j) of the mask as an alpha, 0..255. */
@@ -309,6 +311,13 @@ static unsigned alpha_at(const struct mask *m, int i, int j)
 		unsigned v = m->b8[k / 2u];
 
 		return ((k & 1u) ? v & 0xFu : v >> 4) * 17u;
+	}
+	case MASK_BITS: {
+		/* w counts the bold pixel past the row's bits */
+		const unsigned row = m->b8 != NULL ? m->b8[j] : m->b16[j];
+		const unsigned r = m->bold != 0 ? row << 1 | row : row;
+
+		return ((r >> (unsigned)(m->w - 1 - i)) & 1u) * 255u;
 	}
 	case MASK_ICON:
 		return (((unsigned)m->b16[j] >> (unsigned)(UI_ICON_SIZE - 1 - i)) &
@@ -364,6 +373,20 @@ static const struct ui_gray_font *const faces[UI_SIZE_COUNT][UI_FACE_COUNT] = {
 	  &ui_inter_body_bold, &ui_inter_l_title },
 };
 
+/* The console look's faces: each character's cell, the baseline's row and
+ * a capital's height. */
+struct cell {
+	uint8_t w, h, base, cap;
+};
+
+static const struct cell *cell_of(const struct ui_gfx *g, enum ui_face face)
+{
+	static const struct cell body = { WB_FONT_W, WB_FONT_H, 12, 10 };
+	static const struct cell title = { WB_TITLE_W, WB_TITLE_H, 14, 14 };
+
+	return g->size != UI_SIZE_CONSOLE ? NULL : face == UI_FACE_TITLE ? &title : &body;
+}
+
 /* A face's glyphs at g's size; out of range: the body's. */
 static const struct ui_gray_font *face_of(const struct ui_gfx *g, enum ui_face face)
 {
@@ -384,7 +407,9 @@ static unsigned glyph_index(char c)
 
 static int advance(const struct ui_gfx *g, enum ui_face face, unsigned k)
 {
-	return face_of(g, face)->glyph[k].adv;
+	const struct cell *c = cell_of(g, face);
+
+	return c != NULL ? c->w : face_of(g, face)->glyph[k].adv;
 }
 
 int ui_text_width(const struct ui_gfx *g, enum ui_face face, const char *s,
@@ -400,27 +425,46 @@ int ui_text_width(const struct ui_gfx *g, enum ui_face face, const char *s,
 
 int ui_face_height(const struct ui_gfx *g, enum ui_face face)
 {
-	return face_of(g, face)->height;
+	const struct cell *c = cell_of(g, face);
+
+	return c != NULL ? c->h : face_of(g, face)->height;
 }
 
 int ui_face_base(const struct ui_gfx *g, enum ui_face face)
 {
-	return face_of(g, face)->base;
+	const struct cell *c = cell_of(g, face);
+
+	return c != NULL ? c->base : face_of(g, face)->base;
 }
 
 int ui_face_cap(const struct ui_gfx *g, enum ui_face face)
 {
-	return face_of(g, face)->cap;
+	const struct cell *c = cell_of(g, face);
+
+	return c != NULL ? c->cap : face_of(g, face)->cap;
 }
 
 /* Glyph i of a face, with the pen at x and the line box's top at y. */
 static void glyph(struct ui_gfx *g, enum ui_face face, unsigned i, int x,
 		  int y, uint16_t color)
 {
+	const struct cell *c = cell_of(g, face);
 	const struct ui_gray_font *f = face_of(g, face);
 	const struct ui_glyph *gl = &f->glyph[i];
-	struct mask m = { MASK_GRAY, NULL, NULL, 0, 0 };
+	struct mask m = { MASK_GRAY, NULL, NULL, 0, 0, 0 };
 
+	if (c != NULL) {
+		m.kind = MASK_BITS;
+		if (face == UI_FACE_TITLE)
+			m.b16 = wb_display_title_font[i];
+		else
+			m.b8 = wb_display_font[i];
+		m.bold = face == UI_FACE_BODY_BOLD;
+		m.w = c->w + m.bold;
+		m.h = c->h;
+		draw_mask(g, x, y, &m, color);
+		return;
+	}
 	m.b8 = f->bits + gl->off;
 	m.w = gl->w;
 	m.h = gl->h;
@@ -458,5 +502,6 @@ void ui_icon(struct ui_gfx *g, enum ui_icon id, int x, int y,
 	m.b8 = NULL;
 	m.w = UI_ICON_SIZE;
 	m.h = UI_ICON_SIZE;
+	m.bold = 0;
 	draw_mask(g, x, y, &m, color);
 }

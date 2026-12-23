@@ -252,6 +252,7 @@ static void setup(void)
 }
 
 static uint32_t now_ms;		/* the menu's clock (S-15.015) */
+static enum ui_nav view_nav;	/* S-15.223: vstart()'s navigation style */
 
 static void start(void)
 {
@@ -372,6 +373,7 @@ static void view_emit(void *c, unsigned key, bool down)
  * follows them), motion off: each frame is the screen at rest. */
 static void vstart(enum ui_scheme scheme)
 {
+	boot.settings.nav = (uint8_t)view_nav;
 	boot.settings.scheme = (uint8_t)scheme;
 	boot.settings.text_size = (uint8_t)view_size;
 	boot.settings.compact = view_compact;
@@ -659,6 +661,59 @@ static int view_shots(const char *d)
 	return bad;
 }
 
+/* The menu's own digits, whatever keys the style gives them. */
+static void go(const char *digits)
+{
+	for (; *digits != '\0'; digits++) {
+		const unsigned key = 0x0Du + (unsigned)(*digits - '0');
+
+		s15_menu_event(&menu, key, true);
+		s15_menu_event(&menu, key, false);
+		ui_view_tick(&view, now_ms);
+	}
+}
+
+/* S-15.223: Boot, Display, an OS file, a hold under way, Device info, the
+ * upgrade's wait and another scheme, in one of the navigation styles. */
+static int nav_shots(const char *d, enum ui_nav nav, const char *style)
+{
+	char name[40];
+	int bad = 0;
+
+#define NAME(x) (snprintf(name, sizeof name, "view-%s-%s", style, x), name)
+	view_nav = nav;
+	setup(); vstart(UI_SCHEME_AMBER);
+	bad |= vshot(d, NAME("boot"));
+	setup(); vstart(UI_SCHEME_GLACIER);
+	bad |= vshot(d, NAME("boot-glacier"));
+	setup(); vstart(UI_SCHEME_AMBER);
+	go("2");
+	bad |= vshot(d, NAME("settings"));
+	go("3");
+	bad |= vshot(d, NAME("display"));
+	setup(); npacks = 3; vstart(UI_SCHEME_AMBER);
+	go("5");
+	s15_menu_event(&menu, 0x14, true);
+	vtime(2500);
+	bad |= vshot(d, NAME("held"));
+	s15_menu_event(&menu, 0x14, false);
+	setup(); vstart(UI_SCHEME_AMBER);
+	if (nav == UI_NAV_BUTTONS)
+		go("61");
+	else
+		(void)s15_menu_os_file(&menu, 0);
+	bad |= vshot(d, NAME("os-file"));
+	setup(); boot.slave = S15_SLAVE_ABSENT; vstart(UI_SCHEME_AMBER);
+	go("4");
+	bad |= vshot(d, NAME("info"));
+	setup(); vstart(UI_SCHEME_AMBER);
+	go("1");
+	bad |= vshot(d, NAME("install"));
+	view_nav = UI_NAV_TABS;
+#undef NAME
+	return bad;
+}
+
 /* Recovery's own composer (src/front/recovery/screen.c) over a sample unit:
  * slot 1 running and the boot slot with this version, slot 2 checked with
  * the patch before it, both with the running front, USB connected. ui
@@ -738,7 +793,7 @@ static void front_shot(const struct fr_screen *s)
 static int installer_shots(const char *dir)
 {
 	const struct s15_frame fr = { "Installer", ver, 0, S15_SLOT_UNKNOWN,
-				      false, false, true };
+				      false, false, true, NULL };
 	static const struct {
 		const char *name;
 		uint8_t phase, lock, trial;
@@ -1168,6 +1223,8 @@ int main(int argc, char **argv)
 	}
 
 	bad |= view_shots(d);
+	bad |= nav_shots(d, UI_NAV_BUTTONS, "buttons");
+	bad |= nav_shots(d, UI_NAV_PAGES, "pages");
 	bad |= installer_shots(d);
 	return bad;
 }

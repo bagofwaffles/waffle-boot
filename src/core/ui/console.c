@@ -4,6 +4,8 @@
  */
 #include "waffle/ui/console.h"
 
+#include "waffle/ui/gfx.h"
+#include "waffle/ui/keytest.h"
 #include "waffle/util/bytes.h"
 
 /* Required information, at the right end of the title bar's solid part. */
@@ -691,12 +693,47 @@ uint16_t s15_gray(uint16_t c)
 	return (uint16_t)((y / 8u) << 11 | (y / 4u) << 5 | y / 8u);
 }
 
+/*
+ * S-15.224: the scheme's color in a console color's place. Black is the
+ * ground, and as text (fg) what stands on a bar or a badge, as white is;
+ * the squares on a bar are the bar's color a quarter toward its text. A
+ * color the console look does not use stays.
+ */
+static uint16_t of_palette(const struct ui_palette *p, uint16_t c, bool fg)
+{
+	switch (c) {
+	case S15_BLACK: return fg ? p->ink : p->bg;
+	case S15_WHITE: return p->ink;
+	case S15_TEXT: return p->text;	/* the key test's tested outline too */
+	case S15_DIM:
+	case S15_FAINT:
+	case S15_KT_TESTED_FILL: return p->dim;
+	case S15_UNLIT: return p->faint;
+	case S15_RULE: return p->line;
+	case S15_AMBER:
+	case S15_KT_DOWN:
+	case S15_KT_DOWN_FILL: return p->acc;
+	case S15_RED: return p->danger;
+	case S15_GREEN: return p->ok;
+	case S15_AMBER_DARK: return ui_mix(p->acc, p->ink, 64u);
+	case S15_RED_DARK: return ui_mix(p->danger, p->ink, 64u);
+	case S15_STATUS_BG:
+	case S15_KT_UNTESTED_FILL: return p->panel;
+	default: return c;
+	}
+}
+
+static uint16_t mapped(const struct s15_gray_draw *gd, uint16_t c, bool fg)
+{
+	return gd->pal != NULL ? of_palette(gd->pal, c, fg) : s15_gray(c);
+}
+
 static void gray_fill(void *ctx, uint16_t x, uint16_t y, uint16_t w,
 		      uint16_t h, uint16_t rgb)
 {
 	const struct s15_gray_draw *gd = ctx;
 
-	gd->in->fill(gd->in->ctx, x, y, w, h, s15_gray(rgb));
+	gd->in->fill(gd->in->ctx, x, y, w, h, mapped(gd, rgb, false));
 }
 
 static void gray_text(void *ctx, uint16_t x, uint16_t y, const char *s,
@@ -704,7 +741,7 @@ static void gray_text(void *ctx, uint16_t x, uint16_t y, const char *s,
 {
 	const struct s15_gray_draw *gd = ctx;
 
-	gd->in->text(gd->in->ctx, x, y, s, n, s15_gray(fg), s15_gray(bg));
+	gd->in->text(gd->in->ctx, x, y, s, n, mapped(gd, fg, true), mapped(gd, bg, false));
 }
 
 static void gray_ink(void *ctx, uint16_t x, uint16_t y, const char *s,
@@ -712,7 +749,7 @@ static void gray_ink(void *ctx, uint16_t x, uint16_t y, const char *s,
 {
 	const struct s15_gray_draw *gd = ctx;
 
-	gd->in->ink(gd->in->ctx, x, y, s, n, s15_gray(fg));
+	gd->in->ink(gd->in->ctx, x, y, s, n, mapped(gd, fg, true));
 }
 
 static void gray_bold(void *ctx, uint16_t x, uint16_t y, const char *s,
@@ -720,19 +757,30 @@ static void gray_bold(void *ctx, uint16_t x, uint16_t y, const char *s,
 {
 	const struct s15_gray_draw *gd = ctx;
 
-	gd->in->bold(gd->in->ctx, x, y, s, n, s15_gray(fg));
+	gd->in->bold(gd->in->ctx, x, y, s, n, mapped(gd, fg, true));
 }
 
 const struct s15_draw_ops *s15_gray_ops(struct s15_gray_draw *gd,
 					const struct s15_draw_ops *in)
 {
 	gd->in = in;
+	gd->pal = NULL;
 	gd->ops.fill = gray_fill;
 	gd->ops.text = gray_text;
 	gd->ops.ink = in->ink != NULL ? gray_ink : NULL;
 	gd->ops.bold = in->bold != NULL ? gray_bold : NULL;
 	gd->ops.ctx = gd;
 	return &gd->ops;
+}
+
+const struct s15_draw_ops *s15_frame_ops(struct s15_gray_draw *gd, const struct s15_draw_ops *in,
+					 const struct s15_frame *f)
+{
+	if (!f->gray && f->pal == NULL)
+		return in;
+	in = s15_gray_ops(gd, in);
+	gd->pal = f->pal;
+	return in;
 }
 
 static void frame(const struct s15_frame *f, const struct s15_geometry *g,
@@ -744,7 +792,7 @@ void s15_render_frame(const struct s15_frame *f,
 {
 	struct s15_gray_draw gd;
 
-	frame(f, g, f->gray ? s15_gray_ops(&gd, d) : d);
+	frame(f, g, s15_frame_ops(&gd, d, f));
 }
 
 static void frame(const struct s15_frame *f, const struct s15_geometry *g,
@@ -808,8 +856,7 @@ void s15_render_console(const struct s15_console *con,
 {
 	struct s15_gray_draw gd;
 
-	if (f->gray)                    /* S-15.173 */
-		d = s15_gray_ops(&gd, d);
+	d = s15_frame_ops(&gd, d, f);	/* S-15.173, S-15.224 */
 	d->fill(d->ctx, 0, 0, g->width, g->height, S15_BLACK);
 	frame(f, g, d);
 	/* the console's newest rows */

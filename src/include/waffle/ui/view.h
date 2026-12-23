@@ -82,7 +82,14 @@ struct ui_row {
 	/* an item: label, tab, hint (no digit, no hold suffix); content:
 	 * the console row's text, a keys row's spans taken out */
 	char text[S15_LINE + 1u];
-	char help[UI_VIEW_HELP];	/* a hold's: its sheet's line */
+	const char *help;	/* the table's line for it; NULL: a hold's is its hint */
+};
+
+/* The pickers over the Display screen. */
+enum ui_pick {
+	UI_PICK_NONE,
+	UI_PICK_SCHEME,		/* S-15.218 */
+	UI_PICK_NAV		/* S-15.223 */
 };
 
 /* held_m of a knob's click: this plus the knob, 0 to 3. */
@@ -125,6 +132,8 @@ struct ui_view_held {
 	uint32_t at, menu, epoch;
 };
 
+struct uv_style;	/* src/core/ui/view_priv.h */
+
 /* Where the view's keys go: s15_menu_event() on its menu unless set. */
 typedef void (*ui_view_emit_fn)(void *ctx, unsigned key, bool down);
 
@@ -136,6 +145,8 @@ struct ui_view {
 	void *emit_ctx;
 	enum ui_scheme scheme;
 	uint8_t look_scheme;	/* the menu's scheme the look last took */
+	uint8_t nav;		/* the navigation style shown (enum ui_nav, S-15.223) */
+	const struct uv_style *style;	/* its own ways, or NULL: Tabs' */
 	bool motion;
 	uint32_t now;
 
@@ -145,7 +156,8 @@ struct ui_view {
 	unsigned item[UI_VIEW_ROWS];	/* the items' rows, in order */
 	unsigned nitems;
 	struct ui_soft soft[4];
-	bool has_back;			/* M1 is a back key */
+	bool has_back;			/* digit 8 goes back */
+	bool plain_back;		/* and changes nothing: no Cancel */
 	bool top;			/* a top-level screen: the tab bar */
 	bool passthrough;		/* drawn and keyed by the menu alone */
 	bool no_keys;			/* a screen where no key acts */
@@ -183,6 +195,7 @@ struct ui_view {
 	 * held at scroll_req, the selection kept, until the selection moves */
 	bool scroll_free;
 	int scroll_req;
+	bool at_top;			/* the first frame of a screen that opens at its top */
 	/* the last frame's list, for the knobs: each row's top and height,
 	 * the list's height, the room for it and a knob step's scroll */
 	bool lay_ok;
@@ -201,9 +214,11 @@ struct ui_view {
 	 * place */
 	bool digits;
 
-	/* S-15.218: the scheme picker over the Display screen; the look shows
+	bool rail;			/* One knob: the knobs are on the sections */
+
+	/* enum ui_pick: the picker over the Display screen; the scheme's shows
 	 * the scheme selected until it is kept or left */
-	bool pick;
+	uint8_t pick;
 
 	/* the main screen's OS files: read once a frame of it went out */
 	uint8_t osf_scan;		/* enum in view.c */

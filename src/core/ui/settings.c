@@ -10,6 +10,7 @@ _Static_assert((int)S02_STORE_SIZE_NORMAL == (int)UI_SIZE_NORMAL &&
 	       (int)S02_STORE_SIZE_LARGE == (int)UI_SIZE_LARGE, "a record's text size is the view's");
 _Static_assert((int)UI_SCHEME_NIGHT + (int)S02_STORE_SCHEME2_MAX < (int)UI_SCHEME_COUNT,
 	       "every scheme past Night a record names is one of the view's");
+_Static_assert((int)UI_NAV_COUNT == (int)S02_STORE_NAV_MAX + 1, "a record keeps every navigation style");
 
 bool s15_color_default(const struct wb_device *dev)
 {
@@ -38,6 +39,7 @@ void s15_settings_defaults(struct s15_settings *s, const struct wb_device *dev)
 	s->auto_off = 0u;
 	s->text_size = UI_SIZE_LARGE;	/* S-15.220 */
 	s->compact = true;		/* S-15.221 */
+	s->nav = UI_NAV_TABS;		/* S-15.223 */
 }
 
 void s15_settings_of_store(struct s15_settings *s, const struct s02_store *st)
@@ -59,6 +61,7 @@ void s15_settings_of_store(struct s15_settings *s, const struct s02_store *st)
 	s->auto_off = st->auto_off;
 	s->text_size = st->size < UI_SIZE_COUNT ? st->size : (uint8_t)UI_SIZE_NORMAL;	/* S-02.118 */
 	s->compact = st->compact;	/* S-02.119 */
+	s->nav = st->nav < UI_NAV_COUNT ? st->nav : (uint8_t)UI_NAV_TABS;	/* S-02.120 */
 }
 
 void s15_settings_to_store(const struct s15_settings *s, struct s02_store *st)
@@ -79,4 +82,5 @@ void s15_settings_to_store(const struct s15_settings *s, struct s02_store *st)
 	st->auto_off = s->auto_off;
 	st->size = s->text_size < UI_SIZE_COUNT ? s->text_size : (uint8_t)S02_STORE_SIZE_NORMAL;
 	st->compact = s->compact;
+	st->nav = s->nav < UI_NAV_COUNT ? s->nav : (uint8_t)UI_NAV_TABS;
 }

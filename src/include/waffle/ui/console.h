@@ -184,6 +184,8 @@ unsigned s15_slot_number(unsigned index);
 #define S15_STATUS_USB  0x01u
 #define S15_SLOT_UNKNOWN 0xffu   /* the running slot is not established */
 
+struct ui_palette;
+
 /* What the title bar and the status bar show. */
 struct s15_frame {
 	const char *title;     /* the active screen, title case */
@@ -193,6 +195,8 @@ struct s15_frame {
 	bool option_on;        /* Red bar, "Protected writes on" */
 	bool fatal;            /* Red bar */
 	bool gray;             /* S-15.173: every pixel in its gray */
+	const struct ui_palette *pal; /* S-15.224: every color the scheme's
+				       * own (waffle/ui/gfx.h); NULL: not */
 };
 
 /* S-15.173: the gray an RGB565 color is drawn in while the color is
@@ -204,9 +208,14 @@ uint16_t s15_gray(uint16_t rgb565);
 struct s15_gray_draw {
 	struct s15_draw_ops ops;
 	const struct s15_draw_ops *in;
+	const struct ui_palette *pal;	/* NULL: the gray */
 };
 const struct s15_draw_ops *s15_gray_ops(struct s15_gray_draw *gd,
 					const struct s15_draw_ops *in);
+/* The ops f's colors are drawn through: in itself, its grays, or with
+ * f->pal the scheme's colors in the console's places (S-15.224). */
+const struct s15_draw_ops *s15_frame_ops(struct s15_gray_draw *gd, const struct s15_draw_ops *in,
+					 const struct s15_frame *f);
 
 extern const char s15_indicator_text[];
 

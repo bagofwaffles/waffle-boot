@@ -187,12 +187,14 @@ void s15_render_keytest(const struct s15_keytest *kt,
 			const struct s15_frame *f)
 {
 	struct s15_gray_draw gd;
+	struct s15_frame bars = *f;
 	unsigned i;
 
-	if (f->gray)                    /* S-15.173 */
-		d = s15_gray_ops(&gd, d);
+	d = s15_frame_ops(&gd, d, f);	/* S-15.173, S-15.224 */
+	bars.gray = false;		/* d maps the bars' colors already */
+	bars.pal = NULL;
 	d->fill(d->ctx, 0, 0, g->width, g->height, S15_BLACK);
-	s15_render_frame(f, g, d);
+	s15_render_frame(&bars, g, d);
 	for (i = 0; i < S15_KEYTEST_LINES; i++) {
 		const char *s = s15_keytest_lines[i];
 		size_t n = 0;

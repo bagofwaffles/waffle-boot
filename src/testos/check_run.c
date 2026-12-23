@@ -184,6 +184,7 @@ static const struct s15_frame *frame(void)
 	f.option_on = false;
 	f.fatal = false;
 	f.gray = ck.gray;
+	f.pal = NULL;
 	return &f;
 }
 

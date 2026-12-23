@@ -79,12 +79,16 @@ enum ui_face {
 	UI_FACE_COUNT
 };
 
-/* The record's values (S-02.118) */
+/* The record's values (S-02.118), and one past them the console look's
+ * faces (Spleen, waffle/display/display.h; Pages, S-15.225): 8 x 16 for the
+ * body and both small faces, the same bold for the body's bold, and 10 x 17
+ * for the title. */
 enum ui_text_size {
 	UI_SIZE_NORMAL,
 	UI_SIZE_SMALL,
 	UI_SIZE_LARGE,
-	UI_SIZE_COUNT
+	UI_SIZE_COUNT,
+	UI_SIZE_CONSOLE = UI_SIZE_COUNT
 };
 
 /* ---- icons ---- */
@@ -110,6 +114,7 @@ enum ui_icon {
 	UI_ICON_CHECK,
 	UI_ICON_CROSS,
 	UI_ICON_BATTERY,	/* an outline: inside, x + 1 to x + 8, y + 3 to y + 8 */
+	UI_ICON_PANES,		/* navigation: a screen over its tabs */
 	UI_ICON_COUNT
 };
 
@@ -126,7 +131,7 @@ struct ui_gfx {
 	const struct ui_draw_ops *ops;
 	int width, height;	/* the screen */
 	struct ui_rect clip;	/* on the screen; w or h 0: nothing drawn */
-	uint8_t size;		/* enum ui_text_size of the faces */
+	uint8_t size;		/* enum ui_text_size of the faces, or UI_SIZE_CONSOLE */
 };
 
 /* A context for a screen of width x height, the clip the whole screen, the
