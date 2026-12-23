@@ -567,6 +567,7 @@ static int view_shots(const char *d)
 	vpress(0x0A);
 	bad |= vshot(d, "view-display");
 	/* the scheme picker (S-15.218), Glacier selected and shown */
+	vto(3);
 	vpress(0x0A);
 	vturn(1, 6);
 	bad |= vshot(d, "view-display-picker");
