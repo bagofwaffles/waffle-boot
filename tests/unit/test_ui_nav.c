@@ -345,10 +345,19 @@ static unsigned control(struct unit *u, unsigned d, unsigned knob)
 {
 	const struct ui_row *r = item(&u->v, d);
 
-	(void)knob;
 	if (r == NULL)
 		return WB_KEY_NONE;
-	return num(r->key);
+	if (u->m.nav == UI_NAV_PAGES)
+		return num(r->key);
+	/* a detent at a time: over rows that are no item it only scrolls */
+	for (unsigned i = 0; i < 80u && (ui_view_selected(&u->v) != d || u->v.scroll_free); i++) {
+		const struct ui_row *at = &u->v.row[u->v.item[u->v.sel]];
+
+		ui_view_turn(&u->v, knob, item(&u->v, d) >= at ? 1 : -1);
+		render(u, &disp_a);
+	}
+	CHECK(ui_view_selected(&u->v) == d, "knob %u to digit %u", knob, d);
+	return K1 + knob - 1u;
 }
 
 /* Whether the menu has an item a hidden row or a tab stands for. */
@@ -382,7 +391,7 @@ static void check_screen(struct unit *u)
 			continue;
 		a = *u;
 		wire(&a);
-		k = control(&a, d, 1);
+		k = control(&a, d, 1u + d % 4u);
 		CHECK(k != WB_KEY_NONE, "style %u screen %d: digit %u has no row", u->m.nav,
 		      (int)u->m.screen, d);
 		if (k == WB_KEY_NONE || (u->m.screen == S15_SCR_DISPLAY && (d == 1u || d == 3u)))
@@ -450,7 +459,7 @@ static void test_walk(void)
 		S15_SCR_KEY, S15_SCR_OS_FILE, S15_SCR_STARTING,
 	};
 
-	for (unsigned nav = UI_NAV_PAGES; nav <= UI_NAV_PAGES; nav++) {
+	for (unsigned nav = UI_NAV_PAGES; nav <= UI_NAV_KNOB; nav++) {
 		memset(walked, 0, sizeof walked);
 		for (unsigned t = 0; t < 4u; t++) {
 			begin(&u, (enum ui_nav)nav);
@@ -472,7 +481,7 @@ static void test_holds(void)
 	static struct unit u, c;
 	static const unsigned other[] = { M1, M3, K1, K4, D5, D8, 0x0E, 0x37 };
 
-	for (unsigned nav = UI_NAV_PAGES; nav <= UI_NAV_PAGES; nav++) {
+	for (unsigned nav = UI_NAV_PAGES; nav <= UI_NAV_KNOB; nav++) {
 		unsigned k;
 
 		begin(&u, (enum ui_nav)nav);
@@ -613,6 +622,79 @@ static void test_pages_keys(void)
 	CHECK(u.m.screen == S15_SCR_UPGRADE && u.m.activity == S15_ACT_RUN, "and no key leaves");
 }
 
+/* ---- One knob: S-15.226 ---------------------------------------------- */
+
+static void test_knob(void)
+{
+	static struct unit u, c;
+	unsigned was;
+
+	begin(&u, UI_NAV_KNOB);
+	CHECK(!u.v.rail && ui_view_selected(&u.v) == 7u, "opens on Continue to OS");
+	/* any knob: to the back row, onto the sections, to System and in */
+	ui_view_turn(&u.v, 3, -9);
+	CHECK(u.v.sel == 0u && u.v.row[u.v.item[0]].back &&
+	      strcmp(u.v.row[u.v.item[0]].text, "< Back") == 0, "the back row is the first");
+	press(&u, K4);
+	CHECK(u.v.rail && u.m.screen == S15_SCR_MAIN, "it leads to the sections");
+	ui_view_turn(&u.v, 1, 1);
+	ui_view_turn(&u.v, 4, 9);
+	CHECK(u.v.rail && ui_view_tab(&u.v) == UI_TAB_SYSTEM, "a turn is the next section");
+	render(&u, &disp_a);
+	c = u;
+	wire(&c);
+	/* System's first item is one a click would open */
+	press(&u, K2);
+	CHECK(!u.v.rail && u.m.screen == S15_SCR_SYSTEM && u.v.sel == 1u, "a click goes in, no more");
+	press(&c, M3);
+	CHECK(!c.v.rail && c.m.screen == S15_SCR_SETTINGS && c.v.sel == 1u, "an M key: its section");
+	/* a lower screen's back is the menu's, and lands on the row it left */
+	(void)control(&c, 3, 2);
+	press(&c, K1);
+	CHECK(c.m.screen == S15_SCR_DISPLAY && c.v.sel == 1u, "Display");
+	(void)control(&c, 8, 1);
+	press(&c, K3);
+	CHECK(c.m.screen == S15_SCR_SETTINGS && ui_view_selected(&c.v) == 3u && !c.v.rail,
+	      "back on Display's row");
+	/* a turn flips no switch */
+	(void)control(&c, 1, 1);
+	{
+		const unsigned saves = c.r.saves;
+
+		ui_view_turn(&c.v, 2, 1);
+		ui_view_turn(&c.v, 2, -1);
+		CHECK(c.r.saves == saves, "no switch by a turn");
+		press(&c, K2);
+		CHECK(c.r.saves == saves + 1u, "a click flips it");
+	}
+	/* the scheme picker: a turn shows, a click keeps, back restores */
+	press(&c, M3);
+	press(&c, num(3));
+	(void)control(&c, 3, 1);
+	was = c.m.scheme;
+	press(&c, K1);
+	CHECK(c.v.pick == UI_PICK_SCHEME, "the picker");
+	ui_view_turn(&c.v, 1, 2);
+	CHECK((unsigned)c.v.scheme == was + 2u && c.m.scheme == was, "shown, not kept");
+	ui_view_turn(&c.v, 1, -20);
+	CHECK((unsigned)c.v.scheme == was, "Back shows the one kept");
+	press(&c, K1);
+	CHECK(c.v.pick == UI_PICK_NONE && c.m.scheme == was && c.m.screen == S15_SCR_DISPLAY, "back");
+	press(&c, K1);
+	ui_view_turn(&c.v, 1, 2);
+	press(&c, K2);
+	CHECK(c.v.pick == UI_PICK_NONE && c.m.scheme == was + 2u, "kept");
+	/* an install under way: nothing to choose */
+	s15_up_run_start(&u.m, S15_RUN_FIRMWARE, "1.2.0", NULL, false, false);
+	s15_up_step_start(&u.m, S15_STEP_OS);
+	ui_view_sync(&u.v);
+	CHECK(u.v.nitems == 0u, "no Back while it runs");
+	press(&u, K1);
+	press(&u, M1);
+	ui_view_turn(&u.v, 1, 1);
+	CHECK(u.m.activity == S15_ACT_RUN && !u.v.rail, "and nothing leaves it");
+}
+
 int main(void)
 {
 	wb_display_init(&disp_a, fb_a);
@@ -627,5 +709,6 @@ int main(void)
 	test_holds();
 	test_pages_boot();
 	test_pages_keys();
+	test_knob();
 	return check_done("test_ui_nav");
 }

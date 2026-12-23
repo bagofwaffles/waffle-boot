@@ -459,7 +459,7 @@ unsigned ui_view_hold_fill(const struct ui_view *v)
 /* NULL: Tabs, whose own way this file is. */
 static const struct uv_style *style_of(unsigned nav)
 {
-	return nav == UI_NAV_PAGES ? &uv_pages : NULL;
+	return nav == UI_NAV_PAGES ? &uv_pages : nav == UI_NAV_KNOB ? &uv_knob : NULL;
 }
 
 /* ---- the model ---- */
@@ -1080,7 +1080,8 @@ void uv_act_rows(struct ui_view *v, unsigned page, uint8_t holds, const struct u
 
 void uv_back_row(struct ui_view *v, bool last)
 {
-	const char *word = v->soft[0].label;
+	/* a section's page has no way back in the menu: it leads to the rail */
+	const char *word = v->top ? "Back" : v->soft[0].label;
 	unsigned at = 0;
 	struct ui_row *r = uv_new_row(v, UI_ROW_ITEM, S15_ST_ITEM);
 
@@ -1097,7 +1098,8 @@ void uv_back_row(struct ui_view *v, bool last)
 	r->kind = UI_ROW_ITEM;
 	r->style = S15_ST_ITEM;
 	r->icon = UI_NO_ICON;
-	r->digit = 8;
+	r->back = true;
+	r->digit = v->pick != UI_PICK_NONE ? 0u : 8u;
 	r->key = 8;
 	if (!last)
 		uv_append(r->text, sizeof r->text, "< ", 2);
@@ -1127,11 +1129,10 @@ static unsigned depth_of(unsigned page)
 	}
 }
 
-/* The first item that is no way back, or the first. */
-static unsigned first_item(const struct ui_view *v)
+unsigned uv_first_item(const struct ui_view *v)
 {
 	for (unsigned i = 0; i < v->nitems; i++)
-		if (v->row[v->item[i]].digit != 8u)
+		if (!v->row[v->item[i]].back)
 			return i;
 	return 0;
 }
@@ -1143,11 +1144,12 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 	const struct uv_style *st = v->style;
 	const bool new_page = !v->built_once || page != v->page;
 	/* a style with rows for what the soft keys do opens a screen anew on
-	 * its first item: from above, under another tab, or as it gets items */
-	const bool opened = st != NULL && v->built_once &&
+	 * its first item: from above, under another tab, or as it gets items;
+	 * a picker always on the choice in force */
+	const bool opened = st != NULL && v->built_once && v->pick == UI_PICK_NONE &&
 			    (tab != v->tab || depth_of(page) > depth_of(v->page) ||
 			     v->nitems == 0u ||
-			     (v->nitems == 1u && v->row[v->item[0]].digit == 8u));
+			     (v->nitems == 1u && v->row[v->item[0]].back));
 	uint8_t holds = 0;
 	struct ui_soft act[4];
 	unsigned nact = 0;
@@ -1197,7 +1199,7 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 		/* S-15.204: an OS file's screen opens on Boot once */
 		const unsigned want = opened ? 0u : new_page && page == S15_SCR_OS_FILE ? 1u :
 				      v->sel_digit[page % UI_VIEW_SCREENS];
-		unsigned sel = new_page || opened ? first_item(v) : v->sel;
+		unsigned sel = new_page || opened ? uv_first_item(v) : v->sel;
 
 		for (unsigned i = 0; i < v->nitems; i++)
 			if (v->row[v->item[i]].digit == want && want != 0u)
@@ -1320,10 +1322,12 @@ void ui_view_sync(struct ui_view *v)
  * style. */
 static void preview(struct ui_view *v)
 {
-	const unsigned s = ui_view_selected(v);
+	unsigned s = ui_view_selected(v);
 
 	if (v->pick != UI_PICK_SCHEME)
 		return;
+	if (s == 0u)
+		s = v->menu->scheme + 1u;	/* on the way back: the one kept */
 	if (s >= 1u && s <= UI_SCHEME_COUNT && v->scheme != (enum ui_scheme)(s - 1u)) {
 		v->scheme = (enum ui_scheme)(s - 1u);
 		ui_view_repaint(v);
@@ -1581,7 +1585,7 @@ void uv_choose(struct ui_view *v, unsigned by)
 		uv_touch(v);
 		return;
 	}
-	if (r->digit == 8u && v->style != NULL && v->style->back != NULL)
+	if (r->back && v->style != NULL && v->style->back != NULL)
 		v->style->back(v);
 	else
 		uv_act(v, r, by);

@@ -77,6 +77,7 @@ struct ui_row {
 	uint8_t value;		/* enum ui_value */
 	bool on;		/* a switch on, a pick at Yes */
 	bool care;		/* the value in the danger color */
+	bool back;		/* the way back, in a style without soft keys */
 	bool turn;		/* knob 2 may flip a switch or step a value */
 	const char *section;	/* a heading over it, or NULL */
 	/* an item: label, tab, hint (no digit, no hold suffix); content:

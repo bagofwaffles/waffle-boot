@@ -188,6 +188,20 @@ uint16_t uv_ink_on(uint16_t c)
 	return r * 2u * 299u + gr * 587u + b * 2u * 114u > 32u * 1000u ? 0x0000u : 0xFFFFu;
 }
 
+void uv_fade(struct ui_palette *p, uint16_t c, unsigned a)
+{
+	const struct ui_palette was = *p;
+
+	p->panel = ui_mix(was.panel, c, a);
+	p->line = ui_mix(was.line, c, a);
+	p->text = ui_mix(was.text, c, a);
+	p->dim = ui_mix(was.dim, c, a);
+	p->faint = ui_mix(was.faint, c, a);
+	p->acc = ui_mix(was.acc, c, a);
+	p->danger = ui_mix(was.danger, c, a);
+	p->ok = ui_mix(was.ok, c, a);
+}
+
 struct ui_palette uv_on_bar(const struct ui_palette *p, uint16_t c, uint16_t ink)
 {
 	struct ui_palette o = *p;
@@ -741,14 +755,14 @@ void uv_rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
 	}
 
 	was = uv_clip_in(g, l->x, y0, l->w, y1 - y0);
-	if (picks && !l->solid) {
+	if (picks && !l->solid && !l->unlit) {
 		const int hy = base + highlight_y(v, top, ui_tween_at(&v->t_sel, v->now));
 
 		ui_box(g, l->x + 8, hy + 1, l->w - 16, l->m.row - 2, 2, p->panel);
 		ui_box(g, l->x + 8, hy + 5, 3, l->m.row - 10, 1, p->acc);
 	}
 	draw_rows(v, g, p, l, top, h, base, l->solid ? n : sel);
-	if (picks && l->solid) {
+	if (picks && l->solid && !l->unlit) {
 		/* the bar, and what is under it again in its ink */
 		const int hy = base + highlight_y(v, top, ui_tween_at(&v->t_sel, v->now));
 		const struct ui_palette on = uv_on_bar(p, p->acc, p->ink);
@@ -844,33 +858,31 @@ static void soft_bar(struct ui_view *v, struct ui_gfx *g, const struct ui_palett
 #define SHEET_H 128
 #define SHEET_Y (BAR_Y - 6 - SHEET_H)
 
-static void sheet(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
-		  const struct uv_metrics *mt, int e)
+void uv_sheet(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
+	      const struct uv_metrics *mt, int e, int x, int w)
 {
 	const int y = BAR_Y + (SHEET_Y - BAR_Y) * e / FULL;
 	const unsigned fill = v->sheet != 0u ? ui_view_hold_fill(v) : 0u;
-	const char *t = fill > 0u ? "Keep holding. Release to cancel." :
+	const char *t = w <= 400 ? "Release to cancel" :
+			fill > 0u ? "Keep holding. Release to cancel." :
 				    "Keep holding to confirm.";
 	size_t cut[4];
 	const size_t hn = wb_strlen(v->sheet_help);
-	const unsigned k = wrap(g, UI_FACE_SMALL, v->sheet_help, hn, 370, cut, 2);
+	const unsigned k = wrap(g, UI_FACE_SMALL, v->sheet_help, hn, w - 70, cut, 2);
 	const struct ui_rect was = uv_clip_in(g, 0, 0, g->width, BAR_Y);
-	struct ui_rect w2;
 
-	ui_box(g, 20, y, 440, SHEET_H, 2, p->bg);
-	ui_frame(g, 20, y, 440, SHEET_H, 2, 2, p->danger);
-	ui_icon(g, UI_ICON_WARNING, 40, y + 18, p->danger);
-	w2 = uv_clip_in(g, 24, y, 432, 40);
-	(void)uv_text_at(g, 62, y + 24, UI_FACE_TITLE, v->sheet_title, wb_strlen(v->sheet_title),
-		      p->text);
-	g->clip = w2;
+	ui_box(g, x, y, w, SHEET_H, 2, p->bg);
+	ui_frame(g, x, y, w, SHEET_H, 2, 2, p->danger);
+	ui_icon(g, UI_ICON_WARNING, x + 20, y + 18, p->danger);
+	(void)uv_text_fit(g, x + 42, y + 24, UI_FACE_TITLE, v->sheet_title,
+			  wb_strlen(v->sheet_title), w - 46, p->text);
 	for (unsigned i = 0; i < k; i++)
-		(void)uv_text_at(g, 62, y + 47 + (int)i * mt->line, UI_FACE_SMALL,
+		(void)uv_text_at(g, x + 42, y + 47 + (int)i * mt->line, UI_FACE_SMALL,
 			      v->sheet_help + cut[i], line_len(v->sheet_help, cut, i), p->dim);
-	ui_box(g, 40, y + 86, 400, 10, 2, p->faint);
+	ui_box(g, x + 20, y + 86, w - 40, 10, 2, p->faint);
 	if (fill != 0u)
-		ui_box(g, 40, y + 86, 4 * (int)fill, 10, 2, p->danger);
-	uv_text_center(g, 20, 460, y + 110, UI_FACE_SMALL_BOLD, t, wb_strlen(t), p->dim);
+		ui_box(g, x + 20, y + 86, (w - 40) * (int)fill / 100, 10, 2, p->danger);
+	uv_text_center(g, x, x + w, y + 110, UI_FACE_SMALL_BOLD, t, wb_strlen(t), p->dim);
 	g->clip = was;
 }
 
@@ -900,7 +912,7 @@ static bool band(const struct ui_view *v, const struct ui_gfx *g, int *y0, int *
 		b = has_bar(v) ? BAR_Y : g->height;
 	}
 	if (moved(&v->t_tab, t)) {
-		a = a < BAR_Y ? a : BAR_Y;
+		a = v->style == &uv_knob ? 0 : a < BAR_Y ? a : BAR_Y;
 		b = g->height;
 	}
 	if (v->sheet != 0u && v->style == &uv_pages)
@@ -968,7 +980,7 @@ void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 		k[3].kind = UI_SOFT_HOLD;
 		wb_copy((uint8_t *)k[3].label, (const uint8_t *)"Keep holding", 13);
 		soft_bar(v, &f.g, &f.full, k);
-		sheet(v, &f.g, &f.full, &f.m, f.e);
+		uv_sheet(v, &f.g, &f.full, &f.m, f.e, 20, 440);
 	} else if (v->top) {
 		tab_bar(v, &f.g, &f.full);
 	} else if (has_bar(v)) {

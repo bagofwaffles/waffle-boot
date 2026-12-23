@@ -709,6 +709,14 @@ static int nav_shots(const char *d, enum ui_nav nav, const char *style)
 	setup(); vstart(UI_SCHEME_AMBER);
 	go("1");
 	bad |= vshot(d, NAME("install"));
+	if (nav == UI_NAV_KNOB) {
+		/* the sections, turned to Settings */
+		setup(); vstart(UI_SCHEME_AMBER);
+		vturn(1, -1);
+		vpress(0x0A);
+		vturn(1, 2);
+		bad |= vshot(d, NAME("sections"));
+	}
 	view_nav = UI_NAV_TABS;
 #undef NAME
 	return bad;
@@ -1225,6 +1233,7 @@ int main(int argc, char **argv)
 	bad |= view_shots(d);
 	bad |= nav_shots(d, UI_NAV_BUTTONS, "buttons");
 	bad |= nav_shots(d, UI_NAV_PAGES, "pages");
+	bad |= nav_shots(d, UI_NAV_KNOB, "knob");
 	bad |= installer_shots(d);
 	return bad;
 }

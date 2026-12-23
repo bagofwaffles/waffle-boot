@@ -71,6 +71,7 @@ struct uv_style {
 };
 
 extern const struct uv_style uv_pages;		/* S-15.225 */
+extern const struct uv_style uv_knob;		/* S-15.226 */
 
 /* ---- strings ---- */
 
@@ -100,10 +101,12 @@ void uv_no_sections(struct ui_view *v);
  * back (v->has_back, v->back), which the caller places. */
 void uv_act_rows(struct ui_view *v, unsigned page, uint8_t holds, const struct ui_soft act[4],
 		 unsigned nact);
-/* The back row, digit 8: "< Back" before the first item, or at the end when
+/* The back row, digit 8 (none on a picker, whose rows count past it): "< Back" before the first item, or at the end when
  * there is none; or the bare word at the end. */
 void uv_back_row(struct ui_view *v, bool last);
 void uv_set_sel(struct ui_view *v, unsigned sel);
+/* The first item that is no way back, or the first. */
+unsigned uv_first_item(const struct ui_view *v);
 /* Whether a key down of digit d starts a hold now. */
 bool uv_hold_digit(const struct ui_view *v, unsigned d);
 /* A hold under way, the menu's or the selection's. */
@@ -175,6 +178,7 @@ struct uv_list {
 	enum ui_face head;	/* a content row's heading */
 	bool wrap;		/* a content row takes the lines it needs */
 	bool solid;		/* the selected row a bar in the accent, its text in ink */
+	bool unlit;		/* the selection kept, not shown */
 	bool still;		/* no selection: the knobs only scroll */
 	/* an item's row from y, l->m.row high */
 	void (*item)(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
@@ -194,6 +198,11 @@ int uv_value_text(struct ui_gfx *g, const struct ui_palette *p, const struct ui_
 		  int cy, bool chevron);
 void uv_notice(struct ui_gfx *g, const struct ui_palette *p, const struct uv_metrics *mt, int x,
 	       int w);
+/* A hold's sheet, e of UV_FULL up, w wide from x. */
+void uv_sheet(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
+	      const struct uv_metrics *mt, int e, int x, int w);
+/* Every color a of 255 toward c. */
+void uv_fade(struct ui_palette *p, uint16_t c, unsigned a);
 /* The palette on a bar of color c: its texts in ink. */
 struct ui_palette uv_on_bar(const struct ui_palette *p, uint16_t c, uint16_t ink);
 uint16_t uv_ink_on(uint16_t c);
