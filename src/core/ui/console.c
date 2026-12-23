@@ -693,6 +693,15 @@ uint16_t s15_gray(uint16_t c)
 	return (uint16_t)((y / 8u) << 11 | (y / 4u) << 5 | y / 8u);
 }
 
+/* A quarter of the way from a to b, red and blue in one sum, green in another. */
+static uint16_t quarter(uint16_t a, uint16_t b)
+{
+	const uint32_t rb = ((a & 0xF81Fu) * 3u + (b & 0xF81Fu)) >> 2,
+		       g = ((a & 0x07E0u) * 3u + (b & 0x07E0u)) >> 2;
+
+	return (uint16_t)((rb & 0xF81Fu) | (g & 0x07E0u));
+}
+
 /*
  * S-15.224: the scheme's color in a console color's place. Black is the
  * ground, and as text (fg) what stands on a bar or a badge, as white is;
@@ -715,8 +724,8 @@ static uint16_t of_palette(const struct ui_palette *p, uint16_t c, bool fg)
 	case S15_KT_DOWN_FILL: return p->acc;
 	case S15_RED: return p->danger;
 	case S15_GREEN: return p->ok;
-	case S15_AMBER_DARK: return ui_mix(p->acc, p->ink, 64u);
-	case S15_RED_DARK: return ui_mix(p->danger, p->ink, 64u);
+	case S15_AMBER_DARK: return quarter(p->acc, p->ink);
+	case S15_RED_DARK: return quarter(p->danger, p->ink);
 	case S15_STATUS_BG:
 	case S15_KT_UNTESTED_FILL: return p->panel;
 	default: return c;
