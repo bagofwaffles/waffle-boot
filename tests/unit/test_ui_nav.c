@@ -344,11 +344,16 @@ static void test_buttons_emit(void)
 static unsigned control(struct unit *u, unsigned d, unsigned knob)
 {
 	const struct ui_row *r = item(&u->v, d);
+	unsigned click = K1 + knob - 1u;
 
 	if (r == NULL)
 		return WB_KEY_NONE;
 	if (u->m.nav == UI_NAV_PAGES)
 		return num(r->key);
+	if (u->m.nav == UI_NAV_UNFOLD) {	/* knob 2 moves, any clicks */
+		click = K1 + knob - 1u;
+		knob = 2;
+	}
 	/* a detent at a time: over rows that are no item it only scrolls */
 	for (unsigned i = 0; i < 80u && (ui_view_selected(&u->v) != d || u->v.scroll_free); i++) {
 		const struct ui_row *at = &u->v.row[u->v.item[u->v.sel]];
@@ -357,7 +362,7 @@ static unsigned control(struct unit *u, unsigned d, unsigned knob)
 		render(u, &disp_a);
 	}
 	CHECK(ui_view_selected(&u->v) == d, "knob %u to digit %u", knob, d);
-	return K1 + knob - 1u;
+	return click;
 }
 
 /* Whether the menu has an item a hidden row or a tab stands for. */
@@ -366,6 +371,19 @@ static bool by_tab(const struct unit *u, unsigned d)
 	if (u->v.page == UV_INSTALL)
 		return d != 1u;
 	return u->m.screen == S15_SCR_MAIN && (d == 1u || d == 2u || d == 5u || d == 6u);
+}
+
+/* A screen of the menu's unfolded in its page. */
+static bool unfolded(const struct unit *u)
+{
+	return u->v.page != (unsigned)u->m.screen && u->v.page != UV_INSTALL &&
+	       u->v.pick == UI_PICK_NONE;
+}
+
+/* The screen a unit is on: the menu's, or the view's own page. */
+static unsigned at_screen(const struct unit *u)
+{
+	return unfolded(u) ? (unsigned)u->m.screen : u->v.page;
 }
 
 /* One screen: every digit of the menu's has its row, and the row's control
@@ -391,7 +409,7 @@ static void check_screen(struct unit *u)
 			continue;
 		a = *u;
 		wire(&a);
-		k = control(&a, d, 1u + d % 4u);
+		k = control(&a, unfolded(&a) ? d | UI_VIEW_KID : d, 1u + d % 4u);
 		CHECK(k != WB_KEY_NONE, "style %u screen %d: digit %u has no row", u->m.nav,
 		      (int)u->m.screen, d);
 		if (k == WB_KEY_NONE || (u->m.screen == S15_SCR_DISPLAY && (d == 1u || d == 3u)))
@@ -419,7 +437,7 @@ static bool walked[UI_VIEW_SCREENS];
 static void walk(const struct unit *from, unsigned depth)
 {
 	struct unit *u = malloc(sizeof *u);
-	const unsigned page = from->v.page;
+	const unsigned page = at_screen(from);
 
 	if (u == NULL || walked[page % UI_VIEW_SCREENS]) {
 		free(u);
@@ -459,7 +477,7 @@ static void test_walk(void)
 		S15_SCR_KEY, S15_SCR_OS_FILE, S15_SCR_STARTING,
 	};
 
-	for (unsigned nav = UI_NAV_PAGES; nav <= UI_NAV_KNOB; nav++) {
+	for (unsigned nav = UI_NAV_PAGES; nav <= UI_NAV_UNFOLD; nav++) {
 		memset(walked, 0, sizeof walked);
 		for (unsigned t = 0; t < 4u; t++) {
 			begin(&u, (enum ui_nav)nav);
@@ -469,7 +487,8 @@ static void test_walk(void)
 			walk(&u, 4);
 		}
 		for (size_t i = 0; i < sizeof want / sizeof want[0]; i++)
-			CHECK(walked[want[i]], "style %u: screen %u not reached", nav, want[i]);
+			CHECK(walked[want[i]] ||	/* its rows are the file's */
+			      (nav == UI_NAV_UNFOLD && want[i] == S15_SCR_OS_FILE), "style %u: screen %u not reached", nav, want[i]);
 	}
 }
 
@@ -481,7 +500,7 @@ static void test_holds(void)
 	static struct unit u, c;
 	static const unsigned other[] = { M1, M3, K1, K4, D5, D8, 0x0E, 0x37 };
 
-	for (unsigned nav = UI_NAV_PAGES; nav <= UI_NAV_KNOB; nav++) {
+	for (unsigned nav = UI_NAV_PAGES; nav <= UI_NAV_UNFOLD; nav++) {
 		unsigned k;
 
 		begin(&u, (enum ui_nav)nav);
@@ -530,6 +549,76 @@ static void test_holds(void)
 		render(&c, &disp_a);
 		key(&c, k, false);
 		CHECK(c.r.clears == 1u && c.m.screen == S15_SCR_RESULT, "once");
+	}
+}
+
+/* The upgrade's selection, keyed as the board routes keys to it: the view's
+ * through emit(), the number keys beside it. */
+static struct s15_select sel;
+static struct s15_select_info sel_info;
+static struct unit sel_u;
+
+static void sel_emit(void *c, unsigned k, bool down)
+{
+	(void)c;
+	s15_select_key(&sel, k, down, sel_u.now);
+	s15_up_select(&sel_u.m, &sel_info, &sel, sel_u.now);
+}
+
+static void sel_key(struct unit *u, unsigned k, bool down)
+{
+	if (!ui_view_takes(&u->v, k))
+		sel_emit(NULL, k, down);
+	key(u, k, down);
+	render(u, &disp_a);
+}
+
+static void test_select(void)
+{
+	struct unit *u = &sel_u;
+
+	for (unsigned i = 0; i < S15_STEP_COUNT; i++) {
+		sel_info.row[i].kind = S15_ROW_PICK;
+		sel_info.row[i].installed = "1.0.0";
+		sel_info.row[i].package = "1.0.1";
+	}
+	sel_info.slot = 1;
+	sel_info.valid = true;
+	for (unsigned nav = UI_NAV_PAGES; nav <= UI_NAV_UNFOLD; nav++) {
+		unsigned k;
+
+		begin(u, (enum ui_nav)nav);
+		press(u, M2);
+		press(u, control(u, 1, 1));
+		CHECK(u->m.screen == S15_SCR_UPGRADE, "style %u: upgrade", nav);
+		s15_up_released(&u->m, 1000);
+		s15_up_tick(&u->m, 3000);
+		s15_up_phase(&u->m, S15_PH_EXTRACT_FIRMWARE);
+		s15_select_open(&sel, &wb_device_opxy, 0x3Fu, NULL, u->now);
+		s15_up_select(&u->m, &sel_info, &sel, u->now);
+		ui_view_set_emit(&u->v, sel_emit, NULL);
+		ui_view_set_select(&u->v, &sel);
+		render(u, &disp_a);
+		for (unsigned d = 2; d <= 7u; d++) {
+			CHECK(item(&u->v, d) != NULL && item(&u->v, d)->value == UI_VAL_PICK,
+			      "style %u: row %u a pick", nav, d);
+			k = control(u, d, 1);
+			sel_key(u, k, true);
+			sel_key(u, k, false);
+			CHECK(item(&u->v, d) != NULL && item(&u->v, d)->on, "style %u: %u picked",
+			      nav, d);
+		}
+		k = control(u, 1, 3);
+		sel_key(u, k, true);
+		CHECK(sel.holding && ui_view_sheet(&u->v) == 1u, "style %u: Install held", nav);
+		u->now += 3000;
+		sel_key(u, k, false);
+		CHECK(s15_select_tick(&sel, u->now) == S15_SELECT_WAIT && !sel.holding &&
+		      ui_view_sheet(&u->v) == 0u, "style %u: let go", nav);
+		sel_key(u, k, true);
+		u->now += S15_HOLD_MS;
+		CHECK(s15_select_tick(&sel, u->now) == S15_SELECT_INSTALL, "style %u: held", nav);
+		sel_key(u, k, false);
 	}
 }
 
@@ -695,6 +784,400 @@ static void test_knob(void)
 	CHECK(u.m.activity == S15_ACT_RUN && !u.v.rail, "and nothing leaves it");
 }
 
+/* ---- Unfold: S-15.227 ------------------------------------------------ */
+
+#define KID UI_VIEW_KID
+
+/* Knob 2 to the row of that digit, by detents. */
+static void row(struct unit *u, unsigned d)
+{
+	CHECK(control(u, d, 2) != WB_KEY_NONE, "a row of 0x%02x", d);
+}
+
+static void test_unfold(void)
+{
+	static struct unit u, c;
+	unsigned saves;
+
+	begin(&u, UI_NAV_UNFOLD);
+	/* knob 1 turns the tabs and stops at both ends */
+	ui_view_turn(&u.v, 1, -1);
+	CHECK(ui_view_tab(&u.v) == UI_TAB_BOOT && ui_view_selected(&u.v) == 7u, "Boot");
+	ui_view_turn(&u.v, 1, 2);
+	CHECK(u.m.screen == S15_SCR_SETTINGS && u.v.sel == 0u, "Settings, its first row");
+	/* Display opens in place, and closes again */
+	row(&u, 3);
+	press(&u, K1);
+	render(&u, &disp_a);
+	CHECK(u.m.screen == S15_SCR_DISPLAY && unfolded(&u) && u.v.top &&
+	      ui_view_selected(&u.v) == 3u, "Display open, its row kept");
+	CHECK(item(&u.v, KID | 1u) != NULL && item(&u.v, KID | 7u) != NULL && item(&u.v, 4) != NULL &&
+	      item(&u.v, 5) != NULL, "between the page's rows");
+	c = u;
+	wire(&c);
+	press(&c, K2);
+	CHECK(c.m.screen == S15_SCR_SETTINGS && item(&c.v, KID | 1u) == NULL, "closed");
+	/* one at a time */
+	c = u;
+	wire(&c);
+	row(&c, 4);
+	press(&c, K3);
+	CHECK(c.m.screen == S15_SCR_POWER && unfolded(&c) && ui_view_selected(&c.v) == 4u &&
+	      item(&c.v, KID | 3u) == NULL, "Power open, Display closed");
+	/* a row of the page with Display open: one save, and it stays open */
+	c = u;
+	wire(&c);
+	row(&c, 7);
+	saves = c.r.saves;
+	press(&c, K1);
+	CHECK(c.r.saves == saves + 1u && !c.m.host_link && c.m.screen == S15_SCR_DISPLAY &&
+	      unfolded(&c) && ui_view_selected(&c.v) == 7u, "Host link off, Display still open");
+	ui_view_turn(&c.v, 3, 1);
+	CHECK(c.r.saves == saves + 2u && c.m.host_link, "a turn: on, at once");
+	ui_view_turn(&c.v, 3, 1);
+	CHECK(c.r.saves == saves + 2u, "on already");
+	/* a number key is the open screen's; 8 closes it */
+	c = u;
+	wire(&c);
+	row(&c, KID | 5u);
+	press(&c, D8);
+	CHECK(c.m.screen == S15_SCR_SETTINGS && ui_view_selected(&c.v) == 3u, "8: closed, its row");
+	/* a tab turned with it open */
+	c = u;
+	wire(&c);
+	ui_view_turn(&c.v, 1, 1);
+	CHECK(c.m.screen == S15_SCR_SYSTEM && c.v.sel == 0u, "System");
+	press(&c, M3);
+	CHECK(c.m.screen == S15_SCR_SETTINGS && !unfolded(&c), "back: nothing open");
+	/* a screen below an open one and back to its row */
+	c = u;
+	wire(&c);
+	row(&c, KID | 6u);
+	press(&c, K2);
+	CHECK(c.m.screen == S15_SCR_LOGO && !c.v.top && item(&c.v, 8) != NULL, "the logo's screen");
+	row(&c, 8);
+	press(&c, K2);
+	CHECK(c.m.screen == S15_SCR_DISPLAY && unfolded(&c) &&
+	      ui_view_selected(&c.v) == (KID | 6u), "back on its row");
+	press(&c, K2);
+	press(&c, M1);
+	CHECK(c.m.screen == S15_SCR_MAIN && ui_view_tab(&c.v) == UI_TAB_BOOT, "M1 from below");
+	/* protected writes: a turn never turns it on, a click opens its hold */
+	c = u;
+	wire(&c);
+	row(&c, 2);
+	ui_view_turn(&c.v, 3, 1);
+	CHECK(c.m.screen == S15_SCR_DISPLAY && !c.m.option_on, "no turn on");
+	press(&c, K4);
+	CHECK(c.m.screen == S15_SCR_OPTION && !c.m.option_on, "its screen");
+	(void)control(&c, 2, 2);
+	key(&c, K2, true);
+	later(&c, 4900);
+	CHECK(!c.m.option_on, "not before 5 s");
+	later(&c, 200);
+	key(&c, K2, false);
+	CHECK(c.m.option_on, "held");
+	while (c.m.screen != S15_SCR_SETTINGS && c.m.screen != S15_SCR_MAIN)
+		press(&c, D8);
+	row(&c, 2);
+	ui_view_turn(&c.v, 4, -1);
+	CHECK(!c.m.option_on && c.r.option_off == 1u, "a turn turns it off");
+	/* the style taken while Display shows */
+	begin(&u, UI_NAV_TABS);
+	digits(&u, "23");
+	CHECK(s15_menu_opt_set(&u.m, S15_OPT_NAV, UI_NAV_UNFOLD), "taken");
+	ui_view_sync(&u.v);
+	render(&u, &disp_a);
+	CHECK(u.m.nav == UI_NAV_UNFOLD && u.m.screen == S15_SCR_DISPLAY && unfolded(&u) &&
+	      ui_view_selected(&u.v) == (KID | 1u), "in place, on Navigation");
+}
+
+/* A setting turned is saved once, whichever way it is left. */
+static void test_unfold_values(void)
+{
+	static struct unit u, c;
+	unsigned saves;
+
+	begin(&u, UI_NAV_UNFOLD);
+	press(&u, M3);
+	row(&u, 3);
+	press(&u, K1);
+	render(&u, &disp_a);
+	row(&u, KID | 3u);
+	saves = u.r.saves;
+	for (unsigned i = 0; i < 6u; i++) {
+		ui_view_turn(&u.v, 3, 1);
+		later(&u, 100);
+	}
+	CHECK(u.r.saves == saves && u.v.scheme == (enum ui_scheme)(u.m.scheme + 6u), "shown only");
+	for (unsigned way = 0; way < 8u; way++) {
+		const unsigned want = u.m.scheme + 6u;
+
+		c = u;
+		wire(&c);
+		switch (way) {
+		case 0: later(&c, 599); CHECK(c.r.saves == saves, "699 ms"); later(&c, 1); break;
+		case 1: press(&c, K3); break;
+		case 2: ui_view_turn(&c.v, 2, 1); break;
+		case 3: ui_view_turn(&c.v, 1, 1); break;
+		case 4: press(&c, M1); break;
+		case 5: press(&c, 0x37); break;
+		case 6: press(&c, D8); break;
+		default: ui_view_turn(&c.v, 2, -9); break;
+		}
+		CHECK(c.r.saves == saves + 1u && c.m.scheme == want &&
+		      c.v.scheme == (enum ui_scheme)want, "way %u: %u saves, scheme %u", way,
+		      c.r.saves - saves, c.m.scheme);
+		later(&c, 5000);
+		CHECK(c.r.saves == saves + 1u, "way %u: once", way);
+	}
+	/* back where it was: nothing to save */
+	ui_view_turn(&u.v, 4, -6);
+	later(&u, 5000);
+	CHECK(u.r.saves == saves, "turned back");
+	/* the navigation style: by a click alone */
+	row(&u, KID | 1u);
+	ui_view_turn(&u.v, 3, -4);
+	later(&u, 5000);
+	CHECK(u.r.saves == saves && u.m.nav == UI_NAV_UNFOLD, "no time takes it");
+	c = u;
+	wire(&c);
+	ui_view_turn(&c.v, 2, 1);
+	later(&c, 5000);
+	CHECK(c.r.saves == saves && c.m.nav == UI_NAV_UNFOLD, "left: dropped");
+	press(&u, K3);
+	CHECK(u.r.saves == saves + 1u && u.m.nav == UI_NAV_TABS && u.m.screen == S15_SCR_DISPLAY,
+	      "a click takes it");
+	/* a page's setting with a screen open: one save, still open */
+	begin(&u, UI_NAV_UNFOLD);
+	press(&u, M3);
+	row(&u, 4);
+	press(&u, K1);
+	render(&u, &disp_a);
+	row(&u, 5);
+	saves = u.r.saves;
+	{
+		const bool was = u.m.mtp_macos;
+
+		ui_view_turn(&u.v, 3, was ? -1 : 1);
+		ui_view_turn(&u.v, 3, was ? 1 : -1);
+		ui_view_turn(&u.v, 3, was ? -1 : 1);
+		CHECK(u.r.saves == saves || u.m.mtp_macos != was, "MTP target turned");
+		later(&u, 700);
+		later(&u, 700);
+		CHECK(u.r.saves <= saves + 1u && u.m.screen == S15_SCR_POWER && unfolded(&u) &&
+		      ui_view_selected(&u.v) == 5u, "once, Power still open");
+	}
+}
+
+static enum s15_once e_once(void *c, struct s15_os_file *f)
+{
+	(void)c;
+	(void)f;
+	return S15_ONCE_STARTED;
+}
+
+/* An OS file's actions in its row, its own screen never seen. */
+static void test_unfold_files(void)
+{
+	static struct unit u, c;
+
+	begin(&u, UI_NAV_UNFOLD);
+	row(&u, UI_VIEW_FILE + 1u);
+	c = u;
+	wire(&c);
+	press(&c, K2);
+	/* not started: the file's screen, the reason over its items */
+	CHECK(c.m.screen == S15_SCR_OS_FILE && c.v.page == S15_SCR_OS_FILE && !c.v.top &&
+	      c.v.row[2].style == S15_ST_ERROR && c.v.item[0] > 2u, "Boot once: why not");
+	(void)control(&c, 8, 2);
+	press(&c, K1);
+	CHECK(c.m.screen == S15_SCR_MAIN && ui_view_selected(&c.v) == UI_VIEW_FILE + 1u, "and back");
+	c.env.os_once_check = e_once;
+	c.env.os_once = e_none;
+	press(&c, K2);
+	CHECK(c.m.screen == S15_SCR_STARTING && c.v.no_keys, "Boot once at once");
+	/* opened and left again before a frame: nothing stays of it */
+	c = u;
+	wire(&c);
+	press(&c, D8);
+	digits(&c, "33");
+	render(&c, &disp_a);
+	CHECK(!c.v.top && c.v.row[0].style == S15_ST_ERROR && c.v.scroll_to == 0, "in view");
+	/* the same of the Developer menu: its own screen while it says why */
+	c = u;
+	wire(&c);
+	row(&c, 3);
+	press(&c, K1);
+	render(&c, &disp_a);
+	CHECK(c.m.screen == S15_SCR_FACTORY && unfolded(&c), "the Developer menu open");
+	row(&c, KID | 3u);
+	press(&c, K1);
+	CHECK(c.m.screen == S15_SCR_FACTORY && !unfolded(&c) && !c.v.top, "why not");
+	render(&c, &disp_a);
+	CHECK(c.v.row[0].style == S15_ST_ERROR && c.v.scroll_to == 0, "the reason in view");
+	(void)control(&c, 8, 2);
+	press(&c, K1);
+	CHECK(c.m.screen == S15_SCR_MAIN && !unfolded(&c), "and back to Boot");
+	for (unsigned a = 1; a <= 2u; a++) {
+		ui_view_turn(&u.v, 3, 1);
+		c = u;
+		wire(&c);
+		key(&c, K4, true);
+		CHECK(c.m.screen == S15_SCR_OS_FILE && c.v.page == S15_SCR_MAIN && c.v.top &&
+		      c.m.armed == (a == 1u ? S15_ARM_OS_INSTALL : S15_ARM_OS_REMOVE) &&
+		      ui_view_sheet(&c.v) == a + 1u && c.m.osf_at == 1u, "action %u held", a);
+		for (unsigned t = 0; t < 40u; t++) {
+			later(&c, 100);
+			render(&c, &disp_a);
+			CHECK(c.v.page == S15_SCR_MAIN, "Boot under the sheet");
+		}
+		for (unsigned way = 0; way < 5u; way++) {
+			static struct unit e;
+
+			e = c;
+			wire(&e);
+			switch (way) {
+			case 0: key(&e, K4, false); break;
+			case 1: ui_view_turn(&e.v, 2, 1); break;
+			case 2: key(&e, D8, true); break;
+			case 3: key(&e, 0x0E, true); break;
+			default: key(&e, M2, true); break;
+			}
+			later(&e, 6000);
+			CHECK(e.m.screen == S15_SCR_MAIN && e.m.armed == S15_ARM_NONE &&
+			      e.r.osw == 0u && e.r.removes == 0u && ui_view_sheet(&e.v) == 0u &&
+			      ui_view_selected(&e.v) == UI_VIEW_FILE + 1u &&
+			      ui_view_tab(&e.v) == UI_TAB_BOOT, "way %u: canceled", way);
+			key(&e, D8, false);
+			CHECK(e.m.screen == S15_SCR_MAIN, "way %u: and let go", way);
+		}
+		later(&c, 1100);
+		key(&c, K4, false);
+		CHECK(c.r.osw == (a == 1u ? 1u : 0u) && c.r.removes == (a == 1u ? 0u : 1u) &&
+		      c.m.screen != S15_SCR_OS_FILE && !c.v.top, "action %u done, its screen", a);
+	}
+	/* an act under way that cannot be left */
+	begin(&u, UI_NAV_UNFOLD);
+	press(&u, M2);
+	press(&u, K1);
+	s15_up_run_start(&u.m, S15_RUN_FIRMWARE, "1.2.0", NULL, false, false);
+	s15_up_step_start(&u.m, S15_STEP_OS);
+	ui_view_sync(&u.v);
+	render(&u, &disp_a);
+	CHECK(u.v.nitems == 0u, "no Back while it runs");
+	press(&u, M1);
+	ui_view_turn(&u.v, 1, 1);
+	press(&u, K2);
+	CHECK(u.m.activity == S15_ACT_RUN, "and nothing leaves it");
+}
+
+/* ---- any keys at all, in every style ---------------------------------- */
+
+static uint32_t seed;
+
+static unsigned rnd(unsigned n)
+{
+	seed ^= seed << 13;
+	seed ^= seed >> 17;
+	seed ^= seed << 5;
+	return seed % n;
+}
+
+/* What only a hold may do. */
+static unsigned held_acts(const struct unit *u)
+{
+	return u->r.clears + u->r.format + u->r.removes + u->r.option_on;
+}
+
+static void test_random(void)
+{
+	static struct unit u;
+	static const unsigned keys[] = { M1, M2, M3, M4, K1, K2, K3, K4, 0x0E, 0x0F, 0x10, 0x11,
+					 D5, 0x13, 0x14, D8, 0x37 };
+	enum { NK = sizeof keys / sizeof keys[0] };
+	unsigned holds = 0, armed = 0, styles = 0;
+
+	for (unsigned run = 0; run < 150u; run++) {
+		bool down[NK] = { false };
+		unsigned last = NK;	/* the last key that went down */
+		uint32_t since = 0;	/* the last down or turn */
+
+		seed = 0x9E3779B9u * (run + 1u);
+		nav_now = run % UI_NAV_COUNT;
+		size_now = run / 5u % 3u;
+		compact_now = run % 2u != 0u;
+		setup(&u, 3);
+		nav_now = UI_NAV_TABS;
+		size_now = 0;
+		compact_now = false;
+		u.r.files = rnd(8);
+		u.r.no_files = u.r.files == 0u;
+		start(&u);
+		for (unsigned op = 0; op < 400u; op++) {
+			const unsigned acts = held_acts(&u);
+			const unsigned what = u.m.armed != S15_ARM_NONE && rnd(3) == 0u ?
+						      14u : rnd(20);
+			const enum s15_arm was = u.m.armed;
+			const unsigned osw = u.r.osw;
+			bool any = false;
+
+			if (what < 9u) {
+				const unsigned k = rnd(NK);
+
+				down[k] = !down[k];
+				if (down[k]) {
+					last = k;
+					since = u.now;
+				}
+				key(&u, keys[k], down[k]);
+				if (down[k] && rnd(3) != 0u) {
+					down[k] = false;
+					key(&u, keys[k], false);
+				}
+			} else if (what < 14u) {
+				ui_view_turn(&u.v, 1u + rnd(4), (int)rnd(7) - 3);
+				since = u.now;
+			} else if (what == 14u) {
+				/* a hold to its end */
+				for (unsigned i = 0; i < 6u; i++)
+					later(&u, 1000);
+			} else {
+				later(&u, 1u + rnd(900));
+			}
+			if (rnd(2) != 0u)
+				render(&u, &disp_a);
+			ui_view_sync(&u.v);
+			for (unsigned k = 0; k < NK; k++)
+				any = any || down[k];
+			if (held_acts(&u) != acts || (was == S15_ARM_OS_INSTALL && u.r.osw != osw)) {
+				holds++;
+				CHECK(last < NK && down[last] && u.now - since >= S15_HOLD_MS,
+				      "run %u op %u: acted %u ms after the last input", run, op,
+				      (unsigned)(u.now - since));
+			}
+			CHECK(u.m.armed == S15_ARM_NONE || any, "run %u op %u: armed, no key down",
+			      run, op);
+			armed += u.m.armed != S15_ARM_NONE ? 1u : 0u;
+			styles |= 1u << u.m.nav;
+			if (u.v.passthrough)
+				continue;
+			CHECK(u.v.nrows <= UI_VIEW_ROWS && u.v.nitems <= u.v.nrows &&
+			      (u.v.nitems == 0u || u.v.sel < u.v.nitems), "run %u op %u: rows", run, op);
+			for (unsigned i = 0; i < u.v.nitems; i++)
+				CHECK(u.v.item[i] < u.v.nrows &&
+				      u.v.row[u.v.item[i]].kind == UI_ROW_ITEM, "an item");
+			CHECK(u.v.sheet == 0u || u.m.armed != S15_ARM_NONE || !u.v.sheet_armed,
+			      "run %u op %u: a sheet with no hold", run, op);
+			CHECK(u.v.fold.run == 0u || u.m.armed != S15_ARM_NONE,
+			      "run %u op %u: a file's screen left unseen", run, op);
+			CHECK(!u.v.fold.keep, "run %u op %u: within an act", run, op);
+		}
+	}
+	CHECK(holds >= 20u && armed >= 50u && styles == 31u, "%u holds, %u armed, styles 0x%x",
+	      holds, armed, styles);
+}
+
 int main(void)
 {
 	wb_display_init(&disp_a, fb_a);
@@ -707,8 +1190,13 @@ int main(void)
 	test_buttons_emit();
 	test_walk();
 	test_holds();
+	test_select();
 	test_pages_boot();
 	test_pages_keys();
 	test_knob();
+	test_unfold();
+	test_unfold_values();
+	test_unfold_files();
+	test_random();
 	return check_done("test_ui_nav");
 }

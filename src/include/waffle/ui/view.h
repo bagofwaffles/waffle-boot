@@ -41,6 +41,8 @@ enum ui_tab {
 	UI_TAB_COUNT
 };
 
+struct uv_entry;	/* src/core/ui/view_priv.h */
+
 /* A row of the model. */
 enum ui_row_kind {
 	UI_ROW_ITEM,		/* selectable: its digit's key */
@@ -58,11 +60,15 @@ enum ui_value {
 	UI_VAL_PICK		/* the selection's Yes or No */
 };
 
-/* the main screen's rows and its OS files' section (S-15.213) */
-#define UI_VIEW_ROWS (S15_ROWS + 3u + S15_OS_FILES_MAX)
+/* the main screen's rows and its OS files' section (S-15.213); and with
+ * them a screen's unfolded between (S-15.227) */
+#define UI_VIEW_UNDER (S15_ROWS + S15_OS_FILES_MAX)
+#define UI_VIEW_ROWS (UI_VIEW_UNDER + S15_ROWS + 3u)
 /* An OS file's row on the main screen: this and its list place as its
  * digit, past the keys' 1 to 8. */
 #define UI_VIEW_FILE 9u
+/* In a row's digit: of the screen unfolded, not of the page it is in. */
+#define UI_VIEW_KID 0x40u
 #define UI_VIEW_HELP 112u
 #define UI_VIEW_SOFT_TEXT 24u
 #define UI_VIEW_SCREENS 32u	/* s15_screen values, and the Install page */
@@ -78,12 +84,14 @@ struct ui_row {
 	bool on;		/* a switch on, a pick at Yes */
 	bool care;		/* the value in the danger color */
 	bool back;		/* the way back, in a style without soft keys */
+	uint8_t in;		/* how far it is set in, in pixels */
 	bool turn;		/* knob 2 may flip a switch or step a value */
 	const char *section;	/* a heading over it, or NULL */
 	/* an item: label, tab, hint (no digit, no hold suffix); content:
 	 * the console row's text, a keys row's spans taken out */
 	char text[S15_LINE + 1u];
 	const char *help;	/* the table's line for it; NULL: a hold's is its hint */
+	const struct uv_entry *entry;	/* what the view's table says of it, or NULL */
 };
 
 /* The pickers over the Display screen. */
@@ -134,6 +142,25 @@ struct ui_view_held {
 };
 
 struct uv_style;	/* src/core/ui/view_priv.h */
+
+/* The Unfold style's own (S-15.227). */
+struct ui_fold {
+	/* the page a screen unfolds in, as the menu last showed it */
+	struct ui_row under[UI_VIEW_UNDER];
+	uint8_t nunder;		/* 0: none kept */
+	uint8_t page;
+	uint8_t open;		/* its row's digit that stands open, 0 for none */
+	uint8_t want;		/* the row to select as the next one opens, 0: its own */
+	uint8_t look;		/* the look the rows were last built in */
+	bool keep;		/* the menu goes up and down again within one act */
+	/* the OS file's row turned to an action, and the action (0 to 2) */
+	uint8_t file, choice;
+	uint8_t run;		/* a file's hold under way: its digit on the file's screen */
+	/* a setting turned to another choice, not saved yet */
+	bool pend;
+	uint8_t opt, at, was;	/* enum s15_opt, the choice, the one in force */
+	uint32_t pend_ms;	/* the last turn */
+};
 
 /* Where the view's keys go: s15_menu_event() on its menu unless set. */
 typedef void (*ui_view_emit_fn)(void *ctx, unsigned key, bool down);
@@ -196,6 +223,7 @@ struct ui_view {
 	 * held at scroll_req, the selection kept, until the selection moves */
 	bool scroll_free;
 	int scroll_req;
+	unsigned lift;			/* the row to bring to the top next, plus 1 */
 	bool at_top;			/* the first frame of a screen that opens at its top */
 	/* the last frame's list, for the knobs: each row's top and height,
 	 * the list's height, the room for it and a knob step's scroll */
@@ -216,6 +244,7 @@ struct ui_view {
 	bool digits;
 
 	bool rail;			/* One knob: the knobs are on the sections */
+	struct ui_fold fold;
 
 	/* enum ui_pick: the picker over the Display screen; the scheme's shows
 	 * the scheme selected until it is kept or left */

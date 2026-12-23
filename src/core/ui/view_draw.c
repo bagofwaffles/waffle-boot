@@ -247,7 +247,7 @@ static bool prose(const struct uv_list *l, const struct ui_row *r, enum ui_face 
 		  const char **s, size_t *n)
 {
 	*f = UI_FACE_BODY;
-	*x = l->x_text;
+	*x = l->x_text + r->in;
 	*s = r->text;
 	*n = wb_strlen(r->text);
 	switch (r->style) {
@@ -435,7 +435,7 @@ int uv_value_text(struct ui_gfx *g, const struct ui_palette *p, const struct ui_
 }
 
 /* A section's heading, and a lower screen's title: capitals, a rule after. */
-static void heading(struct ui_gfx *g, const struct ui_palette *p, const char *s, int y, int h)
+void uv_heading(struct ui_gfx *g, const struct ui_palette *p, const char *s, int y, int h)
 {
 	char up[32];
 	size_t n = wb_strlen(s);
@@ -492,7 +492,7 @@ static bool percent(const char *s, size_t n, unsigned *p)
 static void step(struct ui_gfx *g, const struct ui_palette *p, const struct uv_list *l,
 		 const struct ui_row *r, int cy, int h)
 {
-	const int xt = l->x_text, xs = l->x_status;
+	const int xt = l->x_text + r->in, xs = l->x_status;
 	const char *s = r->text;
 	const size_t n = wb_strlen(s), l0 = uv_part(s, n, 0);
 	const char *st = l0 < n ? s + l0 + 1u : "";
@@ -543,7 +543,8 @@ static void step(struct ui_gfx *g, const struct ui_palette *p, const struct uv_l
 static void kv(struct ui_gfx *g, const struct ui_palette *p, const struct uv_list *l,
 	       const struct ui_row *r, int cy, int h)
 {
-	const int col[5] = { l->kv[0], l->kv[1], l->kv[2], l->kv[3], l->xe };
+	const int col[5] = { l->kv[0] + r->in, l->kv[1] + r->in, l->kv[2] + r->in,
+			     l->kv[3] + r->in, l->xe };
 	const char *s = r->text;
 	const size_t n = wb_strlen(s);
 	size_t at = 0;
@@ -558,7 +559,8 @@ static void kv(struct ui_gfx *g, const struct ui_palette *p, const struct uv_lis
 		const int right = k == 1u && parts <= 2u ? col[4] : col[k + 1u] - 8;
 		const struct ui_rect was = uv_clip_in(g, col[k], cy - h / 2, right - col[k], h);
 
-		(void)uv_text_fit(g, col[k], cy, k % 2u == 0u ? UI_FACE_SMALL : UI_FACE_BODY,
+		(void)uv_text_fit(g, col[k], cy,
+			       k % 2u == 0u || l->small_kv ? UI_FACE_SMALL : UI_FACE_BODY,
 			       s + at, pn, right - col[k], k % 2u == 0u ? p->dim : p->text);
 		g->clip = was;
 		at += pn + 1u;
@@ -598,10 +600,10 @@ static void content(struct ui_gfx *g, const struct ui_palette *p, const struct u
 			c = p->dim;
 		} else if (r->style == S15_ST_OK) {
 			c = p->ok;
-			ui_icon(g, UI_ICON_CHECK, l->x_text, first - 6, c);
+			ui_icon(g, UI_ICON_CHECK, l->x_text + r->in, first - 6, c);
 		} else if (r->style == S15_ST_WARN || r->style == S15_ST_ERROR) {
 			c = r->style == S15_ST_WARN ? p->acc : p->danger;
-			ui_icon(g, UI_ICON_WARNING, l->x_text, first - 6, c);
+			ui_icon(g, UI_ICON_WARNING, l->x_text + r->in, first - 6, c);
 		}
 		text_row(g, l, f, x, y, s, n, c);
 		return;
@@ -661,6 +663,8 @@ static int scroll_target(struct ui_view *v, const struct uv_list *l, const int t
 		const int b = v->sel + 1u == v->nitems && total - it <= view ? total :
 									       top[r] + h[r];
 
+		if (v->lift != 0u && v->lift <= v->nrows)
+			target = item_top(v, l, top, v->lift - 1u);
 		if (v->at_top && b > view) {
 			/* a new screen's facts first, its items below them */
 			v->scroll_free = true;
@@ -686,6 +690,7 @@ static int scroll_target(struct ui_view *v, const struct uv_list *l, const int t
 		target = total - view;
 	}
 	v->at_top = false;
+	v->lift = 0;
 	if (target > total - view)
 		target = total - view;
 	return target < 0 ? 0 : target;
@@ -703,7 +708,7 @@ static void draw_rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palet
 		if (y > l->y1 || y + h[i] < l->y0 - l->m.sec)
 			continue;
 		if (r->section != NULL)
-			heading(g, p, r->section, y - l->m.sec, l->m.sec);
+			uv_heading(g, p, r->section, y - l->m.sec, l->m.sec);
 		if (r->kind == UI_ROW_ITEM)
 			l->item(v, g, p, l, r, y, i == sel);
 		else if (r->kind == UI_ROW_TEXT)
@@ -795,7 +800,7 @@ static void list_of(const struct uv_metrics *mt, struct uv_list *l)
 	l->m = *mt;
 }
 
-static void tab_bar(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p)
+void uv_tab_bar(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p)
 {
 	const int x = ui_tween_at(&v->t_tab, v->now);
 	const int cy = BAR_Y + (g->height - BAR_Y) / 2 + 1;
@@ -965,10 +970,10 @@ void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 	l.y1 = rows_bottom(v, &f.g);
 	uv_rows(v, &f.g, &f.p, &l);
 	if (!v->top)
-		heading(&f.g, &f.p, v->pick == UI_PICK_SCHEME ? "Color scheme" :
-				    v->pick == UI_PICK_NAV ? "Navigation" :
-				    f.f.title != NULL ? f.f.title : "",
-			f.f.option_on ? f.m.notice : 0, f.m.sec);
+		uv_heading(&f.g, &f.p, v->pick == UI_PICK_SCHEME ? "Color scheme" :
+				       v->pick == UI_PICK_NAV ? "Navigation" :
+				       f.f.title != NULL ? f.f.title : "",
+			   f.f.option_on ? f.m.notice : 0, f.m.sec);
 	if (f.f.option_on)
 		uv_notice(&f.g, &f.p, &f.m, 8, 464);
 	if (f.e > 0) {
@@ -982,7 +987,7 @@ void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 		soft_bar(v, &f.g, &f.full, k);
 		uv_sheet(v, &f.g, &f.full, &f.m, f.e, 20, 440);
 	} else if (v->top) {
-		tab_bar(v, &f.g, &f.full);
+		uv_tab_bar(v, &f.g, &f.full);
 	} else if (has_bar(v)) {
 		soft_bar(v, &f.g, &f.full, v->soft);
 	}

@@ -426,6 +426,48 @@ static int vshot(const char *dir, const char *name)
 	return write_raw(dir, name);
 }
 
+/* The upgrade's selection open, a package for every row. */
+static void vselect(void)
+{
+	static struct s15_select_info info;
+	static struct s15_select sel;
+	static const char *const have[S15_STEP_COUNT] = {
+		[S15_STEP_OS] = "1.1.4", [S15_STEP_BLE] = "0.9.2",
+		[S15_STEP_KEYBOARD] = "0.4.1",
+	};
+	static const char *const pkg[S15_STEP_COUNT] = {
+		[S15_STEP_CONTENT] = "Bass Essentials", [S15_STEP_OS] = "1.1.5",
+		[S15_STEP_BLE] = "0.9.3", [S15_STEP_BLE_BOOTLOADER] = "2.0.1",
+		[S15_STEP_KEYBOARD] = "0.4.2",
+	};
+
+	for (unsigned i = 0; i < S15_STEP_COUNT; i++) {
+		info.row[i].kind = S15_ROW_PICK;
+		info.row[i].installed = have[i];
+		info.row[i].package = pkg[i];
+	}
+	info.row[S15_STEP_BOOTLOADER].installed = ver;
+	info.row[S15_STEP_BOOTLOADER].package = ver_next;
+	info.slot = 1;
+	info.valid = true;
+	setup(); vstart(UI_SCHEME_AMBER);
+	vpress(0x07);
+	if (view_nav == UI_NAV_PAGES)
+		vpress(0x0E);
+	else
+		vpress(0x0A);
+	s15_up_released(&menu, 100000);
+	s15_up_tick(&menu, 102000);
+	s15_up_phase(&menu, S15_PH_EXTRACT_FIRMWARE);
+	now_ms = 0;
+	s15_select_open(&sel, &wb_device_opxy, (uint8_t)(S15_SELECT_BIT(S15_STEP_OS) |
+				S15_SELECT_BIT(S15_STEP_CONTENT)), NULL, now_ms);
+	s15_up_select(&menu, &info, &sel, now_ms);
+	view_sel = &sel;
+	view_info = &info;
+	ui_view_set_select(&view, &sel);
+}
+
 static int view_shots(const char *d)
 {
 	static const struct {
@@ -605,54 +647,19 @@ static int view_shots(const char *d)
 	bad |= vshot(d, "view-upgrade-done");
 
 	/* the selection, protected writes on: the rows, two picked */
-	{
-		static struct s15_select_info info;
-		static struct s15_select sel;
-		static const char *const have[S15_STEP_COUNT] = {
-			[S15_STEP_OS] = "1.1.4", [S15_STEP_BLE] = "0.9.2",
-			[S15_STEP_KEYBOARD] = "0.4.1",
-		};
-		static const char *const pkg[S15_STEP_COUNT] = {
-			[S15_STEP_CONTENT] = "Bass Essentials", [S15_STEP_OS] = "1.1.5",
-			[S15_STEP_BLE] = "0.9.3", [S15_STEP_BLE_BOOTLOADER] = "2.0.1",
-			[S15_STEP_KEYBOARD] = "0.4.2",
-		};
-
-		for (unsigned i = 0; i < S15_STEP_COUNT; i++) {
-			info.row[i].kind = S15_ROW_PICK;
-			info.row[i].installed = have[i];
-			info.row[i].package = pkg[i];
-		}
-		info.row[S15_STEP_BOOTLOADER].installed = ver;
-		info.row[S15_STEP_BOOTLOADER].package = ver_next;
-		info.slot = 1;
-		info.valid = true;
-		setup(); vstart(A);
-		vpress(0x07);
-		vpress(0x0A);
-		s15_up_released(&menu, 100000);
-		s15_up_tick(&menu, 102000);
-		s15_up_phase(&menu, S15_PH_EXTRACT_FIRMWARE);
-		now_ms = 0;
-		s15_select_open(&sel, &wb_device_opxy, (uint8_t)(S15_SELECT_BIT(S15_STEP_OS) |
-					S15_SELECT_BIT(S15_STEP_CONTENT)), NULL, now_ms);
-		s15_up_select(&menu, &info, &sel, now_ms);
-		view_sel = &sel;
-		view_info = &info;
-		ui_view_set_select(&view, &sel);
-		bad |= vshot(d, "view-upgrade-select");
-		vto(2);
-		vpress(0x0A);
-		vto(3);
-		vpress(0x0A);
-		vto(1);
-		ui_view_key(&view, 0x09, true);	/* Select held: Install */
-		now_ms += 2000u;
-		s15_up_select(&menu, &info, &sel, now_ms);
-		bad |= vshot(d, "view-upgrade-held");
-		ui_view_key(&view, 0x09, false);
-		view_sel = NULL;
-	}
+	vselect();
+	bad |= vshot(d, "view-upgrade-select");
+	vto(2);
+	vpress(0x0A);
+	vto(3);
+	vpress(0x0A);
+	vto(1);
+	ui_view_key(&view, 0x09, true);	/* Select held: Install */
+	now_ms += 2000u;
+	s15_up_select(&menu, view_info, view_sel, now_ms);
+	bad |= vshot(d, "view-upgrade-held");
+	ui_view_key(&view, 0x09, false);
+	view_sel = NULL;
 
 	/* Continue to the OS: the starting screen, no key */
 	setup(); vstart(A);
@@ -687,9 +694,7 @@ static int nav_shots(const char *d, enum ui_nav nav, const char *style)
 	setup(); vstart(UI_SCHEME_GLACIER);
 	bad |= vshot(d, NAME("boot-glacier"));
 	setup(); vstart(UI_SCHEME_AMBER);
-	go("2");
-	bad |= vshot(d, NAME("settings"));
-	go("3");
+	go("23");
 	bad |= vshot(d, NAME("display"));
 	setup(); npacks = 3; vstart(UI_SCHEME_AMBER);
 	go("5");
@@ -697,18 +702,22 @@ static int nav_shots(const char *d, enum ui_nav nav, const char *style)
 	vtime(2500);
 	bad |= vshot(d, NAME("held"));
 	s15_menu_event(&menu, 0x14, false);
+	/* an OS file's screen; Unfold has its actions in the file's row */
 	setup(); vstart(UI_SCHEME_AMBER);
 	if (nav == UI_NAV_BUTTONS)
 		go("61");
 	else
 		(void)s15_menu_os_file(&menu, 0);
-	bad |= vshot(d, NAME("os-file"));
+	if (nav != UI_NAV_UNFOLD)
+		bad |= vshot(d, NAME("os-file"));
 	setup(); boot.slave = S15_SLAVE_ABSENT; vstart(UI_SCHEME_AMBER);
 	go("4");
 	bad |= vshot(d, NAME("info"));
-	setup(); vstart(UI_SCHEME_AMBER);
-	go("1");
-	bad |= vshot(d, NAME("install"));
+	if (nav != UI_NAV_BUTTONS) {
+		vselect();
+		bad |= vshot(d, NAME("select"));
+		view_sel = NULL;
+	}
 	if (nav == UI_NAV_KNOB) {
 		/* the sections, turned to Settings */
 		setup(); vstart(UI_SCHEME_AMBER);
@@ -716,6 +725,23 @@ static int nav_shots(const char *d, enum ui_nav nav, const char *style)
 		vpress(0x0A);
 		vturn(1, 2);
 		bad |= vshot(d, NAME("sections"));
+	}
+	if (nav == UI_NAV_UNFOLD) {
+		/* a file's row turned to Install, then held; a scheme turned to */
+		setup(); vstart(UI_SCHEME_AMBER);
+		vturn(2, 1);
+		vturn(3, 1);
+		bad |= vshot(d, NAME("file"));
+		ui_view_key(&view, 0x0B, true);
+		vtime(2500);
+		bad |= vshot(d, NAME("file-held"));
+		ui_view_key(&view, 0x0B, false);
+		setup(); vstart(UI_SCHEME_AMBER);
+		vturn(1, 2);
+		vpress(0x0B);
+		vturn(2, 2);
+		vturn(3, 6);
+		bad |= vshot(d, NAME("scheme"));
 	}
 	view_nav = UI_NAV_TABS;
 #undef NAME
@@ -1234,6 +1260,7 @@ int main(int argc, char **argv)
 	bad |= nav_shots(d, UI_NAV_BUTTONS, "buttons");
 	bad |= nav_shots(d, UI_NAV_PAGES, "pages");
 	bad |= nav_shots(d, UI_NAV_KNOB, "knob");
+	bad |= nav_shots(d, UI_NAV_UNFOLD, "unfold");
 	bad |= installer_shots(d);
 	return bad;
 }

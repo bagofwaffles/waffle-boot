@@ -41,6 +41,8 @@ struct uv_entry {
 	const char *section;
 	const char *help;	/* a hold's sheet: at most 50 characters, one line */
 	const char *ask;	/* the sheet's question, "%s" the item's label */
+	const char *tip;	/* what it is for, at most 34 characters (S-15.227) */
+	const char *word;	/* what a click does, where the value does not say */
 };
 
 /* A page's item, or NULL. */
@@ -68,10 +70,17 @@ struct uv_style {
 	/* the back row chosen */
 	void (*back)(struct ui_view *v);
 	void (*draw)(struct ui_view *v, struct uv_frame *f);
+	/* the four below or NULL: the page shown for the menu's; the style
+	 * taken; before each sync; each tick */
+	unsigned (*page)(const struct ui_view *v, unsigned page);
+	void (*enter)(struct ui_view *v);
+	void (*sync)(struct ui_view *v);
+	void (*tick)(struct ui_view *v);
 };
 
 extern const struct uv_style uv_pages;		/* S-15.225 */
 extern const struct uv_style uv_knob;		/* S-15.226 */
+extern const struct uv_style uv_unfold;		/* S-15.227 */
 
 /* ---- strings ---- */
 
@@ -98,11 +107,14 @@ void uv_page_rows(struct ui_view *v, unsigned page, uint8_t holds, struct ui_sof
 /* Every row's section heading gone. */
 void uv_no_sections(struct ui_view *v);
 /* The soft keys as rows: a keys row's digits after the rest, and the way
- * back (v->has_back, v->back), which the caller places. */
+ * back (v->has_back, v->plain_back), which the caller places. What the
+ * Developer menu or an OS file's screen says under its items, why one did
+ * not start, goes over them, where the screen opens. */
 void uv_act_rows(struct ui_view *v, unsigned page, uint8_t holds, const struct ui_soft act[4],
 		 unsigned nact);
-/* The back row, digit 8 (none on a picker, whose rows count past it): "< Back" before the first item, or at the end when
- * there is none; or the bare word at the end. */
+/* The back row, digit 8 (none on a picker, whose rows count past it):
+ * "< Back" before the first item, or at the end when there is none; or the
+ * bare word at the end. */
 void uv_back_row(struct ui_view *v, bool last);
 void uv_set_sel(struct ui_view *v, unsigned sel);
 /* The first item that is no way back, or the first. */
@@ -120,16 +132,26 @@ bool uv_select_shown(const struct ui_view *v);
 
 /* Digit d's key, down and up. */
 void uv_press(struct ui_view *v, unsigned d);
+/* A key's event where the menu's keys go. */
+void uv_send(struct ui_view *v, unsigned key, bool down);
+/* The hold of an item the menu has a hold for, by the control `by`. */
+void uv_hold_start(struct ui_view *v, const struct ui_row *r, unsigned by);
 /* The row's act, by the control `by` (an M key 0 to 3, a knob's click
  * UV_HELD_CLICK + 0 to 3, or a number key, UV_BY_NUMBER). */
 #define UV_BY_NUMBER 0xFFu
 void uv_act(struct ui_view *v, const struct ui_row *r, unsigned by);
+/* The selected item scrolled out of view shown again: true when it was. */
+bool uv_show_sel(struct ui_view *v);
 /* The selected item chosen; one scrolled out of view is shown instead. */
 void uv_choose(struct ui_view *v, unsigned by);
 void uv_end_pick(struct ui_view *v);
 void uv_keep_pick(struct ui_view *v);
 void uv_tab_to(struct ui_view *v, enum ui_tab t);
-/* One screen up by the menu's own way back; false when the menu stayed. */
+/* The scheme's look on the whole screen, nothing kept. */
+void uv_show_scheme(struct ui_view *v, unsigned scheme);
+/* The menu's own way back, once; false when the menu stayed. */
+bool uv_menu_back(struct ui_view *v);
+/* The same, and the model after it. */
 bool uv_up(struct ui_view *v);
 /* M key i in a style without soft keys: its tab's page, up through each
  * screen's way back; where the way out is no plain back (a Cancel), the
@@ -174,6 +196,7 @@ struct uv_list {
 	int xr;			/* an item's right edge: values end here */
 	int xe;			/* a content row's */
 	int kv[4];		/* the columns of a row of keys and values */
+	bool small_kv;		/* its values in the small face as well */
 	int bar;		/* the scroll bar's x */
 	enum ui_face head;	/* a content row's heading */
 	bool wrap;		/* a content row takes the lines it needs */
@@ -196,6 +219,9 @@ int uv_text_h(const struct ui_gfx *g, const struct uv_list *l, const struct ui_r
 /* An item's value as text alone, at xr; returns where it begins. */
 int uv_value_text(struct ui_gfx *g, const struct ui_palette *p, const struct ui_row *r, int xr,
 		  int cy, bool chevron);
+/* A heading, and a lower screen's title. */
+void uv_heading(struct ui_gfx *g, const struct ui_palette *p, const char *s, int y, int h);
+void uv_tab_bar(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p);
 void uv_notice(struct ui_gfx *g, const struct ui_palette *p, const struct uv_metrics *mt, int x,
 	       int w);
 /* A hold's sheet, e of UV_FULL up, w wide from x. */
