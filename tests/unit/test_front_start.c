@@ -3285,9 +3285,10 @@ static void test_rec_keys_gate(void)
 		{ held, ARRAY_LEN(held) }, { m1_m4, ARRAY_LEN(m1_m4) },
 		{ unread, ARRAY_LEN(unread) }, { many, ARRAY_LEN(many) },
 	};
-	unsigned reqs;
 
 	for (unsigned i = 0; i < ARRAY_LEN(none); i++) {
+		unsigned reqs;
+
 		rec_setup(true);
 		CHECK(rec_keys(none[i].k, none[i].n, 9000) == FR_NEXT_HALT);
 		CHECK(st.ui.screen == FR_UI_MAIN && !st.ui.armed && writes() == 0u);

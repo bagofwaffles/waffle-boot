@@ -3714,12 +3714,12 @@ static void test_countdown_cancel(void)
 	CHECK(last >= 600u);
 	CHECK(proto.phase == FR_PH_COUNTDOWN);
 	fr_proto_cancel(&proto);
-	CHECK(FR_WR_CANCELED == 25);
 	CHECK(proto.phase == FR_PH_FAILED && proto.result == FR_WR_CANCELED);
 	poll_n(30);
 	CHECK(n_fops == 0u && !st.home.moved && !st.home.spoiled && !st.home.trial);
 	info(r);
-	CHECK(r[FR_INFO_O_PHASE] == FR_PH_FAILED && r[FR_INFO_O_RESULT] == FR_WR_CANCELED);
+	/* as a number: the tools read this value */
+	CHECK(r[FR_INFO_O_PHASE] == FR_PH_FAILED && r[FR_INFO_O_RESULT] == 25u);
 	CHECK(r[FR_INFO_O_WRITTEN] == FR_NO_SLOT);
 	/* the next one runs, and a cancel does not touch a write under way */
 	CHECK(begin_f((uint32_t)n, h, 0) == FR_WR_OK);

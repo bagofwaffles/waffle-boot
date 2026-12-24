@@ -893,8 +893,8 @@ static void test_soft_keys(void)
 			inst_screen_keys(&s, &k);
 			CHECK(k.any == (mask != 0u));
 			for (unsigned i = 0; i < 4u; i++) {
-				const unsigned key = dev->keys.digit[i][0];
-				const unsigned got = inst_key_digit(dev, key, mask);
+				const unsigned mkey = dev->keys.digit[i][0];
+				const unsigned got = inst_key_digit(dev, mkey, mask);
 				const bool on = act[i] != 0u && (mask >> act[i] & 1u) != 0u;
 
 				CHECK(got == (on ? act[i] : 0u));

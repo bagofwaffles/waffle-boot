@@ -842,12 +842,13 @@ void fr_rec_screen(struct fr_screen *scr, const struct fr_rec_status *st,
 			  (ui->screen == FR_UI_SLOTS || ui->screen == FR_UI_HOLD);
 	/* the slot a write changes, while it runs */
 	const unsigned under = phase == FR_PH_WRITING && p->w.act == FR_ACT_NONE ? p->w.target : 2u;
-	char left[FR_ROW_MAX + 1u];
 
 	fr_screen_text(scr, menu ? "RECOVERY: BOOT SLOT" : "RECOVERY");
 	slot_row(scr, st, 0, under == 0u);
 	slot_row(scr, st, 1, under == 1u);
 	if (menu) {
+		char left[FR_ROW_MAX + 1u];
+
 		left[0] = '\0';
 		menu_rows(scr, st, run, left);
 		foot(scr, st, usb, left);
