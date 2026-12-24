@@ -12,8 +12,8 @@ them when there is no git, as in a CI copy) in a temporary directory, and compar
 a file changed or removed, or a new file, is reported and fails the check. It also fails when a header the
 tests' generators write is tracked again. The tree itself is not touched. Run from the repository root.
 
-SOURCES are generated sources under src/: each tool checks its own output when run bare and rewrites it with
---write, which plain regen.py passes; --check runs them bare."""
+SOURCES are generated sources under src/: each tool checks its own output, and rewrites it with --write,
+which plain regen.py passes and --check leaves out."""
 import concurrent.futures
 import filecmp
 import os
@@ -52,6 +52,7 @@ GENERATORS = [
 # Generated sources under src/: (script, arguments that make it write).
 SOURCES = [
     ('tools/gray2c.py', ['--write']),
+    ('tools/gray2c.py', ['--front', '--write']),
 ]
 
 COPIED = ('tests', 'tools')
@@ -117,7 +118,7 @@ def sources(write):
     """Run the source generators on the tree, writing or checking; False if one fails."""
     ok = True
     for script, args in SOURCES:
-        r = run_one(ROOT, script, args if write else [])
+        r = run_one(ROOT, script, args if write else [a for a in args if a != '--write'])
         if r.returncode != 0:
             print('regen: %s: %s' % (script, r.stdout.strip() or 'failed'), file=sys.stderr)
             ok = False

@@ -8,9 +8,12 @@
     front_image.py stack --ld FRONT.ld SU...
 
 pin: the front's pin, SHA-256 over each loaded run of FRONT.elf (address,
-length, bytes; tools/mkldr.py front_pin()), against the one kept in PIN.
-A difference fails the build: the front changed. --write records the new
-pin, which only the maintainer's sign-off allows.
+length, bytes; tools/mkldr.py front_pin()), its loaded size and the front's
+version (FR_FRONT_VERSION in src/front/recovery/proto.h), against the line
+"<sha256> <bytes> v<version>" kept in PIN. A difference fails the build: the
+front changed. --write records the new line, which only the maintainer's
+sign-off allows; it refuses another pin under the version the line has
+already, since each version names one front.
 
 boundary: every file the front's objects were compiled from (their make
 dependency files, written with -MD so that system headers are listed) is
@@ -66,41 +69,59 @@ INIT_ENTRY = '_fr_init'
 INIT_SECTIONS = ('.fr_l1code', '.fr_l1data')
 
 FRAME_LIMIT = 1024
+PROTO_H = os.path.join('src', 'front', 'recovery', 'proto.h')
 
 STT_OBJECT, STT_FUNC, STT_SECTION, STT_FILE = 1, 2, 3, 4
 
 
-def pin_text(elf):
+def front_version(top=TOP):
+    with open(os.path.join(top, PROTO_H), encoding='ascii') as f:
+        m = re.search(r'^#define\s+FR_FRONT_VERSION\s+(\d+)u\b', f.read(), re.M)
+    if m is None:
+        raise SystemExit('front_image: no FR_FRONT_VERSION in %s' % PROTO_H)
+    return int(m.group(1))
+
+
+def pin_text(elf, version):
     runs = mkldr.front_runs(elf)
     size = sum(len(b) for _, b in runs)
-    return '%s %d\n' % (mkldr.front_pin(elf).hex(), size)
+    return '%s %d v%d\n' % (mkldr.front_pin(elf).hex(), size, version)
 
 
-def cmd_pin(args):
+def cmd_pin(args, top=TOP):
     write = '--write' in args
     args = [a for a in args if a != '--write']
     if len(args) != 2:
         print(__doc__)
         return 2
-    now = pin_text(elf32.read(args[0]))
-    if write:
-        with open(args[1], 'w') as f:
-            f.write(now)
-        print('front pin written: %s' % now.strip())
-        return 0
+    now = pin_text(elf32.read(args[0]), front_version(top))
     try:
         with open(args[1]) as f:
             kept = f.read()
     except OSError:
         kept = ''
+    if write:
+        was, new = kept.split(), now.split()
+        if len(was) == 3 and was[2] == new[2] and was[0] != new[0]:
+            sys.stderr.write(
+                'front_image: %s names another front already:\n'
+                '  pinned: %s\n  built:  %s\n'
+                'Raise FR_FRONT_VERSION (%s), or put the committed front.pin back\n'
+                'first when that version is not committed yet.\n'
+                % (new[2], kept.strip(), now.strip(), PROTO_H))
+            return 1
+        with open(args[1], 'w') as f:
+            f.write(now)
+        print('front pin written: %s' % now.strip())
+        return 0
     if kept.split() != now.split():
         sys.stderr.write(
             'front_image: the frozen front changed.\n'
             '  pinned: %s\n  built:  %s\n'
             'The front (src/front/) runs from the image entry to the key read and\n'
             'holds recovery. It changes only with the maintainer\'s sign-off\n'
-            '(wiki/The-Front.md, "Changing it"); then run make front-pin and commit\n'
-            'the new pin.\n'
+            '(wiki/The-Front.md, "Changing it"); then raise FR_FRONT_VERSION, run make\n'
+            'front-pin and commit the new pin.\n'
             % (kept.strip() or '(none)', now.strip()))
         return 1
     print('front pin ok: %s' % now.strip())

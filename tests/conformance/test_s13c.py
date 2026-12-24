@@ -299,7 +299,7 @@ class Front(Base):
     fr_recovery_run() whole, over h_s13cf's bus, PSoC, flash and image models; check_trace --expect
     recovery."""
 
-    LINE_WINDOW = (189, 204, 0, 479)
+    LINE_WINDOW = (189, 206, 0, 479)
 
     def front(self, name, way='chord', expect=('recovery',), **keys):
         lines, sends, stops, misses = front_trace(name, way, **keys)

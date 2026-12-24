@@ -465,8 +465,8 @@ check/leak:
 .PHONY: check/generated
 check/generated:
 	$(PYTHON) -I -B tools/bdf2c.py
-	$(PYTHON) -I -B tools/bdf2c.py --front
 	$(PYTHON) -I -B tools/gray2c.py
+	$(PYTHON) -I -B tools/gray2c.py --front
 
 $(VECTORS)/.stamp: tests/vectors/export.py $(shell find tests/oracle -name '*.py' -o -name '*.json' -o -name '*.bin')
 	@rm -rf $(VECTORS)

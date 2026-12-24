@@ -443,7 +443,7 @@ static void psoc_off_at(uint64_t t)
 	ps.off_at = t;
 }
 
-/* Recovery's key readings: none, key 1 (main screen to the slot menu),
+/* Recovery's key readings: none, M4 (main screen to the slot menu),
  * none, Back (to the main screen), and so on until frames-1 changes. */
 static void recovery_keys(uint8_t *k)
 {
@@ -454,7 +454,7 @@ static void recovery_keys(uint8_t *k)
 		return;
 	ps.changes++;
 	if (i % 4u == 1u)
-		k[0] = 0x40;		/* key 1 (bit 6) */
+		k[1] = 0x02;		/* M4 (bit 9) */
 	else
 		k[2] = 0x20;		/* sound 8, Back (bit 21) */
 }

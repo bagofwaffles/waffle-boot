@@ -472,6 +472,7 @@ static void accept(struct fr_proto *p, bool local)
 	p->phase = FR_PH_COUNTDOWN;
 	p->count_end = p->now + FR_COUNTDOWN_US;
 	p->count_left = (uint8_t)(FR_COUNTDOWN_US / 1000000u);
+	p->count_pm = 0;
 }
 
 /* An action begun: what the phases report of it. */
@@ -644,17 +645,27 @@ static void drop(struct fr_proto *p, size_t k)
 	p->rx_n -= k;
 }
 
+/* S-02.084: a countdown or a transfer ends with nothing written. */
+static void stop(struct fr_proto *p, uint8_t why)
+{
+	if (p->phase == FR_PH_COUNTDOWN)
+		fr_writer_cancel(&p->w);
+	no_write(p, why, FR_IMG_OK);
+	p->changes++;
+}
+
 void fr_proto_drop(struct fr_proto *p)
 {
 	p->rx_n = 0;
-	/* S-02.084: the host left during the countdown: nothing is written.
-	 * A transfer it left half sent ends too, so that the keys act again. */
-	if (p->phase == FR_PH_COUNTDOWN || p->phase == FR_PH_RECEIVING) {
-		if (p->phase == FR_PH_COUNTDOWN)
-			fr_writer_cancel(&p->w);
-		no_write(p, FR_WR_STOPPED, FR_IMG_OK);
-		p->changes++;
-	}
+	/* a transfer left half sent ends too, so that the keys act again */
+	if (p->phase == FR_PH_COUNTDOWN || p->phase == FR_PH_RECEIVING)
+		stop(p, FR_WR_STOPPED);
+}
+
+void fr_proto_cancel(struct fr_proto *p)
+{
+	if (p->phase == FR_PH_COUNTDOWN)
+		stop(p, FR_WR_CANCELED);
 }
 
 void fr_proto_clock(struct fr_proto *p, uint64_t now_us)
@@ -668,10 +679,14 @@ void fr_proto_clock(struct fr_proto *p, uint64_t now_us)
 		p->stepping = false;
 		p->changes++;
 	} else {
-		const uint8_t left = (uint8_t)((p->count_end - now_us + 999999u) / 1000000u);
+		const uint32_t us = (uint32_t)(p->count_end - now_us);
+		const uint8_t left = (uint8_t)((us + 999999u) / 1000000u);
+		const uint16_t pm = (uint16_t)((FR_COUNTDOWN_US - us) / 100000u * 1000u /
+					       (FR_COUNTDOWN_US / 100000u));
 
-		if (left != p->count_left) {
+		if (left != p->count_left || pm != p->count_pm) {
 			p->count_left = left;
+			p->count_pm = pm;
 			p->changes++;
 		}
 	}

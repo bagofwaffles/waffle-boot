@@ -2,15 +2,19 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Host tests of tools/front_image.py's checks of the frozen front: init on
 synthetic ELF32 files laid out like front.ld, boundary on make dependency
-files and a source tree written here, and stack on -fstack-usage lines.
+files and a source tree written here, stack on -fstack-usage lines, and the
+pin with the front's version.
 Python 3, standard library only.
 
     test_front_image.py
 """
+import contextlib
+import io
 import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.dirname(os.path.dirname(HERE))
@@ -19,6 +23,7 @@ sys.path.insert(0, TOOLS)
 sys.path.insert(0, HERE)
 import elf32  # noqa: E402
 import front_image  # noqa: E402
+import mkldr  # noqa: E402
 from test_image_tools import AX, WA, build_elf  # noqa: E402
 
 L1CODE, L1DATA, L2 = 0x11A04000, 0x11802000, 0x08002000
@@ -80,6 +85,72 @@ class Init(unittest.TestCase):
     def test_no_relocations_fails(self):
         bad = front_image.init_failures(front([]))
         self.assertTrue(bad and '-q' in bad[0])
+
+
+class Pin(unittest.TestCase):
+    """front.pin's line: the pin, the size and the front's version, each version one front."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.pin = os.path.join(self.dir.name, 'front.pin')
+        os.makedirs(os.path.join(self.dir.name, os.path.dirname(front_image.PROTO_H)))
+        self.version(25)
+
+    def version(self, v):
+        with open(os.path.join(self.dir.name, front_image.PROTO_H), 'w', encoding='ascii') as f:
+            f.write('#define FR_PROTO_VERSION  2u\n#define FR_FRONT_VERSION  %du\t/* x */\n' % v)
+
+    def run_pin(self, *args):
+        out = io.StringIO()
+        with mock.patch.object(elf32, 'read', lambda _: front([])), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            return front_image.cmd_pin(['x.elf', self.pin] + list(args), self.dir.name), out.getvalue()
+
+    def kept(self):
+        with open(self.pin, encoding='ascii') as f:
+            return f.read()
+
+    def test_pin(self):
+        self.assertEqual(self.run_pin()[0], 1)            # no line yet
+        self.assertEqual(self.run_pin('--write')[0], 0)
+        self.assertEqual(self.kept(), '%s %d v25\n' % (mkldr.front_pin(front([])).hex(), 0x30 + 8 + 0x20))
+        self.assertEqual(self.run_pin()[0], 0)
+        self.assertEqual(self.run_pin('--write')[0], 0)     # the same again
+
+    def test_version_alone(self):
+        self.run_pin('--write')
+        self.version(26)
+        self.assertEqual(self.run_pin()[0], 1)
+        self.assertEqual(self.run_pin('--write')[0], 0)
+        self.assertTrue(self.kept().endswith(' v26\n'))
+
+    def test_another_front_under_one_version(self):
+        other = '%s 96 v25\n' % ('ab' * 32)
+        with open(self.pin, 'w', encoding='ascii') as f:
+            f.write(other)
+        rc, text = self.run_pin()
+        self.assertEqual(rc, 1)
+        self.assertIn('the frozen front changed', text)
+        rc, text = self.run_pin('--write')
+        self.assertEqual(rc, 1)
+        self.assertIn('v25 names another front already', text)
+        self.assertEqual(self.kept(), other)
+        self.version(26)
+        self.assertEqual(self.run_pin('--write')[0], 0)
+        self.assertEqual(self.run_pin()[0], 0)
+
+    def test_line_without_a_version(self):
+        # as front.pin was before it named the version
+        with open(self.pin, 'w', encoding='ascii') as f:
+            f.write('%s 96\n' % ('ab' * 32))
+        self.assertEqual(self.run_pin()[0], 1)
+        self.assertEqual(self.run_pin('--write')[0], 0)
+        self.assertEqual(self.run_pin()[0], 0)
+
+    def test_the_tree(self):
+        with open(os.path.join(TOP, 'src', 'front', 'front.pin'), encoding='ascii') as f:
+            self.assertEqual(f.read().split()[2], 'v%d' % front_image.front_version())
 
 
 class Boundary(unittest.TestCase):

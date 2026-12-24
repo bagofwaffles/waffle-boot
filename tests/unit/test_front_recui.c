@@ -3,11 +3,13 @@
  * Recovery's keys (src/front/recovery/ui.c, S-02.084): one reading at a time,
  * as fr_keys_one() gives it. No key acts until a reading shows every key
  * up, after entry and after every change of screen; a reading that did not
- * come, or shows two keys, arms nothing and disarms. Key 1 opens the slot
- * menu; there 1 to 4 choose an action, each only where it is offered, and
- * 8 goes back; on the confirm screen key 1 read down alone in every reading
- * for 5 s starts the action, and anything else empties the bar. On the
- * OP-1F the same keys 1 to 4 and its own Back (S-18.030).
+ * come, or shows two keys, arms nothing and disarms. M4 opens the slot
+ * menu; there M2 to M4 stand for the actions offered, at most three, and
+ * M1 and key 8 go back. An action's key opens its sheet and starts its hold
+ * at once: that key read down alone in every reading for 5 s starts the
+ * action, and anything else before that closes the sheet. During a host's
+ * countdown M1 or key 8 stops it. On the OP-1F the same keys M1 to M4 and
+ * its own Back (S-18.030).
  */
 #include <string.h>
 
@@ -19,6 +21,11 @@
 
 #define MS 1000u
 #define GAP (50u * MS)		/* FR_KEYS_GAP_US */
+#define M1 FR_KEY_1
+#define M2 FR_KEY_2
+#define M3 FR_KEY_3
+#define M4 FR_KEY_4
+#define HOLD_N 100u		/* the readings from the first to FR_HOLD_US */
 
 static struct fr_rec_status rst;
 static struct fr_ui ui;
@@ -65,10 +72,10 @@ static void base_for(uint8_t act)
 	}
 }
 
-/* One reading, GAP after the last; true when an action was confirmed. */
+/* One reading, GAP after the last; true when an action was held to its end. */
 static bool rd(unsigned key, uint8_t *act)
 {
-	uint8_t a = FR_ACT_NONE;
+	uint8_t a = 0xEEu;
 	bool go;
 
 	now += GAP;
@@ -79,7 +86,7 @@ static bool rd(unsigned key, uint8_t *act)
 	return go;
 }
 
-/* n readings of one key; true when any confirmed an action. */
+/* n readings of one key; true when any started an action. */
 static bool rd_n(unsigned key, unsigned n, uint8_t *act)
 {
 	bool any = false;
@@ -89,42 +96,60 @@ static bool rd_n(unsigned key, unsigned n, uint8_t *act)
 	return any;
 }
 
-/* To the confirm screen of act from the main screen, each key released. */
-static void to_confirm(uint8_t act)
+/* The slot menu from the main screen, every key up again. */
+static void to_menu(void)
 {
-	static const uint8_t keys[5] = { 0, FR_KEY_1, FR_KEY_2, FR_KEY_3, FR_KEY_4 };
-
 	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_1, NULL));
-	CHECK(ui.screen == FR_UI_SLOTS);
+	CHECK(!rd(M4, NULL));
+	CHECK(ui.screen == FR_UI_SLOTS && !ui.armed);
 	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(keys[act], NULL));
-	CHECK(ui.screen == FR_UI_CONFIRM && ui.act == act);
-	CHECK(!rd(FR_KEYS_NONE, NULL));
+	CHECK(ui.armed);
 }
 
-/* Recovery entered with key 4 still held: nothing acts until a reading
- * shows no key; unread and two-key readings never arm. S-15.151's "Before
- * the first screen": the entry is after the front's line, and no reading
- * is taken while it shows, so the chord's own keys, or any key pressed or
- * held under the line, choose nothing until every key has read up. */
+/* The key that stands for an offered action. */
+static unsigned key_of(uint8_t act)
+{
+	static const uint8_t keys[4] = { 0, M2, M3, M4 };
+
+	for (unsigned cell = 1; cell < 4u; cell++)
+		if (fr_ui_act(&rst, cell) == act)
+			return keys[cell];
+	CHECK(false);
+	return 0;
+}
+
+/* The first reading of act's key on the menu: its sheet, the hold begun. */
+static unsigned to_hold(uint8_t act)
+{
+	const unsigned key = key_of(act);
+
+	to_menu();
+	CHECK(!rd(key, NULL));
+	CHECK(ui.screen == FR_UI_HOLD && ui.act == act && ui.key == key && ui.hold_pm == 0u);
+	CHECK(fr_ui_act(&rst, ui.cell) == act);
+	return key;
+}
+
+/* Recovery entered with M4 still held: nothing acts until a reading shows
+ * no key; unread and two-key readings never arm. S-15.151's "Before the
+ * first screen": the entry is after the front's line, and no reading is
+ * taken while it shows, so the chord's own keys, or any key pressed or held
+ * under the line, choose nothing until every key has read up. */
 static void test_gate_entry(void)
 {
-	static const unsigned noarm[] = { FR_KEY_4, FR_KEYS_UNREAD, FR_KEYS_MANY, FR_KEY_1,
+	static const unsigned noarm[] = { M4, FR_KEYS_UNREAD, FR_KEYS_MANY, M1,
 					  FR_KEY_8, 0x00u, 0x3Fu };
 
 	base();
 	CHECK(ui.screen == FR_UI_MAIN && !ui.armed);
-	/* key 4 held, then key 1 with no release between: nothing */
-	CHECK(!rd_n(FR_KEY_4, 40, NULL));
-	CHECK(!rd_n(FR_KEY_1, 10, NULL));
+	CHECK(!rd_n(M4, 200, NULL));
 	CHECK(ui.screen == FR_UI_MAIN && !ui.armed);
 	/* readings that are not "no key", in every order: never armed */
 	for (unsigned i = 0; i < ARRAY_LEN(noarm); i++)
 		for (unsigned j = 0; j < ARRAY_LEN(noarm); j++) {
 			CHECK(!rd(noarm[i], NULL));
 			CHECK(!rd(noarm[j], NULL));
-			CHECK(!rd(FR_KEY_1, NULL));
+			CHECK(!rd(M4, NULL));
 			CHECK(ui.screen == FR_UI_MAIN && !ui.armed);
 		}
 	/* a release arms; an unread or two-key reading after it disarms */
@@ -132,19 +157,16 @@ static void test_gate_entry(void)
 	CHECK(ui.armed);
 	CHECK(!rd(FR_KEYS_UNREAD, NULL));
 	CHECK(!ui.armed);
-	CHECK(!rd(FR_KEY_1, NULL));
+	CHECK(!rd(M4, NULL));
 	CHECK(ui.screen == FR_UI_MAIN);
 	CHECK(!rd(FR_KEYS_NONE, NULL));
 	CHECK(!rd(FR_KEYS_MANY, NULL));
-	CHECK(!rd(FR_KEY_1, NULL));
+	CHECK(!rd(M4, NULL));
 	CHECK(ui.screen == FR_UI_MAIN);
-	/* released, then key 1: the slot menu */
-	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_1, NULL));
-	CHECK(ui.screen == FR_UI_SLOTS && !ui.armed);
+	to_menu();
 	/* on the main screen no other key does anything */
 	for (unsigned k = 0; k < 64u; k++) {
-		if (k == FR_KEY_1)
+		if (k == M4)
 			continue;
 		fr_ui_reset(&ui);
 		CHECK(!rd(FR_KEYS_NONE, NULL));
@@ -153,143 +175,160 @@ static void test_gate_entry(void)
 	}
 }
 
-/* After each change of screen a release is needed again: a key held
- * through it acts on nothing, however long. */
+/* After each change of screen a release is needed again: M4, which opened
+ * the menu, held on starts no hold of the action it stands for there. */
 static void test_gate_screens(void)
 {
+	uint8_t act;
+
 	base();
+	CHECK(fr_ui_act(&rst, 3) == FR_ACT_PUT_BACK);
 	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_1, NULL));
+	CHECK(!rd(M4, NULL));
 	CHECK(ui.screen == FR_UI_SLOTS);
-	/* key 1 still held on the menu: no try */
-	CHECK(!rd_n(FR_KEY_1, 200, NULL));
-	CHECK(ui.screen == FR_UI_SLOTS);
-	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_1, NULL));
-	CHECK(ui.screen == FR_UI_CONFIRM && ui.act == FR_ACT_TRY);
-	/* key 1 held through the change: no hold begins, 10 s of it */
-	CHECK(!rd_n(FR_KEY_1, 200, NULL));
-	CHECK(ui.screen == FR_UI_CONFIRM && !ui.holding && ui.hold_pct == 0u);
-	/* key 8 back to the menu, held: no further back */
-	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_8, NULL));
-	CHECK(ui.screen == FR_UI_SLOTS);
-	CHECK(!rd_n(FR_KEY_8, 5, NULL));
-	CHECK(ui.screen == FR_UI_SLOTS);
-	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_8, NULL));
-	CHECK(ui.screen == FR_UI_MAIN);
-	/* an action not offered: nothing, and a release needed again */
-	base();
-	rst.slot[1].started = false;		/* no keep */
-	CHECK(!fr_ui_offers(&rst, FR_ACT_KEEP) && fr_ui_offers(&rst, FR_ACT_PUT_BACK));
-	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_1, NULL));
-	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_3, NULL));
+	CHECK(!rd_n(M4, 200, NULL));
 	CHECK(ui.screen == FR_UI_SLOTS && !ui.armed);
-	CHECK(!rd(FR_KEY_4, NULL));
-	CHECK(ui.screen == FR_UI_SLOTS);
-	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_4, NULL));
-	CHECK(ui.screen == FR_UI_CONFIRM && ui.act == FR_ACT_PUT_BACK);
+	/* another key without a release between: nothing either */
+	CHECK(!rd_n(M2, 200, NULL));
+	CHECK(ui.screen == FR_UI_SLOTS && !ui.armed);
+	/* M1 and key 8 go back, each after a release */
+	for (unsigned i = 0; i < 2u; i++) {
+		CHECK(!rd(FR_KEYS_NONE, NULL));
+		CHECK(!rd(i != 0u ? FR_KEY_8 : M1, NULL));
+		CHECK(ui.screen == FR_UI_MAIN && !ui.armed);
+		CHECK(!rd(M4, NULL));
+		CHECK(ui.screen == FR_UI_MAIN);
+		to_menu();
+	}
+	/* no other key does anything on the menu, but the actions' three */
+	for (unsigned k = 0; k < 64u; k++) {
+		if (k == M1 || k == FR_KEY_8 || k == M2 || k == M3 || k == M4)
+			continue;
+		CHECK(!rd(FR_KEYS_NONE, NULL));
+		CHECK(!rd_n(k, 200, NULL));
+		CHECK(ui.screen == FR_UI_SLOTS);
+	}
+	/* after an action started the main screen comes, and the key still
+	 * held does nothing */
+	base();
+	to_hold(FR_ACT_PUT_BACK);
+	CHECK(rd_n(M4, HOLD_N, &act) && act == FR_ACT_PUT_BACK);
+	CHECK(ui.screen == FR_UI_MAIN && !ui.armed);
+	CHECK(!rd_n(M4, 200, NULL));
+	CHECK(ui.screen == FR_UI_MAIN);
 }
 
-/* The hold: 5 s of key-1 readings start the action, key 1 for each of the
- * four; the bar follows; then the main screen. */
+/* Each action's key held alone for 5 s from its first reading starts that
+ * action and no other, no reading earlier. */
 static void test_hold(void)
 {
 	for (uint8_t act = FR_ACT_TRY; act <= FR_ACT_PUT_BACK; act++) {
 		uint8_t got = FR_ACT_NONE;
 		uint64_t from;
+		unsigned key, n = 0;
 
 		base_for(act);
-		CHECK(fr_ui_offers(&rst, act));
-		to_confirm(act);
-		CHECK(!rd(FR_KEY_1, NULL));
+		key = to_hold(act);
 		from = now;
-		CHECK(ui.holding && ui.hold_pct == 0u);
-		/* every reading short of 5 s: the bar, no action */
-		while (now + GAP < from + FR_HOLD_US) {
-			CHECK(!rd(FR_KEY_1, &got));
-			CHECK(ui.hold_pct == (now - from) * 100u / FR_HOLD_US);
+		while (!rd(key, &got)) {
+			n++;
+			CHECK(now - from < FR_HOLD_US);
+			CHECK(ui.screen == FR_UI_HOLD);
+			CHECK(ui.hold_pm == n * 1000u / HOLD_N);
+			if (n > 2u * HOLD_N)
+				break;
 		}
-		CHECK(ui.hold_pct == 99u && ui.screen == FR_UI_CONFIRM);
-		CHECK(rd(FR_KEY_1, &got));
-		CHECK(now - from == FR_HOLD_US && got == act);
-		CHECK(ui.screen == FR_UI_MAIN && !ui.holding && ui.hold_pct == 0u && !ui.armed);
-		/* key 1 still down after it: nothing more */
-		CHECK(!rd_n(FR_KEY_1, 200, &got));
-		CHECK(ui.screen == FR_UI_MAIN);
-	}
-	/* the readings' gap does not matter: one reading 5 s on */
-	base_for(FR_ACT_SWITCH);
-	to_confirm(FR_ACT_SWITCH);
-	CHECK(!rd(FR_KEY_1, NULL));
-	{
-		uint8_t got = FR_ACT_NONE;
-
-		CHECK(!fr_ui_key(&ui, &rst, FR_KEY_1, now + FR_HOLD_US - 1u, &got));
-		CHECK(fr_ui_key(&ui, &rst, FR_KEY_1, now + FR_HOLD_US, &got) && got == FR_ACT_SWITCH);
-	}
-	/* the hold key is key 1 for every action: 2, 3 and 4 on the confirm
-	 * screen hold nothing */
-	for (uint8_t act = FR_ACT_TRY; act <= FR_ACT_PUT_BACK; act++) {
-		static const unsigned others[] = { FR_KEY_2, FR_KEY_3, FR_KEY_4, 0x00u };
-
-		for (unsigned i = 0; i < ARRAY_LEN(others); i++) {
-			base_for(act);
-			to_confirm(act);
-			CHECK(!rd(others[i], NULL));
-			CHECK(!rd_n(others[i], 120, NULL));
-			CHECK(!ui.holding && ui.screen == FR_UI_CONFIRM);
-		}
+		CHECK(got == act && now - from == FR_HOLD_US && n == HOLD_N - 1u);
+		CHECK(ui.screen == FR_UI_MAIN && !ui.armed);
 	}
 }
 
-/* Anything but key 1 alone during the hold empties the bar and starts
- * nothing: released, unread, two keys (key 1 with a step key among them,
- * S-07.033), another key, a step key; key 8 goes back. */
+/* A hold broken at any reading, by a release, a reading that did not come,
+ * two keys or any other key, starts nothing: the sheet closes, the slot
+ * menu is there, and the key still held or pressed again without a
+ * release does nothing. */
 static void test_hold_broken(void)
 {
-	static const unsigned breaks[] = { FR_KEYS_NONE, FR_KEYS_UNREAD, FR_KEYS_MANY, FR_KEY_2,
-					   FR_KEY_4, FR_KEY_8, 0x00u, 0x40u, 0x47u };
+	static const unsigned breaks[] = { FR_KEYS_NONE, FR_KEYS_UNREAD, FR_KEYS_MANY,
+					   M1, FR_KEY_8, 0x00u, 0x3Fu };
 
-	for (unsigned i = 0; i < ARRAY_LEN(breaks); i++) {
-		uint8_t got = FR_ACT_NONE;
+	for (uint8_t act = FR_ACT_TRY; act <= FR_ACT_PUT_BACK; act++)
+		for (unsigned i = 0; i < ARRAY_LEN(breaks); i++)
+			for (unsigned at = 0; at < HOLD_N; at += 11u) {
+				unsigned key;
+
+				base_for(act);
+				key = to_hold(act);
+				CHECK(!rd_n(key, at, NULL));
+				CHECK(ui.screen == FR_UI_HOLD);
+				CHECK(!rd(breaks[i], NULL));
+				CHECK(ui.screen == FR_UI_SLOTS && !ui.armed && ui.hold_pm == 0u);
+				CHECK(!rd_n(key, 2u * HOLD_N, NULL));
+				CHECK(ui.screen == FR_UI_SLOTS);
+				/* released and pressed: from zero again */
+				CHECK(!rd(FR_KEYS_NONE, NULL));
+				CHECK(!rd_n(key, HOLD_N, NULL));
+				CHECK(ui.screen == FR_UI_HOLD && ui.hold_pm == 990u);
+				CHECK(rd(key, NULL));
+			}
+	/* every other key breaks it as well */
+	for (unsigned k = 0; k < 64u; k++) {
+		unsigned key;
 
 		base();
-		to_confirm(FR_ACT_TRY);
-		CHECK(!rd(FR_KEY_1, NULL));
-		CHECK(!rd_n(FR_KEY_1, 80, &got));	/* 4 s */
-		CHECK(ui.holding && ui.hold_pct == 80u);
-		CHECK(!rd(breaks[i], &got));
-		CHECK(!ui.holding && ui.hold_pct == 0u && got == FR_ACT_NONE);
-		/* key 1 again: a new hold only after a release, and from zero */
-		CHECK(!rd_n(FR_KEY_1, 40, &got));
-		CHECK(!ui.holding || ui.hold_pct < 100u);
-		if (breaks[i] == FR_KEYS_NONE) {
-			/* released: armed, key 1 starts the hold afresh */
-			CHECK(ui.holding && ui.hold_pct == 39u);
-		} else {
-			CHECK(!ui.holding);
-		}
-		CHECK(ui.screen == FR_UI_CONFIRM);
+		key = to_hold(FR_ACT_TRY);
+		if (k == key)
+			continue;
+		CHECK(!rd_n(key, HOLD_N - 1u, NULL));
+		CHECK(!rd(k, NULL));
+		CHECK(ui.screen == FR_UI_SLOTS);
 	}
-	/* key 8: back to the menu, with a release first */
-	base_for(FR_ACT_SWITCH);
-	to_confirm(FR_ACT_SWITCH);
-	CHECK(!rd(FR_KEY_8, NULL));
+}
+
+/* What a key stands for changing while the menu shows: a key pressed at
+ * that reading does nothing, and a hold whose action went ends. */
+static void test_offers_change(void)
+{
+	base();
+	to_menu();
+	rst.slot[1].started = false;	/* M3 was the keep, and is the switch */
+	fr_rec_target(&rst);
+	CHECK(fr_ui_act(&rst, 2) == FR_ACT_SWITCH);
+	CHECK(!rd_n(M3, 2u * HOLD_N, NULL));
 	CHECK(ui.screen == FR_UI_SLOTS);
-	/* and from the hold: the break, then 8 after a release */
-	base_for(FR_ACT_SWITCH);
-	to_confirm(FR_ACT_SWITCH);
-	CHECK(!rd_n(FR_KEY_1, 30, NULL));
-	CHECK(!rd(FR_KEY_8, NULL));
-	CHECK(ui.screen == FR_UI_CONFIRM && !ui.holding);
 	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_8, NULL));
+	CHECK(!rd(M3, NULL));
+	CHECK(ui.screen == FR_UI_HOLD && ui.act == FR_ACT_SWITCH);
+	CHECK(!rd_n(M3, HOLD_N - 1u, NULL));
+	rst.slot[1].started = true;
+	fr_rec_target(&rst);
+	CHECK(!rd_n(M3, 2u * HOLD_N, NULL));
 	CHECK(ui.screen == FR_UI_SLOTS);
+}
+
+/* The countdown before a host's write: M1 or key 8 stops it, once every
+ * key was read up while it shows; no other key does anything. */
+static void test_countdown(void)
+{
+	for (unsigned k = 0; k < 64u; k++) {
+		uint8_t act = 0xEEu;
+		bool stop;
+
+		base();
+		to_menu();		/* the menu was open: it is gone */
+		fr_ui_count(&ui);
+		CHECK(ui.screen == FR_UI_COUNT && !ui.armed);
+		now += GAP;
+		CHECK(!fr_ui_key(&ui, &rst, k, now, &act));	/* held from before */
+		CHECK(!fr_ui_key(&ui, &rst, FR_KEYS_MANY, now, &act));
+		CHECK(!fr_ui_key(&ui, &rst, FR_KEYS_UNREAD, now, &act));
+		CHECK(!fr_ui_key(&ui, &rst, k, now, &act));
+		CHECK(!fr_ui_key(&ui, &rst, FR_KEYS_NONE, now, &act));
+		stop = fr_ui_key(&ui, &rst, k, now, &act);
+		CHECK(stop == (k == M1 || k == FR_KEY_8));
+		CHECK(act == FR_ACT_NONE && ui.screen == FR_UI_COUNT && !ui.armed);
+		CHECK(!fr_ui_key(&ui, &rst, k, now, &act));
+	}
 }
 
 /* The menu offers an action where its forced plan would start, a keep
@@ -347,59 +386,109 @@ static void test_offers(void)
 	}
 }
 
+/* At most three actions are offered at once, whatever the flash and this
+ * recovery's writes left: M2 to M4 hold every one, in enum fr_act's order. */
+static void test_at_most_three(void)
+{
+	static const uint8_t index[4] = { 0x00u, 0x01u, 0x02u, 0xFFu };
+	static const uint8_t verified[3] = { 0x00u, 0x01u, 0xFFu };
+	unsigned most = 0, sets = 0;
+
+	base();
+	for (unsigned v = 0; v < 1u << 16; v++) {
+		for (unsigned k = 0; k < 2u; k++) {
+			struct fr_slot_info *s = &rst.slot[k];
+			const unsigned f = v >> (5u * k);
+
+			s->good = (f & 1u) != 0u;
+			s->tried = (f & 2u) != 0u;
+			s->started = (f & 4u) != 0u;
+			s->bootable = (f & 8u) != 0u;
+			s->has_front = (f & 16u) != 0u;
+		}
+		rst.home.moved = (v >> 10 & 1u) != 0u;
+		rst.home.spoiled = (v >> 11 & 1u) != 0u;
+		rst.home.other_failed = (v >> 12 & 1u) != 0u;
+		rst.home.unsettled = (v >> 13 & 1u) != 0u;
+		rst.home.trial = (v >> 14 & 1u) != 0u;
+		rst.running.slot = (uint8_t)(v >> 15 & 1u);
+		for (unsigned i = 0; i < 12u; i++) {
+			unsigned n = 0, set = 0;
+
+			rst.sel.index = index[i / 3u];
+			rst.sel.verified = verified[i % 3u];
+			for (uint8_t act = FR_ACT_TRY; act <= FR_ACT_PUT_BACK; act++)
+				if (fr_ui_offers(&rst, act)) {
+					set |= 1u << act;
+					n++;
+					if (n < 4u && fr_ui_act(&rst, n) != act)
+						n = 99;
+				}
+			if (n > most)
+				most = n;
+			if (n < 3u && fr_ui_act(&rst, n + 1u) != FR_ACT_NONE)
+				most = 99;
+			sets |= 1u << (set >> 1);
+		}
+	}
+	CHECK(most == 3u);
+	/* each action is in some set: the loop reached them all */
+	for (unsigned act = 0; act < 4u; act++) {
+		bool seen = false;
+
+		for (unsigned set = 0; set < 16u; set++)
+			seen |= (sets >> set & 1u) != 0u && (set >> act & 1u) != 0u;
+		CHECK(seen);
+	}
+	base();
+}
+
 /* After a trial start that came up, the keep is the way to make that slot
- * the boot slot: key 2 on the slot menu does nothing, and does where no
- * keep is offered. */
+ * the boot slot: no key stands for the switch, and one does where no keep
+ * is offered. */
 static void test_no_switch_with_keep(void)
 {
 	base();
-	CHECK(fr_ui_offers(&rst, FR_ACT_KEEP) && !fr_ui_offers(&rst, FR_ACT_SWITCH));
-	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_1, NULL));
-	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_2, NULL));
-	CHECK(ui.screen == FR_UI_SLOTS);
-	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_3, NULL));
-	CHECK(ui.screen == FR_UI_CONFIRM && ui.act == FR_ACT_KEEP);
+	CHECK(fr_ui_act(&rst, 1) == FR_ACT_TRY && fr_ui_act(&rst, 2) == FR_ACT_KEEP &&
+	      fr_ui_act(&rst, 3) == FR_ACT_PUT_BACK);
+	CHECK(to_hold(FR_ACT_KEEP) == M3);
 	base_for(FR_ACT_SWITCH);
-	CHECK(!fr_ui_offers(&rst, FR_ACT_KEEP) && fr_ui_offers(&rst, FR_ACT_SWITCH));
-	to_confirm(FR_ACT_SWITCH);
+	CHECK(fr_ui_act(&rst, 1) == FR_ACT_TRY && fr_ui_act(&rst, 2) == FR_ACT_SWITCH &&
+	      fr_ui_act(&rst, 3) == FR_ACT_PUT_BACK);
+	CHECK(to_hold(FR_ACT_SWITCH) == M3);
 }
 
-/* The OP-1F (S-18.030): keys 1 to 4 are the same keys; 8 (Back) is 0x14,
- * and the OP-XY's 0x15 is no key of the menu there. fr_ui_reset() keeps
- * the device. */
+/* The OP-1F (S-18.030): M1 to M4 are the same keys; 8 (Back) is 0x14, and
+ * the OP-XY's 0x15 is no key of the menu there. fr_ui_reset() keeps the
+ * device. */
 static void test_op1f_keys(void)
 {
 	base();
 	ui.dev = &fr_dev_op1f;
 	fr_ui_reset(&ui);
 	CHECK(ui.dev == &fr_dev_op1f);
-	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_1, NULL));
-	CHECK(ui.screen == FR_UI_SLOTS);
-	CHECK(!rd(FR_KEYS_NONE, NULL));
+	to_menu();
 	CHECK(!rd(0x15u, NULL));		/* the OP-XY's Back: nothing here */
 	CHECK(ui.screen == FR_UI_SLOTS);
 	CHECK(!rd(FR_KEYS_NONE, NULL));
 	CHECK(!rd(0x14u, NULL));
 	CHECK(ui.screen == FR_UI_MAIN);
-	/* to the confirm screen and back with 0x14 */
-	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_1, NULL));
-	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_3, NULL));
-	CHECK(ui.screen == FR_UI_CONFIRM && ui.act == FR_ACT_KEEP);
-	CHECK(!rd(FR_KEYS_NONE, NULL));
+	/* 0x14 ends a hold and stops a countdown */
+	to_hold(FR_ACT_KEEP);
 	CHECK(!rd(0x14u, NULL));
 	CHECK(ui.screen == FR_UI_SLOTS);
+	for (unsigned i = 0; i < 2u; i++) {
+		uint8_t act;
+
+		fr_ui_count(&ui);
+		CHECK(ui.dev == &fr_dev_op1f);
+		CHECK(!fr_ui_key(&ui, &rst, FR_KEYS_NONE, now, &act));
+		CHECK(fr_ui_key(&ui, &rst, i != 0u ? 0x15u : 0x14u, now, &act) == (i == 0u));
+	}
 	/* and on the OP-XY 0x14 is no Back */
 	base();
 	ui.dev = &fr_dev_opxy;
-	CHECK(!rd(FR_KEYS_NONE, NULL));
-	CHECK(!rd(FR_KEY_1, NULL));
-	CHECK(!rd(FR_KEYS_NONE, NULL));
+	to_menu();
 	CHECK(!rd(0x14u, NULL));
 	CHECK(ui.screen == FR_UI_SLOTS);
 	CHECK(fr_dev_opxy.key_back == FR_KEY_8);
@@ -412,7 +501,10 @@ int main(void)
 	RUN(test_gate_screens);
 	RUN(test_hold);
 	RUN(test_hold_broken);
+	RUN(test_offers_change);
+	RUN(test_countdown);
 	RUN(test_offers);
+	RUN(test_at_most_three);
 	RUN(test_no_switch_with_keep);
 	RUN(test_op1f_keys);
 	return check_summary("test_front_recui");
