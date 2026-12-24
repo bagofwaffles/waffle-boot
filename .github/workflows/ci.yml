@@ -70,7 +70,7 @@ jobs:
           MAKEFLAGS: CC=${{ matrix.cc }}
 
   # Restores the bfin-elf toolchain from the cache (keyed on the pinned
-  # commit and the build script), building and saving it on a miss.
+  # commit, the build script and its patches), building and saving it on a miss.
   toolchain:
     name: bfin-elf toolchain
     runs-on: ubuntu-24.04
@@ -83,7 +83,7 @@ jobs:
       - id: key
         name: Cache key
         run: |
-          echo "key=bfin-elf-$(tools/toolchain/build.sh --print-commit)-${{ runner.os }}-${{ hashFiles('tools/toolchain/build.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "key=bfin-elf-$(tools/toolchain/build.sh --print-commit)-${{ runner.os }}-${{ hashFiles('tools/toolchain/build.sh', 'tools/toolchain/*.patch') }}" >> "$GITHUB_OUTPUT"
           echo "prefix=$(tools/toolchain/build.sh --print-prefix)" >> "$GITHUB_OUTPUT"
       - id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
