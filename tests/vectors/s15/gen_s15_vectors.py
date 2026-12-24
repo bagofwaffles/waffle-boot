@@ -475,8 +475,9 @@ def installer(o):
     o.w('struct s15v_inst_survey { unsigned device, how; unsigned long fs_n, fs_c; int sel_read;'
         ' unsigned sel_index, sel_verified, slot_bits[2]; int ext_read; unsigned part_config, boot_kib; };')
     o.w('struct s15v_inst { const char *name; unsigned phase; const char *version; unsigned target, lock, last_rc,'
-        ' os, trial, hold_digit, hold_fill, hold_left_s, keys_seen, device, last_key; unsigned long fs_n, fs_c;'
-        ' const struct s15v_inst_survey *survey; const char *const *lines; size_t n; };')
+        ' os, trial, hold_digit, hold_fill, keys_seen, device, last_key; unsigned long fs_n, fs_c;'
+        ' const struct s15v_inst_survey *survey; const char *title, *soft[4], *ask, *help;'
+        ' const char *const *lines; size_t n; };')
     items = []
     for c in v['cases']:
         ident = o.uid('s15v_inst_lines')
@@ -493,10 +494,13 @@ def installer(o):
         items.append((c, ident, sv))
     o.w('static const struct s15v_inst s15v_insts[] = {')
     for c, ident, sv in items:
-        o.w('\t{ %s, %du, %s, %du, %du, %du, %du, %du, %du, %du, %du, %du, %du, %du, %dul, %dul, %s, %s, %d },' % (
+        o.w('\t{ %s, %du, %s, %du, %du, %du, %du, %du, %du, %du, %du, %du, %du, %dul, %dul, %s, %s,'
+            ' { %s }, %s, %s, %s, %d },' % (
             cstr(c['name']), c['phase'], cstr(c['version']), c['target'], c['lock'], c['last_rc'], c['os'],
-            c['trial'], c['hold_digit'], c['hold_fill'], c['hold_left_s'], c.get('keys_seen', 0),
-            c.get('device', 0), c.get('last_key', 255), c.get('fs_n', 0), c.get('fs_c', 0), sv, ident,
+            c['trial'], c['hold_digit'], c['hold_fill'], c.get('keys_seen', 0),
+            c.get('device', 0), c.get('last_key', 255), c.get('fs_n', 0), c.get('fs_c', 0), sv,
+            cstr(c.get('title', 'Installer')), ', '.join(cstr(k) for k in c.get('soft', [''] * 4)),
+            *(cstr(t) for t in c.get('sheet', ['', ''])), ident,
             len(c['lines'])))
     o.w('};')
     o.w('#endif')

@@ -363,7 +363,7 @@ static void test_logo_line(void)
 {
 	struct s13c_panel p;
 	uint8_t rec[S13C_RECORD_SIZE];
-	unsigned rows = 0, h = 16;
+	unsigned rows = 0, h = 18;
 
 	fresh(50000);
 	s13c_begin(&p, &bus, &wb_device_opxy, 0, 0, 1);
@@ -376,7 +376,7 @@ static void test_logo_line(void)
 	line_rows = line_bytes = 0;
 	CHECK(s13c_logo_line(&p, 140, h, line_row, &h) == S13C_OK);
 	CHECK(strcmp(g.log, "2A 2B 2C 2A ") == 0);
-	CHECK(line_rows == S13C_ROWS && line_bytes == 2u * 16u * S13C_ROWS);
+	CHECK(line_rows == S13C_ROWS && line_bytes == 2u * 18u * S13C_ROWS);
 	CHECK(p.lined && p.boot_frame && !p.frame);
 	/* another line in its place */
 	line_rows = 0;
@@ -394,14 +394,14 @@ static void test_logo_line(void)
 	rows = 0;
 	CHECK(s13c_boot_frame(&p, black_row, &rows) == S13C_OK);
 	g.len = 0;
-	CHECK(s13c_logo_line(&p, S13C_VIS_W - 15u, h, line_row, &h) == S13C_ERR_STATE);
+	CHECK(s13c_logo_line(&p, S13C_VIS_W - 17u, h, line_row, &h) == S13C_ERR_STATE);
 	h = S13C_LINE_MAX_H + 1u;
 	CHECK(s13c_logo_line(&p, 0, h, line_row, &h) == S13C_ERR_STATE);
 	h = 0;
 	CHECK(s13c_logo_line(&p, 0, h, line_row, &h) == S13C_ERR_STATE);
 	CHECK(g.len == 0);
 	/* a held-mode frame replaces the logo: no line over it */
-	h = 16;
+	h = 18;
 	CHECK(s13c_frame(&p, fb, true) == S13C_OK);
 	CHECK(s13c_logo_line(&p, 140, h, line_row, &h) == S13C_ERR_STATE);
 

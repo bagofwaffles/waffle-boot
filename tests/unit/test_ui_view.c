@@ -1062,6 +1062,81 @@ static void test_frames(void)
 
 }
 
+/* The view draws the key test itself in every style but Buttons and Pages,
+ * and the plain frame at its end. */
+static void test_keytest_frame(void)
+{
+	static const uint8_t nav[] = { UI_NAV_TABS, UI_NAV_KNOB, UI_NAV_UNFOLD };
+	static struct unit u;
+
+	for (unsigned i = 0; i < sizeof nav; i++) {
+		setup(&u, 0);
+		u.boot.settings.nav = nav[i];
+		start(&u);
+		wb_display_init(&disp_a, fb_a);
+		wb_display_init(&disp_b, fb_b);
+		s15_menu_key(&u.m, D5, true);
+		s15_menu_key(&u.m, D5, false);
+		s15_menu_key(&u.m, 0x0Eu, true);
+		s15_menu_key(&u.m, 0x0Eu, false);
+		ui_view_sync(&u.v);
+		CHECK(u.m.keytest, "nav %u: the key test", nav[i]);
+		render(&u, &disp_a);
+		s15_menu_render(&u.m, &wb_display_geometry, wb_display_gfx(&disp_b)->base);
+		CHECK(memcmp(fb_a, fb_b, sizeof fb_a) != 0, "nav %u: not the menu's look", nav[i]);
+		memcpy(fb_b, fb_a, sizeof fb_b);
+		key(&u, 0x20u, true);
+		render(&u, &disp_a);
+		CHECK(memcmp(fb_a, fb_b, sizeof fb_a) != 0, "nav %u: a key shows", nav[i]);
+	}
+}
+
+/* A dropped picture under Tabs (S-02.112): shown with the soft keys over its
+ * foot, M4 held saves it, M1 cancels. */
+static void test_logo_view(void)
+{
+	static uint16_t px[WB_DISPLAY_W * WB_DISPLAY_H];
+	static struct unit u;
+
+	for (size_t i = 0; i < sizeof px / sizeof px[0]; i++)
+		px[i] = 0x1234u;
+	for (unsigned save = 0; save < 2u; save++) {
+		setup(&u, 0);
+		start(&u);
+		wb_display_init(&disp_a, fb_a);
+		u.r.logo_px = px;
+		press(&u, M3);
+		CHECK(to(&u, 3), "Display");
+		press(&u, K1);
+		CHECK(to(&u, 6), "Boot logo");
+		press(&u, K1);
+		s15_up_released(&u.m, u.now);
+		later(&u, 2000);
+		s15_up_tick(&u.m, u.now);
+		ui_view_sync(&u.v);
+		CHECK(u.m.screen == S15_SCR_LOGO_VIEW && !u.v.passthrough, "the picture");
+		render(&u, &disp_a);
+		CHECK(pixel(fb_a, 0, 0) == 0x1234u && pixel(fb_a, 479, 190) == 0x1234u, "its pixels");
+		CHECK(pixel(fb_a, 0, 221) != 0x1234u, "the soft keys over its foot");
+		if (save == 0u) {
+			press(&u, M1);
+			CHECK(u.r.logo_saves == 0u && u.m.screen != S15_SCR_LOGO_VIEW, "M1 cancels");
+			continue;
+		}
+		key(&u, M4, true);
+		later(&u, 2000);
+		render(&u, &disp_a);
+		CHECK(pixel(fb_a, 240, 100) == 0x1234u, "no sheet over the picture");
+		CHECK(pixel(fb_a, 362, 201) != pixel(fb_a, 478, 201), "the hold on M4's cell");
+		key(&u, M4, false);
+		CHECK(u.r.logo_saves == 0u && u.m.screen == S15_SCR_LOGO_VIEW, "let go: nothing");
+		key(&u, M4, true);
+		later(&u, 5000);
+		key(&u, M4, false);
+		CHECK(u.r.logo_saves == 1u, "held: saved, %u", u.r.logo_saves);
+	}
+}
+
 /*
  * Two frame buffers: each frame drawn into the buffer that holds the frame
  * before the last, its band covering what moved since that frame, ends as
@@ -1609,6 +1684,8 @@ int main(void)
 	test_follow();
 	test_turn_steps();
 	test_frames();
+	test_keytest_frame();
+	test_logo_view();
 	test_twin_bands();
 	test_top();
 	test_scroll();

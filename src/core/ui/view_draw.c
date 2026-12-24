@@ -6,6 +6,7 @@
  */
 #include "view_priv.h"
 
+#include "waffle/ui/form.h"
 #include "waffle/util/bytes.h"
 
 #define FULL UV_FULL
@@ -820,23 +821,20 @@ void uv_tab_bar(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p)
 	ui_fill(g, x + 28, BAR_Y, 64, 3, p->acc);
 }
 
-/* M1 to M4's cells; a hold's cell fills as the hold runs. */
-static void soft_bar(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
-		     const struct ui_soft k[4])
+/* M1 to M4's cells; run: the cells whose hold runs, a bit each, filled to
+ * fill of 100; lit: those whose key is down. */
+static void soft_bar(struct ui_gfx *g, const struct ui_palette *p, const struct ui_soft k[4],
+		     unsigned run, unsigned fill, unsigned lit)
 {
-	const unsigned fill = ui_view_hold_fill(v);
 	const int cy = BAR_Y + (g->height - BAR_Y) / 2 + 1;
 
 	ui_fill(g, 0, BAR_Y, g->width, g->height - BAR_Y, p->panel);
 	for (int i = 0; i < 4; i++) {
 		const int x = 120 * i;
 		const bool hold = k[i].kind == UI_SOFT_HOLD;
-		/* the sheet's hold cell fills whichever key holds it */
-		const bool running = hold && fill > 0u &&
-				     (v->sheet != 0u ||
-				      (v->held_key != WB_KEY_NONE && v->held_m == (unsigned)i));
+		const bool running = hold && fill > 0u && (run >> i & 1u) != 0u;
 		const char *s = running ? "Keep holding" : k[i].label;
-		uint16_t c = hold ? p->danger : v->pressed[i] ? p->acc : p->text;
+		uint16_t c = hold ? p->danger : (lit >> i & 1u) != 0u ? p->acc : p->text;
 
 		if (i != 0)
 			ui_fill(g, x, BAR_Y + 5, 1, g->height - BAR_Y - 10, p->line);
@@ -862,35 +860,57 @@ static void soft_bar(struct ui_view *v, struct ui_gfx *g, const struct ui_palett
 	}
 }
 
+static void view_soft_bar(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
+			  const struct ui_soft k[4])
+{
+	unsigned run = 0, lit = 0;
+
+	if (v->sheet != 0u)
+		run = 0xFu;	/* the sheet's hold cell fills whichever key holds it */
+	else if (v->held_key != WB_KEY_NONE && v->held_m < 4u)
+		run = 1u << v->held_m;
+	for (unsigned i = 0; i < 4u; i++)
+		lit |= v->pressed[i] ? 1u << i : 0u;
+	soft_bar(g, p, k, run, ui_view_hold_fill(v), lit);
+}
+
 #define SHEET_H 128
 #define SHEET_Y (BAR_Y - 6 - SHEET_H)
 
-void uv_sheet(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
-	      const struct uv_metrics *mt, int e, int x, int w)
+/* A sheet, e of FULL up: the question, what it does, the hold's bar filled
+ * to fill of 100, and foot under it. */
+static void sheet(struct ui_gfx *g, const struct ui_palette *p, const struct uv_metrics *mt, int e,
+		  int x, int w, const char *title, const char *help, unsigned fill,
+		  const char *foot)
 {
 	const int y = BAR_Y + (SHEET_Y - BAR_Y) * e / FULL;
-	const unsigned fill = v->sheet != 0u ? ui_view_hold_fill(v) : 0u;
-	const char *t = w <= 400 ? "Release to cancel" :
-			fill > 0u ? "Keep holding. Release to cancel." :
-				    "Keep holding to confirm.";
 	size_t cut[4];
-	const size_t hn = wb_strlen(v->sheet_help);
-	const unsigned k = wrap(g, UI_FACE_SMALL, v->sheet_help, hn, w - 70, cut, 2);
+	const unsigned k = wrap(g, UI_FACE_SMALL, help, wb_strlen(help), w - 70, cut, 2);
 	const struct ui_rect was = uv_clip_in(g, 0, 0, g->width, BAR_Y);
 
 	ui_box(g, x, y, w, SHEET_H, 2, p->bg);
 	ui_frame(g, x, y, w, SHEET_H, 2, 2, p->danger);
 	ui_icon(g, UI_ICON_WARNING, x + 20, y + 18, p->danger);
-	(void)uv_text_fit(g, x + 42, y + 24, UI_FACE_TITLE, v->sheet_title,
-			  wb_strlen(v->sheet_title), w - 46, p->text);
+	(void)uv_text_fit(g, x + 42, y + 24, UI_FACE_TITLE, title, wb_strlen(title), w - 46, p->text);
 	for (unsigned i = 0; i < k; i++)
 		(void)uv_text_at(g, x + 42, y + 47 + (int)i * mt->line, UI_FACE_SMALL,
-			      v->sheet_help + cut[i], line_len(v->sheet_help, cut, i), p->dim);
+			      help + cut[i], line_len(help, cut, i), p->dim);
 	ui_box(g, x + 20, y + 86, w - 40, 10, 2, p->faint);
 	if (fill != 0u)
 		ui_box(g, x + 20, y + 86, (w - 40) * (int)fill / 100, 10, 2, p->danger);
-	uv_text_center(g, x, x + w, y + 110, UI_FACE_SMALL_BOLD, t, wb_strlen(t), p->dim);
+	uv_text_center(g, x, x + w, y + 110, UI_FACE_SMALL_BOLD, foot, wb_strlen(foot), p->dim);
 	g->clip = was;
+}
+
+void uv_sheet(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
+	      const struct uv_metrics *mt, int e, int x, int w)
+{
+	const unsigned fill = v->sheet != 0u ? ui_view_hold_fill(v) : 0u;
+
+	sheet(g, p, mt, e, x, w, v->sheet_title, v->sheet_help, fill,
+	      w <= 400 ? "Release to cancel" :
+	      fill > 0u ? "Keep holding. Release to cancel." :
+			  "Keep holding to confirm.");
 }
 
 /* Whether a motion still moved after the frame at `since`. */
@@ -934,15 +954,78 @@ static bool band(const struct ui_view *v, const struct ui_gfx *g, int *y0, int *
 	return a < b;
 }
 
+/* The soft keys under a hold's sheet. */
+static void sheet_bar(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p)
+{
+	struct ui_soft k[4];
+
+	wb_fill((uint8_t *)k, 0, sizeof k);
+	k[0].kind = UI_SOFT_CANCEL;
+	wb_copy((uint8_t *)k[0].label, (const uint8_t *)"Cancel", 7);
+	k[3].kind = UI_SOFT_HOLD;
+	wb_copy((uint8_t *)k[3].label, (const uint8_t *)"Keep holding", 13);
+	soft_bar(g, p, k, 0xFu, ui_view_hold_fill(v), 0u);
+}
+
+/* A dropped picture as the front will draw it, its size and the soft keys
+ * over its foot (S-02.112). A hold keeps the picture in view: it runs on
+ * the soft key alone, without the sheet. */
+static void logo_view(const struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p)
+{
+	const struct s15_menu *m = v->menu;
+	size_t n;
+	const char *s = s15_console_row(&m->con, 0, &n);
+
+	s15_logo_pixels(m->pic.px, g->ops->base);
+	if (v->sheet != 0u || m->armed != S15_ARM_NONE)
+		sheet_bar(v, g, p);
+	else
+		view_soft_bar(v, g, p, v->soft);
+	ui_fill(g, 121, BAR_Y, 239, g->height - BAR_Y, p->panel);
+	uv_text_center(g, 120, 360, BAR_Y + (g->height - BAR_Y) / 2 + 1, UI_FACE_SMALL, s, n, p->dim);
+}
+
+/* The key test (S-15.062): the grid in the scheme's colors, or the plain
+ * frame at its end (S-15.065). */
+static void keytest_view(struct ui_view *v, struct uv_frame *f, const struct s15_geometry *g15)
+{
+	static const char what[] = "Press each key and knob.", out[] = "Shift + 8: back to System";
+	const int y0 = f->f.option_on ? f->m.notice : 0;
+	const int cy = y0 + f->m.sec + f->m.text / 2;
+	struct s15_geometry g = *g15;
+	struct s15_gray_draw gd;
+
+	if (!v->menu->keytest) {
+		v->menu->black_once = false;
+		v->menu->changes++;
+		return;
+	}
+	if (y0 != 0)
+		uv_notice(&f->g, &f->p, &f->m, 8, 464);
+	uv_heading(&f->g, &f->p, f->f.title, y0, f->m.sec);
+	(void)uv_text_at(&f->g, X_TEXT, cy, UI_FACE_BODY, what, sizeof what - 1u, f->p.text);
+	(void)uv_text_right(&f->g, XR, cy, UI_FACE_SMALL, out, sizeof out - 1u, f->p.dim);
+	g.edge = X_TEXT - 6;
+	g.pitch = 0;
+	g.top = (uint16_t)(y0 + f->m.sec + f->m.text + 4);
+	g.status_y = g.height;
+	f->f.pal = v->scheme > UI_SCHEME_MONO ? ui_palette(v->scheme) : NULL;	/* S-15.224 */
+	s15_keytest_grid(&v->menu->kt, &g, s15_frame_ops(&gd, f->g.ops->base, &f->f));
+}
+
 void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 		    const struct s15_geometry *g15)
 {
 	struct uv_frame f;
 	struct uv_list l;
 	int y0, y1;
+	bool own;
 
 	ui_view_sync(v);
-	if (v->passthrough) {
+	/* the menu keeps the keys, the look is the view's */
+	own = (v->menu->keytest || v->menu->black_once) && v->menu->nav != UI_NAV_BUTTONS &&
+	      v->style != &uv_pages;
+	if (v->passthrough && !own) {
 		s15_menu_render(v->menu, g15, ops->base);
 		ui_view_repaint(v);
 		return;
@@ -959,11 +1042,21 @@ void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 	ui_gfx_set_size(&f.g, v->style == &uv_pages ? UI_SIZE_CONSOLE :
 						      (enum ui_text_size)v->menu->text_size); /* S-15.220 */
 	metrics_of(&f.g, v->menu->compact, &f.m);	/* S-15.221 */
-	if (band(v, &f.g, &y0, &y1))
+	if (!own && band(v, &f.g, &y0, &y1))
 		ui_clip(&f.g, 0, y0, f.g.width, y1 - y0);
 	ui_fill(&f.g, 0, 0, f.g.width, f.g.height, f.p.bg);
+	if (own) {
+		keytest_view(v, &f, g15);
+		ui_view_repaint(v);
+		return;
+	}
 	if (v->style != NULL) {
 		v->style->draw(v, &f);
+		ui_view_drawn(v);
+		return;
+	}
+	if (v->page == S15_SCR_LOGO_VIEW && v->menu->pic.px != NULL) {
+		logo_view(v, &f.g, &f.full);
 		ui_view_drawn(v);
 		return;
 	}
@@ -979,19 +1072,85 @@ void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,
 	if (f.f.option_on)
 		uv_notice(&f.g, &f.p, &f.m, 8, 464);
 	if (f.e > 0) {
-		struct ui_soft k[4];
-
-		wb_fill((uint8_t *)k, 0, sizeof k);
-		k[0].kind = UI_SOFT_CANCEL;
-		wb_copy((uint8_t *)k[0].label, (const uint8_t *)"Cancel", 7);
-		k[3].kind = UI_SOFT_HOLD;
-		wb_copy((uint8_t *)k[3].label, (const uint8_t *)"Keep holding", 13);
-		soft_bar(v, &f.g, &f.full, k);
+		sheet_bar(v, &f.g, &f.full);
 		uv_sheet(v, &f.g, &f.full, &f.m, f.e, 20, 440);
 	} else if (v->top) {
 		uv_tab_bar(v, &f.g, &f.full);
 	} else if (has_bar(v)) {
-		soft_bar(v, &f.g, &f.full, v->soft);
+		view_soft_bar(v, &f.g, &f.full, v->soft);
 	}
 	ui_view_drawn(v);
+}
+
+/* A console line as the view's content row; an item as an empty one. */
+static void form_row(const struct s15_console *con, unsigned i, struct ui_row *r)
+{
+	size_t n;
+	const char *s = s15_console_row(con, i, &n);
+
+	wb_fill((uint8_t *)r, 0, sizeof *r);
+	r->style = (uint8_t)s15_console_row_style(con, i);
+	r->kind = n == 0u || r->style == S15_ST_ITEM ? UI_ROW_GAP : UI_ROW_TEXT;
+	uv_copy(r->text, sizeof r->text, s, n);
+}
+
+void ui_form_render(const struct ui_form *f, const struct ui_draw_ops *ops,
+		    const struct s15_geometry *g15)
+{
+	struct ui_gfx g;
+	struct ui_palette full = *ui_palette((enum ui_scheme)f->scheme), p;
+	struct uv_metrics m;
+	struct uv_list l;
+	struct ui_row r;
+	struct ui_rect was;
+	int y, total = 0;
+
+	if (s15_scheme_gray(f->scheme))
+		pal_map(&full, gray_of, 0);
+	p = full;
+	if (f->ask != NULL)
+		pal_map(&p, darker, 150);
+	ui_gfx_init(&g, ops, g15->width, g15->height);
+	ui_gfx_set_size(&g, UI_SIZE_LARGE);
+	metrics_of(&g, true, &m);
+	list_of(&m, &l);
+	l.wrap = true;
+	l.y0 = m.sec;
+	l.y1 = f->soft != NULL ? BAR_Y - 2 : g.height - 4;
+	ui_fill(&g, 0, 0, g.width, g.height, p.bg);
+	if (f->hint != NULL) {
+		l.y1 -= m.line;
+		if (f->ask == NULL)	/* the sheet says it */
+			(void)uv_text_at(&g, X_TEXT, l.y1 + m.line / 2, UI_FACE_SMALL, f->hint,
+					 wb_strlen(f->hint), p.dim);
+	}
+	for (unsigned i = 0; i < f->con->count; i++) {
+		form_row(f->con, i, &r);
+		total += r.style == S15_ST_ITEM ? 0 : row_h(&g, &l, &r);
+	}
+	y = total > l.y1 - l.y0 ? l.y1 - total : l.y0;
+	was = uv_clip_in(&g, 0, l.y0, g.width, l.y1 - l.y0);
+	for (unsigned i = 0; i < f->con->count; i++) {
+		int h;
+
+		form_row(f->con, i, &r);
+		h = r.style == S15_ST_ITEM ? 0 : row_h(&g, &l, &r);
+		if (r.kind == UI_ROW_TEXT)
+			content(&g, &p, &l, &r, y, h);
+		y += h;
+	}
+	g.clip = was;
+	uv_heading(&g, &p, f->title, 0, m.sec);
+	if (f->note != NULL) {
+		const size_t n = wb_strlen(f->note);
+		const int w = ui_text_width(&g, UI_FACE_SMALL, f->note, n);
+
+		ui_fill(&g, XR - w - 8, 0, w + 8, m.sec, p.bg);
+		(void)uv_text_right(&g, XR, m.sec / 2 + 2, UI_FACE_SMALL, f->note, n, p.dim);
+	}
+	if (f->soft != NULL)
+		soft_bar(&g, &full, f->soft, f->ask != NULL ? 1u << f->held : 0u, f->fill, 0);
+	if (f->ask != NULL)
+		sheet(&g, &full, &m, FULL, 20, 440, f->ask, f->help, f->fill,
+		      "Keep holding to confirm.");
 }

@@ -549,17 +549,10 @@ static void logo_view_key(struct s15_menu *m, unsigned key)
 	}
 }
 
-/* The view's line over its picture's bottom rows: the sizes and keys, or
- * the hold's time left. */
-static void render_logo_view(const struct s15_menu *m, const struct s15_geometry *g,
-			     const struct s15_draw_ops *d)
+void s15_logo_pixels(const uint16_t *px, const struct s15_draw_ops *d)
 {
-	const unsigned y = g->status_y;
-	struct s15_buf b;
-	unsigned x;
-
 	for (unsigned r = 0; r < S15_HANDOVER_ROWS; r++) {
-		const uint16_t *col = m->pic.px + (size_t)r * S15_HANDOVER_VISIBLE;
+		const uint16_t *col = px + (size_t)r * S15_HANDOVER_VISIBLE;
 		const uint16_t sx = (uint16_t)(S15_HANDOVER_ROWS - 1u - r);
 
 		for (unsigned c = 0; c < S15_HANDOVER_VISIBLE;) {
@@ -571,6 +564,18 @@ static void render_logo_view(const struct s15_menu *m, const struct s15_geometry
 			c += n;
 		}
 	}
+}
+
+/* The view's line over its picture's bottom rows: the sizes and keys, or
+ * the hold's time left. */
+static void render_logo_view(const struct s15_menu *m, const struct s15_geometry *g,
+			     const struct s15_draw_ops *d)
+{
+	const unsigned y = g->status_y;
+	struct s15_buf b;
+	unsigned x;
+
+	s15_logo_pixels(m->pic.px, d);
 	d->fill(d->ctx, 0, (uint16_t)y, g->width, (uint16_t)(g->height - y), S15_BLACK);
 	s15_buf_init(&b);
 	if (m->armed == S15_ARM_LOGO_SAVE) {

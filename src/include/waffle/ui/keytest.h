@@ -54,6 +54,11 @@ struct s15_rect {
 bool s15_keytest_box(const struct s15_geometry *g, unsigned key,
 		     struct s15_rect *r);
 
+/* The boxes alone, over what is drawn: the front's marks and the device's
+ * keys, below g's second row and above its status bar (S-15.062). */
+void s15_keytest_grid(const struct s15_keytest *kt, const struct s15_geometry *g,
+		      const struct s15_draw_ops *d);
+
 /* A frame of the key test: black, the frame (with the option's indicator
  * when the option is on), the lines and a box for each of the device's keys
  * (S-15.062). */

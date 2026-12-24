@@ -30,6 +30,7 @@
 #include "waffle/boot/device.h"
 #include "waffle/display/display.h"
 #include "waffle/flash/logo.h"
+#include "waffle/ui/form.h"
 #include "waffle/ui/menu.h"
 #include "waffle/ui/view.h"
 
@@ -468,6 +469,46 @@ static void vselect(void)
 	ui_view_set_select(&view, &sel);
 }
 
+/* A panel bus that keeps the pixel bytes of the last memory write. */
+static uint8_t line_px[S13C_ROWS * 2u * WB_LOGO_LINE_H];
+static size_t line_at;
+
+static void b_on(void *c, bool on) { (void)c; (void)on; }
+static void b_cmd(void *c, uint8_t cmd) { (void)c; line_at = cmd == S13C_RAMWR ? 0u : sizeof line_px; }
+static void b_data(void *c, const uint8_t *p, size_t n)
+{
+	(void)c;
+	for (size_t i = 0; i < n && line_at < sizeof line_px; i++)
+		line_px[line_at++] = p[i];
+}
+static void b_repeat(void *c, const uint8_t *p, size_t n, uint32_t k) { (void)c; (void)p; (void)n; (void)k; }
+static int b_read(void *c, uint8_t cmd, uint8_t *o, size_t n) { (void)c; (void)cmd; memset(o, 0, n); return 0; }
+static bool b_idle(void *c) { (void)c; return false; }
+static int b_te(void *c, uint32_t us) { (void)c; (void)us; return 0; }
+static uint64_t b_now(void *c) { (void)c; return 1000000u; }
+static void b_delay(void *c, uint32_t us) { (void)c; (void)us; }
+
+/* S-13c.025: the boot menu's line under the logo, as the panel keeps it. */
+static void loading_shot(void)
+{
+	static const struct s13c_bus b = {
+		.reset = b_on, .select = b_on, .cmd = b_cmd, .data = b_data, .repeat = b_repeat,
+		.read = b_read, .frame_busy = b_idle, .te_wait = b_te, .now_us = b_now,
+		.delay_us = b_delay,
+	};
+	static uint8_t own[S13C_FRAME_BYTES];
+	struct wb_display d;
+
+	wb_display_handover_frame(NULL, fb);
+	wb_display_init(&d, own);
+	wb_display_adopt(&d, &b, &wb_device_opxy, 2u);
+	if (wb_display_logo_line(&d, "Loading boot menu...") != S13C_OK)
+		return;
+	for (unsigned r = 0; r < S13C_ROWS; r++)
+		memcpy(&fb[2u * ((size_t)r * S13C_FRAME_W + WB_LOGO_LINE_Y)],
+		       &line_px[(size_t)r * 2u * WB_LOGO_LINE_H], 2u * WB_LOGO_LINE_H);
+}
+
 static int view_shots(const char *d)
 {
 	static const struct {
@@ -566,6 +607,27 @@ static int view_shots(const char *d)
 	vto(3);
 	vpress(0x0A);
 	bad |= vshot(d, "view-display");
+	/* Boot logo: a picture dropped and released, shown for its save, and
+	 * with M4 held (S-02.112) */
+	setup(); vstart(A);
+	vpress(0x08);
+	vto(3);
+	vpress(0x0A);
+	vto(6);
+	vpress(0x0A);
+	s15_up_released(&menu, now_ms);
+	now_ms += 2000u;
+	s15_menu_tick(&menu, now_ms);
+	s15_up_tick(&menu, now_ms);
+	bad |= vshot(d, "view-logo");
+	ui_view_key(&view, 0x09, true);
+	vtime(3000);
+	bad |= vshot(d, "view-logo-held");
+	ui_view_key(&view, 0x09, false);
+	setup(); vstart(A);
+	vpress(0x08);
+	vto(3);
+	vpress(0x0A);
 	/* the scheme picker (S-15.218), Glacier selected and shown */
 	vto(3);
 	vpress(0x0A);
@@ -666,6 +728,20 @@ static int view_shots(const char *d)
 	setup(); vstart(A);
 	(void)s15_menu_continue(&menu);
 	bad |= vshot(d, "view-starting");
+
+	/* the key test (S-15.062): some keys tested, one down */
+	setup(); vstart(A);
+	vpress(0x12);
+	vto(1);
+	vpress(0x0A);
+	for (unsigned k = 0x06; k < 0x12; k++)
+		vpress(k);
+	ui_view_key(&view, 0x20, true);
+	bad |= vshot(d, "view-keytest");
+	ui_view_key(&view, 0x20, false);
+	/* S-13c.025: the line under the logo at the boot menu's start */
+	loading_shot();
+	bad |= write_raw(d, "loading");
 	return bad;
 }
 
@@ -823,39 +899,41 @@ static void front_shot(const struct fr_screen *s)
 }
 
 /* The installer: the checks under way, the key check with com pressed, the
- * trial offered with its key held, the trial written, the commit offered,
- * done, and a locked install. */
+ * trial offered and with its key held, the trial written, the commit offered
+ * and with its key held, done, and a locked install; the key check and the
+ * offer on the OP-1F. */
 static int installer_shots(const char *dir)
 {
-	const struct s15_frame fr = { "Installer", ver, 0, S15_SLOT_UNKNOWN,
-				      false, false, true, NULL };
 	static const struct {
 		const char *name;
 		uint8_t phase, lock, trial;
-		unsigned hold_digit, hold_fill, hold_left_s;
+		unsigned hold_digit, hold_fill;
+		uint8_t device;
 	} shots[] = {
-		{ "installer-keys", INST_GUIDED, 0, 0, 0, 0, 0 },
-		{ "installer-ready", INST_READY, 0, 0, 1u, 600u, 2u },
-		{ "installer-trial", INST_TRIAL_WRITTEN, 0, INST_TRIAL_WAITING, 0, 0, 0 },
-		{ "installer-commit", INST_COMMIT_READY, 0, INST_TRIAL_REACHED, 0, 0, 0 },
-		{ "installer-done", INST_DONE, 0, 0, 0, 0, 0 },
-		{ "installer-locked", INST_LOCKED, INST_LOCK_FAILED, 0, 0, 0, 0 },
+		{ "installer-checks", INST_CHECKING, 0, 0, 0, 0, WB_DEV_OPXY },
+		{ "installer-keys", INST_GUIDED, 0, 0, 0, 0, WB_DEV_OPXY },
+		{ "installer-ready", INST_READY, 0, 0, 0, 0, WB_DEV_OPXY },
+		{ "installer-ready-held", INST_READY, 0, 0, INST_DIGIT_WRITE, 600u, WB_DEV_OPXY },
+		{ "installer-trial", INST_TRIAL_WRITTEN, 0, INST_TRIAL_WAITING, 0, 0, WB_DEV_OPXY },
+		{ "installer-commit", INST_COMMIT_READY, 0, INST_TRIAL_REACHED, 0, 0, WB_DEV_OPXY },
+		{ "installer-commit-held", INST_COMMIT_READY, 0, INST_TRIAL_REACHED, INST_DIGIT_WRITE,
+		  300u, WB_DEV_OPXY },
+		{ "installer-return-held", INST_COMMIT_READY, 0, INST_TRIAL_REACHED, INST_DIGIT_LEAVE,
+		  450u, WB_DEV_OPXY },
+		{ "installer-done", INST_DONE, 0, 0, 0, 0, WB_DEV_OPXY },
+		{ "installer-locked", INST_LOCKED, INST_LOCK_FAILED, 0, 0, 0, WB_DEV_OPXY },
+		{ "installer-keys-op1f", INST_GUIDED, 0, 0, 0, 0, WB_DEV_OP1F },
 	};
-	struct s15_console con;
-	struct tchk_line l[S15_ROWS];
+	char note[40];
 	int bad = 0;
 
-	/* the checks under way: the suite's first screen */
-	s15_console_init(&con, NULL);
-	s15_console_add(&con, S15_ST_HEAD, tchk_first_lines[0]);
-	for (unsigned i = 1; i < TCHK_FIRST_LINES; i++)
-		s15_console_add(&con, S15_ST_TEXT, tchk_first_lines[i]);
-	s15_console_add(&con, S15_ST_STEP_RUN, "Bridge\ttesting");
-	s15_render_console(&con, &wb_display_geometry, wb_display_draw(&disp), &fr);
-	bad |= write_raw(dir, "installer-checks");
+	snprintf(note, sizeof note, "waffle-boot v%s", ver);
 	for (size_t k = 0; k < sizeof shots / sizeof shots[0]; k++) {
+		struct tchk_line l[S15_ROWS];
+		struct s15_console con;
 		struct inst_screen sc;
-		unsigned n;
+		struct inst_keys keys;
+		struct ui_form f;
 
 		memset(&sc, 0, sizeof sc);
 		sc.phase = shots[k].phase;
@@ -867,13 +945,38 @@ static int installer_shots(const char *dir)
 		sc.trial = shots[k].trial;
 		sc.hold_digit = shots[k].hold_digit;
 		sc.hold_fill = shots[k].hold_fill;
-		sc.hold_left_s = shots[k].hold_left_s;
 		sc.keys_seen = shots[k].phase == INST_GUIDED ? 1u : 0u;
-		n = inst_screen_lines(&sc, l);
+		sc.device = shots[k].device;
+		sc.last_key = 0xFFu;
 		s15_console_init(&con, NULL);
-		for (unsigned i = 0; i < n; i++)
-			s15_console_add(&con, (enum s15_style)l[i].style, l[i].s);
-		s15_render_console(&con, &wb_display_geometry, wb_display_draw(&disp), &fr);
+		if (sc.phase == INST_CHECKING) {
+			/* the suite's own lines while it runs */
+			s15_console_add(&con, S15_ST_HEAD, tchk_first_lines[0]);
+			for (unsigned i = 1; i < TCHK_FIRST_LINES; i++)
+				s15_console_add(&con, S15_ST_TEXT, tchk_first_lines[i]);
+			s15_console_add(&con, S15_ST_STEP_RUN, "Bridge\ttesting");
+		} else {
+			const unsigned n = inst_screen_lines(&sc, l);
+
+			for (unsigned i = 0; i < n; i++)
+				s15_console_add(&con, (enum s15_style)l[i].style, l[i].s);
+		}
+		inst_screen_keys(&sc, &keys);
+		memset(&f, 0, sizeof f);
+		f.title = keys.title;
+		f.note = note;
+		f.con = &con;
+		f.scheme = (uint8_t)s15_scheme_default(sc.device == WB_DEV_OP1F ? &wb_device_op1f :
+										&wb_device_opxy);
+		if (keys.any) {
+			f.soft = keys.soft;
+			f.hint = inst_hold_hint;
+			f.ask = keys.ask;
+			f.help = keys.help;
+			f.held = keys.held;
+			f.fill = keys.fill;
+		}
+		ui_form_render(&f, wb_display_gfx(&disp), &wb_display_geometry);
 		bad |= write_raw(dir, shots[k].name);
 	}
 	return bad;
