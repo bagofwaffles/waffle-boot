@@ -22,8 +22,10 @@
 
 #define START_S "src/drivers/bf70x/start.S"
 #define FRONT_S "src/front/start/entry.S"
+#define HANDOVER_S "src/board/boot/handover_entry.S"
+#define MASTER_C "src/board/boot/master.c"
 
-static char src[32 * 1024];
+static char src[64 * 1024];
 
 /* A source file with its comments blanked out; NULL if unreadable. */
 static char *load_file(const char *path)
@@ -202,6 +204,84 @@ static void test_testos_masks(void)
 	       (unsigned long)define(s, "ICTL_KEEP_L")) == (~iclr & 0xFFFFFFFFul));
 }
 
+/* From p, the instructions of steps, one after another; NULL when one is
+ * not there. Returns the end of the last. */
+static const char *in_order(const char *p, const char *const *steps, size_t n)
+{
+	for (size_t i = 0; i < n; i++) {
+		while (isspace((unsigned char)*p))
+			p++;
+		CHECK(strncmp(p, steps[i], strlen(steps[i])) == 0);
+		if (strncmp(p, steps[i], strlen(steps[i])) != 0)
+			return NULL;
+		p += strlen(steps[i]);
+	}
+	return p;
+}
+
+/*
+ * The hand-over's last code, before the kernel call: the workaround of
+ * anomaly 19000047 whole, since the load writes L1 code this image has run,
+ * with prediction on at its end (S-13a.042). And RCU0_SVECT0 read at an
+ * 8-byte boundary with three NOPs after it (anomaly 19000058).
+ */
+static void test_handover_entry(void)
+{
+	static const char *const reset[] = {
+		"CSYNC;", "P0.L = BPCFG_LO;", "P0.H = BPCFG_HI;",
+		"R1.L = BPCLR_L;", "R1.H = BPCLR_H;", "[P0] = R1;",
+		"R1 = SYSCFG;", "BITCLR(R1, BPEN_BIT);", "SYSCFG = R1;",
+		"P0 = BPCLR_TURNS (Z);", ".Lbpclr:", "P0 += -1;", "CC = P0 == 0;",
+		"IF !CC JUMP .Lbpclr;", "BITSET(R1, BPEN_BIT);", "SYSCFG = R1;",
+		"CSYNC;", "P0.L = 0x0008;", "P0.H = 0x0400;", "CALL (P0);",
+	};
+	static const char *const svect[] = {
+		".p2align 3", ".global _opxy_ho_svect_read", "_opxy_ho_svect_read:",
+		"P0 = [P0];", "NOP;", "NOP;", "NOP;",
+	};
+	const char *s = load_file(HANDOVER_S);
+	const char *p, *q;
+
+	CHECK(s != NULL);
+	if (s == NULL)
+		return;
+	CHECK(((unsigned long)define(s, "BPCFG_HI") << 16 |
+	       (unsigned long)define(s, "BPCFG_LO")) == 0x1FC0A000ul);
+	CHECK(((unsigned long)define(s, "BPCLR_H") << 16 |
+	       (unsigned long)define(s, "BPCLR_L")) == 0x02778001ul);
+	CHECK(define(s, "BPEN_BIT") == 8 && define(s, "BPCLR_TURNS") >= 150);
+	p = strstr(s, "\n_opxy_handover_enter:");
+	p = p == NULL ? NULL : strstr(p, "CSYNC;");
+	CHECK(p != NULL);
+	/* no kernel call before it, and R0, the kernel's argument, untouched */
+	q = p == NULL ? NULL : in_order(p, reset, ARRAY_LEN(reset));
+	CHECK(q != NULL);
+	if (q == NULL)
+		return;
+	CHECK(strstr(s, "CALL") == strstr(p, "CALL"));
+	CHECK(!has_word(strstr(s, "\n_opxy_handover_enter:"), q, "R0"));
+	p = strstr(q, ".p2align 3");
+	CHECK(p != NULL && in_order(p, svect, ARRAY_LEN(svect)) != NULL);
+}
+
+/* S-13b.040: the bridge's select, PC11, is a GPIO driven high before the
+ * second set of SPI0 writes, which would otherwise move it. */
+static void test_bridge_select(void)
+{
+	static const char *const steps[] = {
+		"(void)wb_gpio_gpio(OPXY_PC11);", "(void)wb_gpio_output(OPXY_PC11, true);",
+		"(void)wb_gpio_input(OPXY_PC5);",
+		"(void)wb_spi_init(&m->hw.link_spi, OPXY_SPI_LINK, &opxy_spi_bridge_pre,",
+	};
+	const char *s = load_file(MASTER_C);
+	const char *f = s == NULL ? NULL : strstr(s, "\nstatic bool slave_start(");
+	const char *p = f == NULL ? NULL : strstr(f, "wb_gpio_gpio(OPXY_PC11)");
+
+	CHECK(p != NULL);
+	if (p != NULL)
+		CHECK(in_order(p - strlen("(void)"), steps, ARRAY_LEN(steps)) != NULL);
+}
+
 static void test_masks(void)
 {
 	const char *s = load();
@@ -363,6 +443,8 @@ int main(void)
 	RUN(test_predictor_first);
 	RUN(test_testos_entry);
 	RUN(test_front_entry);
+	RUN(test_handover_entry);
+	RUN(test_bridge_select);
 	RUN(test_masks);
 	RUN(test_testos_masks);
 	RUN(test_cplb_off_first);

@@ -193,19 +193,22 @@ static void ddr_fatal(void *ctx)
 	opxy_fatal(S04_FATAL_DDR_CHECK);
 }
 
-/* S-02.065, then S-04.042. */
+/* S-02.065, then S-04.042. After a restore that was not made the record is
+ * the mirror's, from RAM; no metadata write follows in this boot. */
 static void metadata(void *ctx, uint32_t *state, bool *nonzero)
 {
 	struct opxy_master *m = ctx;
 	bool restored;
+	unsigned i;
 
 	opxy_flash_writer(&m->hw, true);	/* S-13b.017 */
 	m->meta_restore_failed = s02_meta_restore(&m->flash, &restored) != 0;
 	opxy_flash_writer(&m->hw, false);
-	if (m->flash_ops.read(m->flash_ops.ctx, S02_META_OFF, m->meta_raw,
+	for (i = 0; i < S04_META_SIZE; i++)
+		m->meta_raw[i] = 0xFFu;
+	if (!(m->meta_restore_failed && s02_mirror_record(&m->flash, m->meta_raw)) &&
+	    m->flash_ops.read(m->flash_ops.ctx, S02_META_OFF, m->meta_raw,
 			      S04_META_SIZE) != 0) {
-		unsigned i;
-
 		for (i = 0; i < S04_META_SIZE; i++)
 			m->meta_raw[i] = 0xFFu;
 		m->meta_failed = true;
@@ -480,11 +483,14 @@ static bool slave_start(void *ctx)
 	 * first (S-09.018). */
 	init_by = wb_time_deadline(&m->hw.time, OPXY_TESTOS_OR(OPXY_TESTOS_READY_CAP_US, S09_T_INIT_US));
 
-	/* S-13b.040: the bridge's end, PC11 a GPIO driven high, PC5 in. */
+	/* S-13b.040: the bridge's end. PC11 is a GPIO driven high before SPI0's
+	 * registers are written over the boot link's, so that the slave sees no
+	 * select; PORTC_FER's bit first, or the level never reaches the pin.
+	 * PC5 in. */
+	(void)wb_gpio_gpio(OPXY_PC11); (void)wb_gpio_output(OPXY_PC11, true);
+	(void)wb_gpio_input(OPXY_PC5);
 	(void)wb_spi_init(&m->hw.link_spi, OPXY_SPI_LINK, &opxy_spi_bridge_pre,
 			  &m->hw.time, S09_T_REPLY_US);
-	(void)wb_gpio_gpio(OPXY_PC11); (void)wb_gpio_output(OPXY_PC11, true);	/* S-13b.040: PORTC_FER's bit first, or the select never reaches the pin */
-	(void)wb_gpio_input(OPXY_PC5);
 	m->bus_ops = opxy_bus_ops(&m->hw);
 	s09_master_init(&m->bridge, &m->bus_ops, &m->clock);
 	m->link_ceiling = OPXY_LINK_CEILING;	/* S-09.075 */

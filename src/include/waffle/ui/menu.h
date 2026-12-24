@@ -341,6 +341,11 @@ struct s15_env_ops {
 	/* S-15.209: whether the PSoC keeps them (an answer seen this start);
 	 * false: no Power item. */
 	bool (*power_ready)(void *ctx);
+	/* S-15.015: a hold's time is over: every key change of the unit's up
+	 * to now given as key events (s15_menu_time() before each), the PSoC
+	 * asked for the keys' state; false: it did not answer. NULL: the events
+	 * given are all there are. */
+	bool (*keys_read)(void *ctx);
 };
 
 /* What the upgrade screen is doing (S-15.103). */
@@ -438,6 +443,7 @@ struct s15_menu {
 	/* S-15.015: the hold under way */
 	enum s15_arm armed;
 	unsigned arm_key;          /* the key held */
+	bool arm_host;             /* a host's key event began it */
 	uint32_t arm_ms;           /* when it went down */
 	unsigned arm_fill;         /* the bar as drawn: percent */
 	unsigned arm_left;         /* and seconds left */
@@ -588,11 +594,15 @@ bool s15_menu_os_write(struct s15_menu *m, const char *path, struct s15_osw_end 
 void s15_menu_os_once(struct s15_menu *m);
 /*
  * The time passes (ms since any fixed point; only differences matter): a
- * hold's bar follows it, and a hold of S15_HOLD_MS runs its action.
- * The board gives the time before each key event and on every pass, so a
- * key event is timed by the last call.
+ * hold's bar follows it, and a hold of S15_HOLD_MS runs its action once the
+ * unit's keys have been read (keys_read). The board gives the time on every
+ * pass, and with s15_menu_time() before each key event, so a key event is
+ * timed by the last call.
  */
 void s15_menu_tick(struct s15_menu *m, uint32_t now_ms);
+/* The time alone, before a key event of the unit's: no hold runs from here, so
+ * a release that waited behind a long call still ends its hold. */
+void s15_menu_time(struct s15_menu *m, uint32_t now_ms);
 /* A dropped boot logo's pixels over the whole screen, as the front will
  * draw them (S-02.112). */
 void s15_logo_pixels(const uint16_t *px, const struct s15_draw_ops *d);

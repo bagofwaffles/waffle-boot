@@ -189,6 +189,7 @@ static bool read_twice(const struct s02_flash_ops *f, uint32_t off, uint8_t *buf
 static bool meta_before(const struct opxy_master *m, uint8_t before[S04_META_SIZE])
 {
 	const struct s02_flash_ops *f = m->flash.flash;
+	const uint32_t size = s02_meta_size(&m->flash);	/* the device's (S-18.030) */
 	uint8_t mirror[S02_MIRROR_SIZE];
 	bool read = read_twice(f, S02_META_OFF, before, S04_META_SIZE);
 
@@ -197,9 +198,9 @@ static bool meta_before(const struct opxy_master *m, uint8_t before[S04_META_SIZ
 	    before[2] == (uint8_t)(S04_META_MAGIC >> 16) &&
 	    before[3] == (uint8_t)(S04_META_MAGIC >> 24))
 		return true;
-	if (read_twice(f, S02_MIRROR_OFF, mirror, S02_MIRROR_SIZE) &&
-	    s02_mirror_valid(mirror)) {
-		memcpy(before, mirror, S04_META_SIZE);
+	if (read_twice(f, S02_MIRROR_OFF, mirror, 2u * size) &&
+	    s02_mirror_valid_n(mirror, size)) {
+		memcpy(before, mirror, size);
 		return true;
 	}
 	return read;
@@ -285,6 +286,15 @@ static bool run_record_write(void *ctx, uint8_t step)
 	struct opxy_master *m = ctx;
 
 	return s09_files_record_write(&m->sv.files, step);
+}
+
+/* S-11.064 item 0 */
+static void run_flush(void *ctx)
+{
+	struct opxy_master *m = ctx;
+
+	if (s09_files_flush(&m->sv.files) != 0)
+		s14_log_str(&m->sv.log, S14_ERROR, S14_NO_TAG, "emmc flush failed");
 }
 
 /* S-11.061 step 2, S-08.031 */
@@ -821,6 +831,7 @@ void opxy_install_ops(struct opxy_master *m, struct s11_run_ops *run,
 	run->meta_state = run_meta_state;
 	run->meta_complete = run_meta_complete;
 	run->record_write = run_record_write;
+	run->flush = run_flush;
 	run->nordic_enter_dfu = run_nordic_enter;
 	run->nordic_read_versions = run_nordic_versions;
 	run->nordic_exit_dfu = run_nordic_exit;
@@ -883,6 +894,18 @@ static uint32_t now_ms(struct opxy_master *m)
 	return (uint32_t)wb_time_ms(&m->hw.time);
 }
 
+/* The time the selection was last told, which never goes back. A key event
+ * carries it, so one that waited on the link comes before what the time
+ * decides next; a down that may start a hold carries the time it is read. */
+static uint32_t sel_ms;
+
+static void sel_event(struct opxy_master *m, unsigned key, bool down)
+{
+	if (down && !sel.holding)
+		sel_ms = now_ms(m);
+	s15_select_key(&sel, key, down, sel_ms);
+}
+
 /* S-07.031's events while the selection is shown: the menus keep their
  * key state, and the selection reads the event. The view's own keys (the
  * M keys, the knobs' clicks) reach it as the digits the view sends
@@ -895,7 +918,7 @@ static void select_key(void *ctx, uint8_t key, bool down)
 	if (menu_key != NULL)
 		menu_key(ctx, key, down);
 	if (!m->sv.view_on || !ui_view_takes(&m->sv.view, key))
-		s15_select_key(&sel, key, down, now_ms(m));
+		sel_event(m, key, down);
 }
 
 /* The view's digits while the selection is shown: to the menus, then to the
@@ -905,7 +928,7 @@ static void select_emit(void *ctx, unsigned key, bool down)
 	struct opxy_master *m = ctx;
 
 	s15_menu_event(&m->sv.menu, key, down);
-	s15_select_key(&sel, key, down, now_ms(m));
+	sel_event(m, key, down);
 }
 
 static void select_log(struct opxy_master *m, const char *how)
@@ -936,6 +959,23 @@ static int psoc_drain(struct opxy_master *m)
 			break;
 	}
 	return S07_OK;
+}
+
+/*
+ * S-15.116: a hold's 5 s are over. The key's release may still wait on the
+ * link, or have been lost there, so the PSoC is asked first (S-07.034): a
+ * release ends the hold, and so does no answer.
+ */
+static void select_hold_check(struct opxy_master *m)
+{
+	bool answered = false;
+
+	if (psoc_drain(m) == S07_POWEROFF ||
+	    s07_keys_ask(&m->psoc, &answered) == S07_POWEROFF)
+		opxy_powered_off(m);	/* S-07.051 */
+	opxy_menu_knobs(m);		/* a turn cancels too */
+	if (!answered && sel.holding)
+		s15_select_key(&sel, sel.held_key, false, sel_ms);
 }
 
 static bool known(const struct s11_version *v)
@@ -1059,7 +1099,8 @@ static void select_wait(struct opxy_master *m, bool prompt, uint8_t pickable)
 	bool drawn_hold;
 	uint32_t drawn;
 
-	s15_select_open(&sel, opxy_dev(m), pickable, NULL, now_ms(m));
+	sel_ms = now_ms(m);
+	s15_select_open(&sel, opxy_dev(m), pickable, NULL, sel_ms);
 	sel.prompt = prompt;
 	if (m->sv.view_on) {
 		ui_view_set_select(&m->sv.view, &sel);
@@ -1070,16 +1111,24 @@ static void select_wait(struct opxy_master *m, bool prompt, uint8_t pickable)
 	/* What arrived before the screen was shown chooses nothing. */
 	if (psoc_drain(m) == S07_POWEROFF)
 		opxy_powered_off(m);	/* S-07.051: the PSoC removes the power */
-	s15_select_open(&sel, opxy_dev(m), pickable, m->psoc.keys, now_ms(m));
+	sel_ms = now_ms(m);
+	s15_select_open(&sel, opxy_dev(m), pickable, m->psoc.keys, sel_ms);
 	sel.prompt = prompt;
 	drawn_sel = sel.selected;
 	drawn_hold = sel.holding;
 	drawn = s15_menu_changes(menu);
 	menu_key = m->psoc_ops.key_event;
 	m->psoc_ops.key_event = select_key;
-	while (s15_select_tick(&sel, now_ms(m)) == S15_SELECT_WAIT) {
-		const uint32_t t = now_ms(m);
+	for (;;) {
+		uint32_t t = now_ms(m);
 
+		if (s15_select_due(&sel, t)) {
+			select_hold_check(m);
+			t = now_ms(m);
+		}
+		sel_ms = t;
+		if (s15_select_tick(&sel, t) != S15_SELECT_WAIT)
+			break;
 		if (sel.selected != drawn_sel || sel.holding != drawn_hold) {
 			drawn_sel = sel.selected;
 			drawn_hold = sel.holding;

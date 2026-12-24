@@ -15,6 +15,7 @@
 #define PIECE 1024u			/* S-09.005 */
 #define LDR_FILL 0x0100u
 #define LDR_FINAL 0x8000u
+#define LDR_IGNORE 0x1000u	/* clears FINAL */
 
 static uint32_t now(const struct s06_clock *c)
 {
@@ -172,7 +173,7 @@ int s09_boot_slave(const struct s09_boot_ops *o, const struct s06_clock *c,
 				return S09_BOOT_STUCK;
 		}
 		off = stop;
-		if (flags & LDR_FINAL) {
+		if ((flags & (LDR_FINAL | LDR_IGNORE)) == LDR_FINAL) {	/* S-05.024 */
 			*end = S09_END_FINAL;
 			return S09_BOOT_STREAMED;
 		}
@@ -1307,13 +1308,16 @@ static uint32_t t_exec(uint8_t cmd)
  * poll that finds nothing waiting while this request's reply has not come
  * shows a request the slave never took (it executes each one before it
  * takes the next session, and a reply it hands out comes whole or is
- * handed out again), so the request is sent again then too. *ran_out:
+ * handed out again), so the request is sent again then too. A chunked read is
+ * never sent again once a piece of it has come: the slave keeps the first
+ * piece alone. *ran_out:
  * a shutdown's 0x09 whose T_UNMOUNT ran out, given up (S-09.060).
  */
 static bool await_reply(struct s09_master *m, struct xreq *x, bool *ran_out)
 {
 	const struct s09_slot_state *st = &m->slot[x->r.slot];
 	uint32_t deadline = now(m->clock) + t_exec(x->r.cmd);
+	bool begun;
 
 	while (st->state != S09_SLOT_DONE) {
 		bool g;
@@ -1330,8 +1334,8 @@ static bool await_reply(struct s09_master *m, struct xreq *x, bool *ran_out)
 				deadline = now(m->clock) + t_exec(x->r.cmd);
 				continue;
 			}
-			if (!g && x->seq != S09_SEQ_NONE &&
-			    !(st->state == S09_SLOT_READ && st->data_len != 0u)) {
+			begun = st->state == S09_SLOT_READ && st->data_len != 0u;
+			if (!g && x->seq != S09_SEQ_NONE && !begun) {
 				if (x->tries >= REPEATS) {
 					absent(m);
 					return false;
@@ -1354,6 +1358,13 @@ static bool await_reply(struct s09_master *m, struct xreq *x, bool *ran_out)
 		}
 		if (s06_time_reached(now(m->clock), deadline)) {
 			broke(m, S09_AT_EXEC);
+			begun = st->state == S09_SLOT_READ && st->data_len != 0u;
+			if (begun && x->rung != S09_RUNG_PLAIN) {
+				if (note_fall(m, x))
+					fell_to(m, S09_REC_ABSENT);
+				absent(m);
+				return false;
+			}
 			if (!again(m, x))
 				return false;
 			deadline = now(m->clock) + t_exec(x->r.cmd);

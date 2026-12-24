@@ -279,9 +279,12 @@ static void test_attach_detach(void)
 	wb_usb_task();
 	CHECK(n_tasks == 1);
 
-	/* Attach again: the stack restarts without a second detach delay. */
+	/* Attach again at once: the stack restarts, and the pull-up has been
+	 * off for 5 ms all the same (S-10a.030). */
 	CHECK(wb_usb_attach() == WB_USB_OK);
 	CHECK(n_inits == 2 && n_deinits == 2);
+	CHECK(connect_cycles - disconnect_cycles >= 400u * WB_USB_DETACH_US);
+	CHECK(connect_cycles - disconnect_cycles < 400u * (WB_USB_DETACH_US + 100u));
 	CHECK(fake_mmr_get(USB0_POWER) & USB_POWER_SOFTCONN);
 	CHECK(connect_cycles - phy_cycles >= 400u * WB_USB_PHY_SETTLE_US);
 
@@ -298,6 +301,16 @@ static void test_attach_detach(void)
 	CHECK(connect_cycles - phy_cycles >= 400u * WB_USB_PHY_SETTLE_US);
 	wb_usb_detach();
 	fake_core_set_cycles(fake_core_peek_cycles() + 400u * 20000u);
+	{
+		const uint64_t before = fake_core_peek_cycles();
+
+		CHECK(wb_usb_attach() == WB_USB_OK);
+		CHECK(connect_cycles - before < 400u * 100u);
+	}
+	/* Detached twice: the first pull-up off counts. */
+	wb_usb_detach();
+	fake_core_set_cycles(fake_core_peek_cycles() + 400u * WB_USB_DETACH_US);
+	wb_usb_detach();
 	{
 		const uint64_t before = fake_core_peek_cycles();
 

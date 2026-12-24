@@ -83,11 +83,12 @@
 #define MSI_IS_HTO         (1u << 10)
 #define MSI_IS_FRUN        (1u << 11)
 #define MSI_IS_HLE         (1u << 12)
-#define MSI_IS_SBE         (1u << 13)
+#define MSI_IS_SBE         (1u << 13)	/* after a write: the busy end, no error */
 #define MSI_IS_EBE         (1u << 15)
 #define MSI_IS_CMD_ERR     (MSI_IS_RE | MSI_IS_RCRC | MSI_IS_RTO)
 #define MSI_IS_DATA_ERR    (MSI_IS_DCRC | MSI_IS_DRTO | MSI_IS_HTO | \
 			    MSI_IS_FRUN | MSI_IS_SBE | MSI_IS_EBE)
+#define MSI_IS_WRITE_ERR   (MSI_IS_DATA_ERR & ~MSI_IS_SBE)
 
 /* MSI_STAT. */
 #define MSI_STAT_DBUSY     (1u << 9)
@@ -126,6 +127,8 @@ struct wb_msi_desc {
 #define WB_MMC_R1_READY     (1u << 8)
 #define WB_MMC_R1_STATE(r)  (((r) >> 9) & 0xFu)
 #define WB_MMC_STATE_TRAN   4u
+#define WB_MMC_STATE_DATA   5u	/* sending */
+#define WB_MMC_STATE_RCV    6u	/* receiving */
 #define WB_MMC_R1_ERRORS    0xFDF90000u	/* bits 31-26, 24, 23-19, 16 */
 #define WB_MMC_R1_OUT_OF_RANGE (1u << 31)	/* ADDRESS_OUT_OF_RANGE */
 
@@ -201,6 +204,12 @@ struct wb_msi {
 	 * "MSI_RESP0" to "MSI_RESP3"). All zero unless a bring-up ended well. */
 	uint32_t csd[4];
 	bool powered_off;	/* Switch(34, 3) sent: no command since */
+	/* S-13b.057: an operation failed, and no CMD13 has shown the eMMC ready
+	 * in transfer state since: only CMD12 and CMD13 are sent. The next
+	 * operations wait for that until settle_end, then ask once each. */
+	bool unsettled;
+	uint64_t settle_end;
+	bool starting;		/* the bring-up: a failure starts it over */
 	uint32_t last_r1;
 	/* for the fault record: the command in hand, the last CMD13's R1,
 	 * when the current busy wait began */

@@ -69,6 +69,9 @@ struct fake {
 	struct s15_settings saved;        /* the last one's settings */
 	unsigned powers;                  /* S-07.089: power_set calls */
 	bool power_no;                    /* S-15.209: the PSoC keeps no power settings */
+	unsigned keys_reads;              /* S-15.015: the keys asked for at a hold's end */
+	unsigned keys_late;               /* a key whose release waits until then, + 1 */
+	bool keys_dead;                   /* no answer */
 	bool power_c; uint8_t power_m;    /* the last one's values */
 	unsigned dir_checks, vol_checks;
 	unsigned order;                   /* sequence counter */
@@ -265,6 +268,21 @@ static bool f_power_ready(void *c)
 	return !F.power_no;
 }
 
+/* S-15.015: the keys read as a hold's time ends: what waited on the link, here
+ * one key's release, comes as a key event; keys_dead: no answer. */
+static bool f_keys_read(void *c)
+{
+	(void)c;
+	F.keys_reads++;
+	if (F.keys_late != 0u) {
+		const unsigned k = F.keys_late - 1u;
+
+		F.keys_late = 0;
+		s15_menu_key(&M, k, false);
+	}
+	return !F.keys_dead;
+}
+
 static void f_continue(void *c)
 {
 	size_t n = 0;
@@ -383,7 +401,7 @@ static const struct s15_env_ops env = {
 	f_sysinfo, f_scan, f_option, f_settings, NULL, f_lost, f_continue,
 	f_logread, f_files, f_clear, f_once_check, f_once,
 	NULL, NULL, NULL, NULL, NULL, f_os_files, f_os_file, f_key_save, f_power,
-	f_power_ready,
+	f_power_ready, f_keys_read,
 };
 
 /* A board with no boot store, no continue_os for the host and no file
@@ -393,7 +411,7 @@ static const struct s15_env_ops env_bare = {
 	f_manifest, f_remove, f_erase, f_format, f_os_write, f_reset,
 	f_sysinfo, f_scan, f_option, NULL, NULL, f_lost, NULL,
 	NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-	NULL,
+	NULL, NULL,
 };
 
 static void clear_records(void)
@@ -3321,6 +3339,9 @@ static void test_no_hold(void)
 	press(0x09);
 	CHECK(!M.host_no_hold, "S-15.202 4 again turns it off");
 	expect_screen("factory");
+	/* the white knob is digit 4 too, and never confirms or turns this */
+	press(0x0d);
+	CHECK(!M.host_no_hold && M.screen == S15_SCR_FACTORY, "S-15.202 never the white knob");
 }
 
 /* No log line ever holds the key's text. */
@@ -4991,6 +5012,75 @@ static void test_hold(void)
 	CHECK(M.keytest && !s15_menu_held(&M), "the key test");
 }
 
+/* S-15.015: at the end of a hold's time the keys are read before its action
+ * runs: a release that waited cancels it, and so does no answer. */
+static void test_hold_end(void)
+{
+	reset_fake(); default_boot(); start();
+	press(0x12);
+	ev(0x14, true);
+	tick(S15_HOLD_MS - 1u);
+	CHECK(F.keys_reads == 0u && M.armed == S15_ARM_RESET, "S-15.015 not read before");
+	tick(1);
+	CHECK(F.keys_reads == 1u && F.n_removed == 3u, "S-15.015 still down: it runs");
+	tick(S15_HOLD_MS);
+	CHECK(F.keys_reads == 1u && F.n_removed == 3u, "S-15.015 once");
+
+	reset_fake(); default_boot(); start();
+	press(0x12);
+	ev(0x14, true);
+	F.keys_late = 0x14u + 1u;
+	tick(S15_HOLD_MS + 3000u);
+	CHECK(F.keys_reads == 1u && F.n_removed == 0u && F.erase_fat == 0u &&
+	      M.armed == S15_ARM_NONE && M.screen == S15_SCR_SYSTEM,
+	      "S-15.015 a late release cancels");
+	hold(0x14);
+	CHECK(F.n_removed == 3u, "S-15.015 the next hold runs");
+
+	/* another key's late release changes nothing */
+	reset_fake(); default_boot(); start();
+	press(0x12);
+	ev(0x14, true);
+	F.keys_late = 0x01u + 1u;
+	tick(S15_HOLD_MS);
+	CHECK(F.n_removed == 3u, "S-15.015 another key's release");
+
+	reset_fake(); default_boot(); start();
+	press(0x12);
+	ev(0x14, true);
+	F.keys_dead = true;
+	tick(S15_HOLD_MS);
+	CHECK(F.keys_reads == 1u && F.n_removed == 0u && M.armed == S15_ARM_NONE,
+	      "S-15.015 no answer cancels");
+	F.keys_dead = false;
+	tick(S15_HOLD_MS);
+	CHECK(F.n_removed == 0u, "S-15.015 not without a new press");
+	ev(0x14, false);
+	hold(0x14);
+	CHECK(F.n_removed == 3u, "S-15.015 a new press");
+
+	/* the time alone, told before a key event, runs nothing: that event is
+	 * the release */
+	reset_fake(); default_boot(); start();
+	press(0x12);
+	ev(0x14, true);
+	T += S15_HOLD_MS + 1u;
+	s15_menu_time(&M, T);
+	CHECK(F.n_removed == 0u && F.keys_reads == 0u, "S-15.015 the time alone");
+	ev(0x14, false);
+	tick(0);
+	CHECK(F.n_removed == 0u && M.armed == S15_ARM_NONE, "S-15.015 the release first");
+
+	/* a host's hold: its queue has every event, the PSoC is not asked */
+	reset_fake(); default_boot(); start();
+	press(0x12);
+	press(0x12);
+	s15_menu_host_event(&M, 0x06, true);
+	F.keys_dead = true;
+	tick(S15_HOLD_MS);
+	CHECK(F.format == 1u && F.keys_reads == 0u, "S-15.015 a host's hold");
+}
+
 /* A step row's label ends before its bar or result: the phases' and the steps'. */
 static void test_step_labels_fit(void)
 {
@@ -5702,6 +5792,7 @@ int main(void)
 	test_os_once();
 	test_os_write();
 	test_hold();
+	test_hold_end();
 	test_upgrade();
 	test_select_screen();
 	test_select_canceled();

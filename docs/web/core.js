@@ -555,7 +555,7 @@ const insideAny = (r, spaces) => spaces.some((s) => s[0] <= r[0] && r[1] <= s[1]
 const fmt = (r) => `${W.hex8(r[0])}-${W.hex8(r[1])}`;
 const x = (n) => n.toString(16);
 
-// Blocks up to and including the FINAL block; throws an Error with the parser's words.
+// Blocks up to and including the FINAL block, one with IGNORE aside; throws an Error with the parser's words.
 function parseBlocks(data) {
     const blocks = [];
     let off = 0;
@@ -579,7 +579,7 @@ function parseBlocks(data) {
         off += 16 + (hasPayload ? count : 0);
         if (hasPayload && off > data.length)
             throw new Error(`truncated payload of block at 0x${x(blk.offset)}`);
-        if (flags & LDR_FINAL)
+        if (flags & LDR_FINAL && !(flags & LDR_IGNORE)) // S-05.024
             return blocks;
     }
 }

@@ -108,7 +108,9 @@ of the sector either starts the main image or opens recovery once.
 **Metadata keeps two copies while it is written.** The record is read twice first, and the reads must agree
 before anything is erased. The mirror is written and read back before the record is erased, and erased once
 the record reads back, so no stale mirror can roll back a record another writer changes later. The mirror
-counts only when every byte matches its complement, so a cut leaves the old record or the new one.
+counts only when every byte matches its complement, so a cut leaves the old record or the new one. The start
+after a cut writes the mirror's record back; it too reads both copies twice first and erases nothing when two
+reads differ, then uses the mirror's record from memory for that start.
 
 **Settings belong to one slot's image.** Each slot keeps its settings in the sector below its start log, one
 record per 256-byte page, appended at each change. A record holds the CRC-32 of the image it was saved for, as

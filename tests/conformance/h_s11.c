@@ -257,6 +257,8 @@ static void lb_select(void *c, bool on)
 
 		s09_slave_request(&sl, lb.req, k < lb.req_n ? k : lb.req_n);
 	}
+	if (!on)
+		(void)s09_slave_work(&sl);
 	lb.sel = on;
 }
 
@@ -603,6 +605,12 @@ static bool r_record(void *ctx, uint8_t s)
 	return wire_yaffs_staging_close(&Y) && ok;
 }
 
+static void r_flush(void *ctx)
+{
+	(void)ctx;
+	change("emmc:flush");
+}
+
 static bool r_enter(void *ctx)
 {
 	(void)ctx;
@@ -632,7 +640,7 @@ static enum s11_result r_step(void *ctx, unsigned s)
 }
 
 static const struct s11_run_ops run_ops = {
-	r_meta, r_complete, r_record, r_enter, r_versions, r_exit, r_step, NULL,
+	r_meta, r_complete, r_record, r_flush, r_enter, r_versions, r_exit, r_step, NULL,
 };
 
 /* The content step's volume: the yaffs2 one, its changes logged. */

@@ -158,6 +158,8 @@ static void lb_select(void *c, bool on)
 		if (!(drop_unmount && lb.req[0] == S09_UNMOUNT))
 			s09_slave_request(&sl, lb.req, k < lb.req_n ? k : lb.req_n);
 	}
+	if (!on)
+		(void)s09_slave_work(&sl);
 	lb.sel = on;
 }
 

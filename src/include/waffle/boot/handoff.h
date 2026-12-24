@@ -75,6 +75,20 @@ void s05_ldr_decode(const uint8_t h[S05_LDR_HEADER], struct s05_block *b);
  */
 int s05_ldr_next(const uint8_t *img, uint32_t len, uint32_t *off, struct s05_block *b);
 
+/* IGNORE clears FINAL (HRM), so the kernel's load goes on past a block with
+ * both: it never ends a stream, and an image that has one is refused
+ * (S-05.024). */
+static inline bool s05_ignored_final(uint32_t flags)
+{
+	return (flags & S05_FLAG_FINAL) != 0u && (flags & S05_FLAG_IGNORE) != 0u;
+}
+
+/* The stream's end: FINAL with IGNORE clear. */
+static inline bool s05_ends_stream(uint32_t flags)
+{
+	return (flags & S05_FLAG_FINAL) != 0u && (flags & S05_FLAG_IGNORE) == 0u;
+}
+
 /* The block's destination [target, target + count), empty for IGNORE or count 0. */
 bool s05_block_has_destination(const struct s05_block *b);
 
@@ -82,7 +96,8 @@ enum s05_refusal {
 	S05_ACCEPT = 0,
 	S05_REFUSE_LENGTH,	/* longer than the staging area */
 	S05_REFUSE_PARSE,	/* signature, checksum, or no FINAL within the length */
-	S05_REFUSE_FLAGS,	/* INIT, CALLBACK, INDIRECT, QUICKBOOT, AUX or SAVE */
+	S05_REFUSE_FLAGS,	/* INIT, CALLBACK, INDIRECT, QUICKBOOT, AUX or SAVE,
+				 * or IGNORE beside FINAL */
 	S05_REFUSE_SPACE,	/* a destination outside L1, L2 and DDR */
 	S05_REFUSE_STAGING,
 	S05_REFUSE_RESERVE,

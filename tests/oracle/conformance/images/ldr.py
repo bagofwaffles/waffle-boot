@@ -216,7 +216,8 @@ def simple_os(entry, regions, fills=()):
 
 
 def parse_blocks(data):
-    """Reads blocks up to and including the FINAL block. Returns dicts {offset, code, flags, target,
+    """Reads blocks up to and including the FINAL block; one that carries IGNORE too ends no stream
+    (S-05.024). Returns dicts {offset, code, flags, target,
     count, argument, payload_offset (None for FILL)}. Raises LdrError on a bad signature, a bad checksum
     or a truncated header or payload."""
     blocks, off = [], 0
@@ -236,7 +237,7 @@ def parse_blocks(data):
         off += HEADER_SIZE + (count if has_payload else 0)
         if has_payload and off > len(data):
             raise LdrError('truncated payload of block at 0x%x' % blk['offset'])
-        if flags & FINAL:
+        if flags & FINAL and not flags & IGNORE:
             return blocks
 
 

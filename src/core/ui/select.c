@@ -128,6 +128,12 @@ void s15_select_key(struct s15_select *s, unsigned key, bool down,
 	}
 }
 
+bool s15_select_due(const struct s15_select *s, uint32_t now_ms)
+{
+	return s->choice == S15_SELECT_WAIT && s->holding &&
+	       now_ms - s->held_ms >= S15_HOLD_MS;
+}
+
 enum s15_select_choice s15_select_tick(struct s15_select *s, uint32_t now_ms)
 {
 	if (s->choice != S15_SELECT_WAIT)

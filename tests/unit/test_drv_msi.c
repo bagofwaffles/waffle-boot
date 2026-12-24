@@ -64,7 +64,43 @@ static struct emmc {
 	uint32_t fifoth_at, thr_at;
 	unsigned ctl_resets, ctl_reset_at;	/* count, and commands before */
 	unsigned not_ready;	/* CMD13s answered busy (PRG) */
+	/* A failed data phase as the eMMC sees it: the state CMD13 reports until
+	 * a CMD12 ends it (0: transfer), and DAT0 low until cleared. */
+	uint32_t open_state;
+	bool stuck_busy;
+	/* The resets, in order ('F' FIFO, 'D' DMA interface, 'S' internal DMA),
+	 * each with the commands before it; with linger, a reset reads as set
+	 * for some reads, and nothing may be started meanwhile. */
+	bool linger;
+	unsigned lingers;
+	char resets[16];
+	unsigned reset_at[16], nresets;
+	bool waits_data;	/* the last command: WTPRIVDATA */
+	bool bit13;		/* ISTAT bit 13 comes with DTO */
 } emmc;
+
+static void reset_seen(char what)
+{
+	if (emmc.lingers != 0u)
+		emmc.violations++;
+	if (emmc.nresets < 15u) {
+		emmc.resets[emmc.nresets] = what;
+		emmc.reset_at[emmc.nresets++] = emmc.n;
+		emmc.resets[emmc.nresets] = '\0';
+	}
+	emmc.lingers = emmc.linger ? 3u : 0u;
+}
+
+/* A reset's bit, read back: set until it is done, which leaves keep's bits. */
+static uint32_t reset_read(wb_mmr_addr addr, uint32_t value, uint32_t bits,
+			   uint32_t keep)
+{
+	if ((value & bits) != 0u && (emmc.lingers == 0u || --emmc.lingers == 0u)) {
+		value &= keep;
+		fake_mmr_set(addr, value);
+	}
+	return value;
+}
 
 /* The IDMAC closes each descriptor of the chain, up to the last (LD). */
 static void idmac_close(void)
@@ -94,6 +130,8 @@ static void busy(void)
 	emmc.busy_reads = emmc.busy_set;
 }
 
+static void busy_ended(void);
+
 static void take_command(uint32_t cmd)
 {
 	uint32_t idx = cmd & 0x3Fu, arg = fake_mmr_get(MSI_CMDARG);
@@ -110,10 +148,14 @@ static void take_command(uint32_t cmd)
 		emmc.log[emmc.n].bytcnt = fake_mmr_get(MSI_BYTCNT);
 	}
 	emmc.n++;
+	emmc.waits_data = (cmd & MSI_CMD_WTPRIVDATA) != 0u;
+	if (emmc.lingers != 0u)
+		emmc.violations++;			/* a reset under way */
 	if (emmc.off)
 		emmc.violations++;			/* S-13b.056 */
-	if (emmc.busy_reads != 0)
-		emmc.violations++;			/* S-13b.055 */
+	/* S-13b.055; a CMD13 that does not wait for the data asks for it */
+	if (emmc.busy_reads != 0 && (idx != 13u || emmc.waits_data))
+		emmc.violations++;
 	/* S-13b.052, .053 */
 	if (emmc.hz > 50000000u || (!emmc.selected && emmc.hz > 400000u) ||
 	    (!emmc.hs_done && emmc.hz > 26000000u))
@@ -138,6 +180,11 @@ static void take_command(uint32_t cmd)
 			emmc.xfer_blocks = fake_mmr_get(MSI_BYTCNT) / 512u;
 		} else if (emmc.dto_delay == 0) {
 			is |= MSI_IS_DTO;
+			if (emmc.bit13) {
+				is |= MSI_IS_SBE;
+				fake_mmr_set(MSI_IDSTS, fake_mmr_get(MSI_IDSTS) |
+					     MSI_IDSTS_CES);
+			}
 			idmac_close();
 		} else {
 			uint64_t now = fake_core_peek_cycles();
@@ -191,15 +238,24 @@ static void take_command(uint32_t cmd)
 		break;
 	case 12:
 	case 38:
+		if (idx == 12u)
+			emmc.open_state = 0;
 		busy();
 		emmc.need_status = emmc.need_status || idx == 38;
 		break;
 	case 13:
 		emmc.need_status = false;
-		if (emmc.not_ready != 0u) {
+		if (emmc.busy_reads != 0u) {
+			r1 = 7u << 9;
+			if (--emmc.busy_reads == 0)
+				busy_ended();
+		} else if (emmc.not_ready != 0u) {
 			/* busy programming: not ready, state PRG (7) */
 			emmc.not_ready--;
 			r1 = 7u << 9;
+		} else if (emmc.open_state != 0u) {
+			emmc.need_status = true;
+			r1 = WB_MMC_R1_READY | emmc.open_state << 9;
 		}
 		break;
 	default:
@@ -247,10 +303,14 @@ static bool emmc_hook(void *ctx, enum fake_mmr_op op, unsigned width,
 	(void)width;
 	if (op == FAKE_MMR_READ) {
 		if (addr == MSI_STAT) {
-			*value = emmc.busy_reads ? MSI_STAT_DBUSY : 0;
+			*value = emmc.busy_reads || emmc.stuck_busy ? MSI_STAT_DBUSY : 0;
 			if (emmc.busy_reads && --emmc.busy_reads == 0)
 				busy_ended();
 		}
+		if (addr == MSI_CTL)
+			*value = reset_read(addr, *value, MSI_CTL_RESETS, ~MSI_CTL_RESETS);
+		if (addr == MSI_BUSMODE)
+			*value = reset_read(addr, *value, MSI_BUSMODE_SWR, 0);
 		if (addr == MSI_TCBCNT)
 			*value = blocks_moved() * 512u;
 		if (addr == MSI_ISTAT && emmc.dto_pending &&
@@ -271,11 +331,21 @@ static bool emmc_hook(void *ctx, enum fake_mmr_op op, unsigned width,
 		if (*value & MSI_CTL_CTLRST) {
 			emmc.ctl_resets++;
 			emmc.ctl_reset_at = emmc.n;
+		} else if (*value & MSI_CTL_FIFORST) {
+			reset_seen('F');
+		} else if (*value & MSI_CTL_DMARST) {
+			reset_seen('D');
 		}
-		*value &= ~MSI_CTL_RESETS;	/* resets finish at once */
+		if (!emmc.linger)
+			*value &= ~MSI_CTL_RESETS;	/* resets finish at once */
 		return true;
 	case MSI_BUSMODE:
-		*value &= ~MSI_BUSMODE_SWR;
+		if (*value & MSI_BUSMODE_SWR)
+			reset_seen('S');
+		else if (emmc.lingers != 0u)
+			emmc.violations++;
+		if (!emmc.linger && (*value & MSI_BUSMODE_SWR))
+			*value = 0;	/* the internal DMA's registers cleared */
 		return true;
 	case MSI_ISTAT:
 	case MSI_IDSTS:
@@ -651,17 +721,17 @@ static void test_data_timeout(void)
 	CHECK(t >= xfer && t <= xfer + slack);
 	CHECK(emmc.violations == 0);
 
-	/* One block: the single bound and no CMD12, as before. */
+	/* One block: the single bound; CMD13 finds the eMMC in transfer
+	 * state, so no CMD12, and CMD13 again after the busy end. */
 	from = emmc.n;
 	t = timed_out_after(write_op, &m, 1, (uint8_t *)buf);
 	CHECK(t >= xfer && t <= xfer + slack);
-	CHECK(emmc.n - from == 1u);
+	CHECK(emmc.n - from == 3u && count_idx(from, 13) == 2u);
 	t = timed_out_after(wb_msi_emmc_read, &m, 1, (uint8_t *)buf);
 	CHECK(t >= xfer && t <= xfer + slack);
 	emmc.dto_delay = xfer + slack;
 	t = timed_out_after(write_op, &m, 1, (uint8_t *)buf);
 	CHECK(t >= xfer && t <= xfer + slack);
-	emmc.need_status = false;	/* the eMMC model's, after the timeouts */
 	emmc.dto_delay = xfer - slack;
 	CHECK(wb_msi_emmc_write(&m, 0, 1, (const uint8_t *)buf) == WB_MSI_OK);
 	emmc.dto_delay = 0;
@@ -673,6 +743,140 @@ static void test_data_timeout(void)
  * returns, then the busy end and CMD13, so the next command is taken. A
  * reliable write of one block is multi-block too (CMD23, CMD25).
  */
+/*
+ * S-13b.057: what follows a data phase that failed. One block: CMD13 first,
+ * and CMD12 only when it shows the eMMC sending or receiving. Then the busy
+ * end and CMD13, then the FIFO, the DMA interface and the internal DMA reset,
+ * each done before the next is asked for, and the bus mode set again. An
+ * eMMC that does not get ready gets CMD12 and CMD13 alone, without waiting
+ * for its data, until it does: for 1.5 s, then once a command.
+ */
+static void test_failed_data_recovery(void)
+{
+	static _Alignas(32) uint32_t buf[4 * 128];
+	static const uint32_t states[] = { 0u, WB_MMC_STATE_DATA, WB_MMC_STATE_RCV };
+	struct wb_msi m;
+	unsigned from, k;
+	uint64_t t;
+
+	init_emmc(&m, 0x57u, 0x0Fu);
+	fake_core_set_cycle_step(TICK);
+	emmc.linger = true;
+	for (k = 0; k < ARRAY_LEN(states); k++) {
+		const bool open = states[k] != 0u;
+
+		emmc.dto_delay = UINT64_MAX;
+		emmc.open_state = states[k];
+		emmc.nresets = 0;
+		from = emmc.n;
+		CHECK((k == 2u ? wb_msi_emmc_write(&m, 0, 1, (const uint8_t *)buf) :
+				 wb_msi_emmc_read(&m, 0, 1, (uint8_t *)buf)) ==
+		      WB_MSI_TIMEOUT);
+		CHECK(emmc.log[from + 1u].idx == 13);
+		CHECK(emmc.n - from == (open ? 4u : 3u));
+		CHECK(count_idx(from, 12) == (open ? 1u : 0u));
+		CHECK(!open || emmc.log[from + 2u].idx == 12);
+		CHECK(emmc.log[emmc.n - 1u].idx == 13);
+		/* the transfer's own FIFO reset, then the three */
+		CHECK(strcmp(emmc.resets, "FFDS") == 0 &&
+		      emmc.reset_at[0] == from && emmc.reset_at[1] == emmc.n);
+		CHECK(fake_mmr_get(MSI_BUSMODE) == (MSI_BUSMODE_DE | MSI_BUSMODE_FB));
+		CHECK(!m.unsettled && emmc.violations == 0);
+		emmc.dto_delay = 0;
+		CHECK(wb_msi_emmc_read(&m, 0, 1, (uint8_t *)buf) == WB_MSI_OK);
+		CHECK(emmc.waits_data);
+	}
+
+	/* The command itself fails (its R1): the same way. */
+	emmc.fail_idx = 17;
+	emmc.nresets = 0;
+	from = emmc.n;
+	CHECK(wb_msi_emmc_read(&m, 0, 1, (uint8_t *)buf) == WB_MSI_ERR_EMMC);
+	CHECK(emmc.n - from == 3u && count_idx(from, 13) == 2u);
+	CHECK(strcmp(emmc.resets, "FFDS") == 0);
+	emmc.fail_idx = 0;
+
+	/* A write whose eMMC stays busy: nothing but CMD12 and CMD13 is sent to
+	 * it until it is ready, and the fault names its state. */
+	emmc.dto_delay = UINT64_MAX;
+	emmc.stuck_busy = true;
+	from = emmc.n;
+	CHECK(wb_msi_emmc_write(&m, 0, 4, (const uint8_t *)buf) == WB_MSI_TIMEOUT);
+	CHECK(m.unsettled && emmc.n - from == 2u && emmc.log[from + 1u].idx == 12);
+	emmc.dto_delay = 0;
+	emmc.not_ready = 0xFFFFFFFFu;
+	memset(&m.fault, 0, sizeof(m.fault));
+	fake_core_set_cycle_step(10000u * US);	/* few enough for the log */
+	emmc.n = 0;
+	t = timed_out_after(write_op, &m, 4, (uint8_t *)buf);
+	CHECK(t >= 1400000u * US && t <= 1700000u * US);
+	CHECK(emmc.n < LOG_MAX && count_idx(0, 13) == emmc.n);
+	fake_core_set_cycle_step(TICK);
+	CHECK(m.fault.step == WB_MSI_STEP_STATE);
+	from = emmc.n = 0;
+	CHECK(wb_msi_emmc_write(&m, 0, 4, (const uint8_t *)buf) == WB_MSI_TIMEOUT);
+	CHECK(wb_msi_emmc_switch(&m, WB_EXT_CSD_BUS_WIDTH, 2) == WB_MSI_TIMEOUT);
+	CHECK(emmc.n - from == 4u && count_idx(from, 13) == 4u);
+	CHECK(!emmc.waits_data && m.unsettled);
+	/* still sending: stopped first */
+	emmc.not_ready = 0;
+	emmc.open_state = WB_MMC_STATE_RCV;
+	emmc.stuck_busy = false;
+	emmc.busy_set = 0;
+	from = emmc.n;
+	CHECK(wb_msi_emmc_write(&m, 0, 4, (const uint8_t *)buf) == WB_MSI_OK);
+	CHECK(emmc.log[from].idx == 13 && emmc.log[from + 1u].idx == 12 &&
+	      emmc.log[from + 2u].idx == 13 && emmc.log[from + 3u].idx == 25);
+	CHECK(!m.unsettled);
+
+	/* The data arrived, the busy end did not: the next write waits too. */
+	for (k = 0; k < 2u; k++) {
+		emmc.stuck_busy = true;
+		CHECK(wb_msi_emmc_write(&m, 0, k == 0u ? 1u : 4u,
+					(const uint8_t *)buf) == WB_MSI_TIMEOUT);
+		CHECK(m.unsettled);
+		emmc.stuck_busy = false;
+		emmc.not_ready = 7;
+		from = emmc.n;
+		CHECK(wb_msi_emmc_write(&m, 0, 1, (const uint8_t *)buf) == WB_MSI_OK);
+		CHECK(emmc.log[from + 7u].idx == 13 && emmc.log[from + 8u].idx == 24 &&
+		      count_idx(from, 24) == 1u && !m.unsettled);
+	}
+	/* a CMD12 with no response after a read, and its busy time */
+	emmc.busy_set = 3;
+	emmc.rto_idx = 12;
+	CHECK(wb_msi_emmc_read(&m, 0, 4, (uint8_t *)buf) == WB_MSI_ERR_CMD);
+	emmc.rto_idx = 0;
+	from = emmc.n;
+	CHECK(m.unsettled && wb_msi_emmc_read(&m, 0, 1, (uint8_t *)buf) == WB_MSI_OK);
+	CHECK(emmc.log[from].idx == 13 && emmc.violations == 0);
+
+	/* In a bring-up nothing follows a failed CMD8: the next try starts the
+	 * eMMC afresh. */
+	emmc.fail_idx = 8;
+	CHECK(wb_msi_emmc_init(&m, (uint8_t *)buf) == WB_MSI_ERR_EMMC);
+	CHECK(emmc.log[emmc.n - 1u].idx == 8 && !m.unsettled && !m.starting);
+	fake_core_set_cycle_step(1);
+}
+
+/* S-13b.057: ISTAT bit 13 is a write's busy end, and a read's error; the
+ * error summary may show it too. */
+static void test_bit13(void)
+{
+	static _Alignas(32) uint32_t buf[4 * 128];
+	struct wb_msi m;
+	unsigned from;
+
+	init_emmc(&m, 0x57u, 0x0Fu);
+	emmc.bit13 = true;
+	from = emmc.n;
+	CHECK(wb_msi_emmc_write(&m, 0, 1, (const uint8_t *)buf) == WB_MSI_OK);
+	CHECK(emmc.n - from == 2u);
+	CHECK(wb_msi_emmc_write(&m, 0, 4, (const uint8_t *)buf) == WB_MSI_OK);
+	CHECK(wb_msi_emmc_read(&m, 0, 1, (uint8_t *)buf) == WB_MSI_ERR_DATA);
+	CHECK(m.fault.step == WB_MSI_STEP_DATA);
+}
+
 /*
  * A chain of descriptors as the unit runs it: FIFOTH stays as configured
  * and CDTHRCTL is never written, and DTO ends the transfer; the IDMAC
@@ -942,6 +1146,7 @@ static void test_flush_wait(void)
 	fake_core_set_cycle_step(4000);
 	emmc.busy_set = 0xFFFFFFFFu;
 	CHECK(wb_msi_emmc_switch(&m, 32, 1) == WB_MSI_TIMEOUT);
+	CHECK(m.unsettled);
 }
 
 /* S-13b.056: after Switch(34, 3) nothing at all is sent. */
@@ -1193,6 +1398,8 @@ int main(void)
 	RUN(test_data_timeout);
 	RUN(test_data_timeout_saturates);
 	RUN(test_failed_multi_stops);
+	RUN(test_failed_data_recovery);
+	RUN(test_bit13);
 	RUN(test_read_ahead_out_of_range);
 	RUN(test_chain);
 	RUN(test_erase_arg);

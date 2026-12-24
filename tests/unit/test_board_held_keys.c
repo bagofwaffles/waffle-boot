@@ -36,11 +36,24 @@ static struct {
 	unsigned dropped;
 } hw;
 
+/* The PSoC's side of S-07.034: the keys as they are, given when asked. */
+static struct {
+	struct s06_rx rx;
+	uint8_t bits[9];
+	unsigned asks;
+	bool dead;		/* no answer */
+	uint8_t other_id;	/* the answer's id, 0 for 0x42 */
+} psoc;
+
+static void psoc_hears(uint8_t b);
+
 static bool hook(void *ctx, enum fake_mmr_op op, unsigned width,
 		 wb_mmr_addr addr, uint32_t *value)
 {
 	(void)ctx;
 	(void)width;
+	if (op == FAKE_MMR_WRITE && addr == UART_THR(0))
+		psoc_hears((uint8_t)*value);
 	if (op == FAKE_MMR_READ && addr == UART_STAT(0)) {
 		*value = hw.errors | UART_STAT_THRE | UART_STAT_TEMT;
 	} else if (op == FAKE_MMR_READ && addr == UART_RBR(0)) {
@@ -85,25 +98,46 @@ static void arrive(const uint8_t *b, size_t n)
 /* A frame from the PSoC (route 0x41), as the wire carries it. */
 static uint8_t seq;
 
-static void psoc_sends(uint8_t id, const uint8_t *pl, size_t len)
+static void psoc_routes(uint8_t route, uint8_t id, const uint8_t *pl, size_t len)
 {
 	uint8_t w[S06_MAX_WIRE];
-	size_t n = s06_frame_encode(s06_route(S06_ADDR_PSOC, S06_ADDR_MASTER),
-				    seq++, id, pl, len, wire_crc8_frame, w);
+	size_t n = s06_frame_encode(route, seq++, id, pl, len, wire_crc8_frame, w);
 
 	arrive(w, n);
+}
+
+static void psoc_sends(uint8_t id, const uint8_t *pl, size_t len)
+{
+	psoc_routes(s06_route(S06_ADDR_PSOC, S06_ADDR_MASTER), id, pl, len);
+}
+
+static void psoc_hears(uint8_t b)
+{
+	if (s06_rx_byte(&psoc.rx, b, wire_crc8_frame) != S06_RX_DELIVER ||
+	    psoc.rx.buf[2] != 0x41u)
+		return;
+	psoc.asks++;
+	if (!psoc.dead)			/* a reply: the request's route turned */
+		psoc_routes((uint8_t)(psoc.rx.buf[0] << 4 | psoc.rx.buf[0] >> 4),
+			    psoc.other_id ? psoc.other_id : 0x42, psoc.bits,
+			    sizeof psoc.bits);
+}
+
+/* The keys change, and the message that says so is lost. */
+static void bitmap_lost(int k1, int k2)
+{
+	memset(psoc.bits, 0, sizeof psoc.bits);
+	if (k1 >= 0)
+		psoc.bits[k1 >> 3] |= (uint8_t)(1u << (k1 & 7));
+	if (k2 >= 0)
+		psoc.bits[k2 >> 3] |= (uint8_t)(1u << (k2 & 7));
 }
 
 /* S-07.031: the keys down, as a 0x42 bitmap. */
 static void bitmap(int k1, int k2)
 {
-	uint8_t bm[9] = { 0 };
-
-	if (k1 >= 0)
-		bm[k1 >> 3] |= (uint8_t)(1u << (k1 & 7));
-	if (k2 >= 0)
-		bm[k2 >> 3] |= (uint8_t)(1u << (k2 & 7));
-	psoc_sends(0x42, bm, sizeof bm);
+	bitmap_lost(k1, k2);
+	psoc_sends(0x42, psoc.bits, sizeof psoc.bits);
 }
 
 static void battery(void)
@@ -269,6 +303,7 @@ static enum s15_store_save e_settings(void *c, const struct s15_settings *s,
 }
 
 static const struct s15_env_ops env = {
+	.ctx = &m, .keys_read = opxy_held_keys_read,
 	.usb_set = e_usb, .volcal_reset = e_none, .keytest_leds = e_leds,
 	.volume_refused = e_false, .dir_exists = e_dir, .pack_dir = e_pack,
 	.read_manifest = e_manifest, .remove_tree = e_remove,
@@ -286,6 +321,8 @@ static void setup_before(enum during d)
 {
 	memset(&m, 0, sizeof m);
 	memset(&hw, 0, sizeof hw);
+	memset(&psoc, 0, sizeof psoc);
+	s06_rx_init(&psoc.rx, S06_ADDR_PSOC);
 	fake_mmr_reset();
 	fake_core_reset();
 	fake_mmr_set_hook(hook, NULL);
@@ -528,6 +565,7 @@ static void test_host_keys_after_long(void)
 	mains = 0;
 	run_keys();
 	CHECK(formats == 1u && mains == 1u);
+	CHECK(psoc.asks == 0u);		/* a host's hold: its queue tells all */
 	screen(name, rows, &flags);
 	CHECK(strcmp(name, "main") == 0);
 }
@@ -643,6 +681,103 @@ static void test_back_after_format(void)
 	press(0x15);			/* digit 8: back to the main screen */
 	CHECK(mains == 1u);
 	CHECK(m.sv.menu.screen == S15_SCR_MAIN);
+}
+
+/*
+ * S-15.015: a hold whose release did not reach the menus in time. The link
+ * is not serviced while a long call runs, so the time ends first; the keys
+ * are read, and asked for (S-07.034), before the action runs.
+ */
+static void format_held(void)
+{
+	setup(D_RELEASE);
+	press(0x12);
+	press(0x12);
+	bitmap(0x06, -1);		/* digit 1: the format's hold */
+	pass();
+	clock_ahead(S15_HOLD_MS - 10u);
+	pass();
+	opxy_menu_tick(&m);
+	CHECK(m.sv.menu.armed == S15_ARM_FORMAT && psoc.asks == 0u);
+	clock_ahead(20u);		/* the call, less than a ring's time */
+}
+
+static void knob(uint8_t e, int16_t c);
+
+static void format_not_run(void)
+{
+	CHECK(formats == 0u && m.sv.menu.armed == S15_ARM_NONE &&
+	      m.sv.menu.screen == S15_SCR_FORMAT);
+}
+
+static void format_refused(void)
+{
+	format_not_run();
+	/* a new press runs it */
+	fake_core_set_cycle_step(1);
+	psoc.dead = false;
+	bitmap(-1, -1);
+	pass();
+	hold_long(0x06);
+	CHECK(formats == 1u);
+}
+
+static void test_hold_release_late(void)
+{
+	/* still down: asked once, and it runs */
+	format_held();
+	opxy_menu_tick(&m);
+	CHECK(formats == 1u && psoc.asks == 1u);
+
+	/* the release waits in the ring */
+	format_held();
+	bitmap(-1, -1);
+	opxy_menu_tick(&m);
+	format_refused();
+
+	/* the release read by the loop's pass, the time told with it */
+	format_held();
+	bitmap(-1, -1);
+	pass();
+	CHECK(psoc.asks == 0u);
+	opxy_menu_tick(&m);
+	format_refused();
+
+	/* the release lost: the answer has it */
+	format_held();
+	bitmap_lost(-1, -1);
+	opxy_menu_tick(&m);
+	CHECK(psoc.asks == 1u);
+	format_refused();
+
+	/* no answer */
+	format_held();
+	psoc.dead = true;
+	fake_core_set_cycle_step(50u * m.hw.time.cycles_per_us);
+	opxy_menu_tick(&m);
+	CHECK(psoc.asks >= 1u);
+	format_refused();
+
+	/* the answer's id is not known for certain (S-07.012) */
+	format_held();
+	psoc.other_id = 0x05;
+	opxy_menu_tick(&m);
+	CHECK(formats == 1u);
+	/* but the battery's report, late, holds no keys */
+	format_held();
+	psoc.other_id = 0x37;
+	opxy_menu_tick(&m);
+	CHECK(psoc.asks == 1u);
+	psoc.other_id = 0;
+	format_refused();
+
+	/* a knob's turn that waits cancels too (S-15.222) */
+	format_held();
+	ui_view_init(&m.sv.view, &m.sv.menu, &wb_device_opxy);
+	m.sv.view_on = true;
+	knob(1, 2);
+	opxy_menu_tick(&m);
+	format_not_run();
 }
 
 /* --- S-15.013: the keys before the first screen --- */
@@ -806,6 +941,7 @@ int main(void)
 	RUN(test_backlog_after_os_write);
 	RUN(test_back_after_format);
 	RUN(test_back_after_factory_reset);
+	RUN(test_hold_release_late);
 	RUN(test_press_while_loading);
 	RUN(test_held_through_start);
 	RUN(test_knob_from_power_on);

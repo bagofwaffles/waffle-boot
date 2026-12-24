@@ -201,9 +201,12 @@ void opxy_startup_read(struct opxy_master *m, wb_otp_get_fn get);
 void opxy_services_start(struct opxy_master *m);
 /* One pass: USB, the menus' time, the screen when it changed. */
 void opxy_services_poll(struct opxy_master *m);
-/* S-15.015: the menus told the time (s15_menu_tick()), and the view;
- * before each key event and on every pass. */
+/* S-15.015: the menus told the time (s15_menu_tick()), and the view, on
+ * every pass and before each key event of a host's. */
 void opxy_menu_tick(struct opxy_master *m);
+/* The same before a key event of the unit's: no hold runs
+ * (s15_menu_time()). */
+void opxy_menu_time(struct opxy_master *m);
 /* A key event of the unit's (S-07.031): the view's while it is on, else
  * s15_menu_event()'s. */
 void opxy_menu_key(struct opxy_master *m, unsigned key, bool down);

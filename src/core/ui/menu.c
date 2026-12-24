@@ -209,6 +209,7 @@ static void hold_begin(struct s15_menu *m, enum s15_arm a, unsigned key)
 {
 	m->armed = a;
 	m->arm_key = key;
+	m->arm_host = m->host_event;
 	m->arm_ms = m->now_ms;
 	hold_row(m, true);
 }
@@ -2165,8 +2166,8 @@ static void factory_key(struct s15_menu *m, unsigned key)
 		break;
 	case 4:
 		/* S-15.202: the unit's own key alone, for this start; never a
-		 * host's */
-		if (!m->host_event) {
+		 * host's, nor the white knob, which gives digit 4 too */
+		if (!m->host_event && key != m->dev->keys.confirm) {
 			m->host_no_hold = !m->host_no_hold;
 			draw_factory(m);
 		}
@@ -3152,17 +3153,44 @@ static void hold_run(struct s15_menu *m)
 	}
 }
 
-void s15_menu_tick(struct s15_menu *m, uint32_t now_ms)
+static bool hold_due(const struct s15_menu *m)
+{
+	return m->armed != S15_ARM_NONE && m->now_ms - m->arm_ms >= HOLD_MS;
+}
+
+/*
+ * S-15.015: the time is over. The key's release may still wait on the link,
+ * behind a long call, or have been lost there, so the unit's keys are read
+ * first: a release among them ends the hold, and with no answer nothing
+ * runs. A host's keys are its queue's alone.
+ */
+static void hold_end(struct s15_menu *m)
+{
+	const bool known = m->arm_host || m->env->keys_read == NULL ||
+			   m->env->keys_read(m->env->ctx);
+
+	if (!hold_due(m))
+		return;
+	if (known)
+		hold_run(m);
+	else
+		hold_cancel(m);
+}
+
+void s15_menu_time(struct s15_menu *m, uint32_t now_ms)
 {
 	m->now_ms = now_ms;
 	if (m->screen == S15_SCR_APPROVE && m->armed == S15_ARM_NONE &&
 	    now_ms - m->approve_ms >= S15_APPROVE_MS)
 		approve_end(m, S15_APPROVE_TIMEOUT);
-	if (m->armed == S15_ARM_NONE)
-		return;
-	if (now_ms - m->arm_ms >= HOLD_MS)
-		hold_run(m);
-	else
+}
+
+void s15_menu_tick(struct s15_menu *m, uint32_t now_ms)
+{
+	s15_menu_time(m, now_ms);
+	if (hold_due(m))
+		hold_end(m);
+	else if (m->armed != S15_ARM_NONE)
 		hold_row(m, false);
 }
 
@@ -3390,6 +3418,7 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->packs_item = false;
 	m->armed = S15_ARM_NONE;
 	m->arm_key = 0;
+	m->arm_host = false;
 	m->arm_ms = 0;
 	m->arm_fill = 0;
 	m->arm_left = 0;

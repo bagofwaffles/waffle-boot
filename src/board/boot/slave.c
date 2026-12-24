@@ -729,6 +729,10 @@ static uint8_t serve_until_release(void *ctx)
 			continue;
 		}
 #endif
+		/* S-09.060: a read's next piece, now that the last one's reply
+		 * has gone; PB2 follows before the next request is waited for */
+		if (s09_slave_work(&s->server))
+			continue;
 		/* PB15 has just read high: no session is under way. S-09.070:
 		 * the next request comes in the link's mode, its first part
 		 * the header (S-13b.083) */

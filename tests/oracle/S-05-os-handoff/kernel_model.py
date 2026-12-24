@@ -58,15 +58,28 @@ def load(image, header_buffer):
             return {'calls': calls, 'memory': memory, 'svect0': target, 'final_psource': psource}
 
 
+def ignored_final(image):
+    """S-05.024: a block with IGNORE and FINAL does not end the kernel's load; refused where it stands."""
+    at = 0
+    while at + 16 <= len(image):
+        code, _, count, _ = ldr.struct.unpack('<IIII', image[at:at + 16])
+        if code >> 24 != ldr.SIGN or (code & ldr.FINAL and not code & ldr.IGNORE):
+            return
+        if code & ldr.FINAL:
+            raise Refused('block at 0x%x carries IGNORE and FINAL (flags)' % at)
+        at += 16 + (0 if code & ldr.FILL else count)
+
+
 def compatibility_check(image):
     """S-05.024: accept the staged image only if it fits the staging area, parses to a FINAL block, and
-    no block carries INIT, CALLBACK, INDIRECT, QUICKBOOT, AUX or SAVE, and S-01.017 calls it compatible:
+    no block carries INIT, CALLBACK, INDIRECT, QUICKBOOT, AUX or SAVE, none IGNORE with FINAL, and S-01.017 calls it compatible:
     every destination inside L1, L2 or DDR (S-01.012) and none meeting the handover reserve (S-01.013),
     the staging area (S-01.014), the ROM's boot reserve in L2 or the record and the L1 scratch above it
     (both S-01.008). Raises Refused with the reason."""
     m = check_stream.load_map()
     if len(image) > STAGING_END - STAGING:
         raise Refused('image longer than the staging area')
+    ignored_final(image)
     try:
         blocks = ldr.parse(image)
     except ldr.LdrError as e:

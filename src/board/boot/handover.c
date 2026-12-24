@@ -331,6 +331,8 @@ static HO_TEXT uint32_t ho_src(uint32_t a)
 	return *(const volatile uint8_t *)(uintptr_t)a;
 }
 
+#define LOAD_OK 0u	/* S-05.009 */
+
 /*
  * S-05.009-S-05.012: one call of the load function. Every copy is by the CPU;
  * no memory-DMA channel is touched (S-05.010). Into L1 instruction memory
@@ -338,9 +340,10 @@ static HO_TEXT uint32_t ho_src(uint32_t a)
  * CSYNC before the return. Into DDR or L2, a block wholly inside one of them:
  * opxy_ho_copy()'s words. Everything else, L1 data among it, is a byte loop.
  * The caches are off since the kernel call (opxy_kernel_call), so the bytes
- * reach memory and no cache line holds them (S-05.011).
+ * reach memory and no cache line holds them (S-05.011). The result is the
+ * HRM's ROM_BOOT_SUCCESS, which it gives no number for; 0 is a best guess.
  */
-HO_TEXT void opxy_load_fn(uint32_t cfg)
+HO_TEXT uint32_t opxy_load_fn(uint32_t cfg)
 {
 	const uint32_t src = reg_read(cfg + S05_CFG_PSOURCE);
 	const uint32_t dst = reg_read(cfg + S05_CFG_PDEST);
@@ -353,7 +356,7 @@ HO_TEXT void opxy_load_fn(uint32_t cfg)
 		ho_pulse(OPXY_HO_MARK_LOAD);
 	}
 	if (n == 0u)
-		return;
+		return LOAD_OK;
 	if (dst >= S01_L1_CODE_START && dst < S01_L1_CODE_END) {
 		const uint32_t saved = wb_mmr_read32(L1DM_DCTL);
 
@@ -381,6 +384,7 @@ HO_TEXT void opxy_load_fn(uint32_t cfg)
 				*(const volatile uint8_t *)(uintptr_t)(from + i);
 	}
 	reg_write(cfg + S05_CFG_PSOURCE, src + n);
+	return LOAD_OK;
 }
 
 uint32_t opxy_handover_config(void)

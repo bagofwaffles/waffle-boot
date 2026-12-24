@@ -81,13 +81,13 @@ static void psoc_write(void *ctx, const uint8_t *data, size_t n)
 static const struct s06_port_ops psoc_port = { psoc_read, psoc_room, psoc_write };
 
 /* S-07.031 to S-15 through the view, with a long operation's hold; the
- * time first, so a hold that has reached its time runs before the event
+ * time first. No hold runs from here: this event may be its release, late
  * (S-15.015). */
 static void psoc_key(void *ctx, uint8_t key, bool down)
 {
 	struct opxy_master *m = ctx;
 
-	opxy_menu_tick(m);
+	opxy_menu_time(m);
 	opxy_menu_key(m, key, down);
 }
 
@@ -120,6 +120,20 @@ static int psoc_drain(struct opxy_master *m)
 			break;
 	}
 	return S07_OK;
+}
+
+/* S-15.015: the key messages that wait, then the state itself, which makes
+ * up for one that was lost; and a knob's turn, which cancels too. */
+bool opxy_held_keys_read(void *ctx)
+{
+	struct opxy_master *m = ctx;
+	bool answered = false;
+
+	if (psoc_drain(m) == S07_POWEROFF ||
+	    s07_keys_ask(&m->psoc, &answered) == S07_POWEROFF)
+		opxy_powered_off(m);	/* S-07.051: the PSoC removes the power */
+	opxy_menu_knobs(m);
+	return answered;
 }
 
 int opxy_held_keys_before(struct opxy_master *m)

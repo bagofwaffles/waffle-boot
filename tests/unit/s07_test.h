@@ -53,8 +53,9 @@ static inline void t_rig_tx(void *ctx, struct t_port *p, const uint8_t *d, size_
 	it = &r->item[r->nitems++];
 	memset(it, 0, sizeof *it);
 	it->t = r->sim.now;
-	/* a frame write ends with its delimiter; a raw write here never does */
-	if (d[n - 1] == 0x00) {
+	/* a frame write ends with its delimiter; a raw write here never does,
+	 * but for the lone delimiter of S-07.021 */
+	if (d[n - 1] == 0x00 && n > 1u) {
 		uint8_t raw[256];
 		size_t k = t_nth_raw(d, n, 0, raw);
 

@@ -32,7 +32,7 @@ struct node {
 struct tree {
 	struct node n[96];
 	size_t count;
-	int move_fails, remove_fails;
+	int move_fails, remove_fails, remove_lies;
 	unsigned moves, failed_removes;
 };
 
@@ -162,7 +162,10 @@ static bool t_remove(void *ctx, const char *path)
 		T.failed_removes++;
 		return false;
 	}
-	drop(path);
+	if (T.remove_lies == 0)
+		drop(path);
+	else
+		T.failed_removes++;
 	return true;
 }
 
@@ -300,6 +303,28 @@ static void test_removal_fails(void)
 		CHECK(r == S11_OK && staged_installed(v->staged),
 		      "%s: every staged file installed, OK (%d)", v->name, (int)r);
 	}
+}
+
+/* A removal reported done that left its entry (a name the volume cannot
+ * find, S-12.059) is stepped over once: the step goes on. */
+static void test_removal_lies(void)
+{
+	size_t entries = 0;
+	enum s11_result r;
+
+	memset(&T, 0, sizeof(T));
+	add_file("content/dlc/p/m", (const uint8_t *)"m", 1);
+	add_file("content/a", (const uint8_t *)"a", 1);
+	add_file("content/b/c", (const uint8_t *)"c", 1);
+	add_file("content/z", (const uint8_t *)"z", 1);
+	add_file("upgrade/firmware/blackfin/content/n", (const uint8_t *)"n", 1);
+	T.remove_lies = 1;
+	r = s11_install_content(&wb_device_opxy, &fs, false);
+	for (size_t i = 0; i < T.count; i++)
+		entries += strncmp(T.n[i].path, "content/", 8) == 0 && !T.n[i].dir;
+	CHECK(r == S11_OK && T.failed_removes == 3 && entries == 5u,
+	      "each entry tried once: %d, %u tries, %zu files", (int)r,
+	      (unsigned)T.failed_removes, entries);
 }
 
 /* steps.tsv's content rows (S-11.066); those not selected (S-11.096)
@@ -447,6 +472,7 @@ int main(void)
 	test_content_rows();
 	test_move_failure();
 	test_removal_fails();
+	test_removal_lies();
 	test_pack_names();
 	test_disk();
 	return s11_check_report("test_s11_content");

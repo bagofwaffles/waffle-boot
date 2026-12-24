@@ -660,7 +660,9 @@ def run(results, content_only=False, nordic_images=False, nordic_dfu_ok=True, ve
         steps_off=(), selected=None):
     """results: {step: code} for the steps that would run. Every run starts at step 0 and its records
     carry count 0 (S-11.061, S-11.062). Returns a dict: outcome, ran (list of (step, code)), writes (ordered
-    list of ('meta', what) / ('progress', (step, 0)) / ('nordic', what)).
+    list of ('meta', what) / ('progress', (step, 0)) / ('nordic', what) / ('emmc', 'flush')).
+    The eMMC's cache is flushed before the metadata write that says the run is over (S-11.064 item 0), so
+    never in a content-only run, nor after a refused DFU entry, before which nothing was written there.
     nordic_images: the Nordic steps whose images the package carries (True: both); with steps_off, the
     switched-off steps (S-11.073), and selected, the steps selected (S-11.096; None: every step), they
     decide the DFU entry (dfu_entry).
@@ -689,6 +691,7 @@ def run(results, content_only=False, nordic_images=False, nordic_dfu_ok=True, ve
         w.append(('progress', (step, 0)))
     if step == DONE:
         if not content_only:
+            w.append(('emmc', 'flush'))
             os_ok = (1, OK) in ran
             w.append(('meta', 'os_version=package,state=0' if version_file and os_ok else 'state=0'))
         w.append(('progress', (0, 0)))
@@ -696,6 +699,7 @@ def run(results, content_only=False, nordic_images=False, nordic_dfu_ok=True, ve
         outcome = 'nothing to do' if nothing else 'done'
     else:
         if not content_only:
+            w.append(('emmc', 'flush'))
             w.append(('meta', 'state=0'))
         outcome = 'failed'
     w.append(('nordic', 'exit_dfu_if_in_dfu'))

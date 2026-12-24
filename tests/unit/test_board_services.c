@@ -649,6 +649,13 @@ static void test_midi_send_waits(void)
 	opxy_usb_stop();
 }
 
+/* held.c's, not linked here: the keys read as a hold's time ends (S-15.015). */
+bool opxy_held_keys_read(void *ctx)
+{
+	(void)ctx;
+	return true;
+}
+
 /* The display: none unless a test sets one (the weak default). */
 static const struct s15_geometry *display_geometry;
 

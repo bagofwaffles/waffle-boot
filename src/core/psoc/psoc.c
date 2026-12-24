@@ -9,7 +9,8 @@
 #define REQUEST_US S06_MS(100)		/* S-07.011 */
 #define GREET_TRIES 10			/* S-07.020 */
 #define GREET_GAP_US S06_MS(10)		/* >= 10 ms, ten within 200 ms */
-#define GREET_FAIL_WAIT_US S06_MS(1500)	/* S-07.021 */
+#define GREET_FAIL_WAIT_US S06_MS(2000)	/* S-07.021 */
+#define GREET_AGAIN_US S06_MS(100)	/* ... greeted every so often in it */
 #define ROUND_US S06_MS(10)		/* a battery-wait round */
 #define QUERY_EVERY_US S06_MS(1000)	/* S-07.054 */
 #define CHARGER_US S06_MS(3000)		/* S-07.054, S-16.017 */
@@ -20,7 +21,7 @@
 #define PROBE_MARGIN_US S06_MS(2)	/* ... and a little line time */
 #define RUNS 3				/* S-07.084 */
 #define RETURN_EXIT_FROM_US S06_MS(1000)	/* S-07.085 */
-#define RETURN_GIVE_UP_US S06_MS(2000)
+#define RETURN_GIVE_UP_US S06_MS(3000)
 #define RETURN_GAP_US S06_MS(10)	/* exit packets <= 15 ms apart */
 #define RAW_WRITE_US S06_MS(1000)
 /* The test OS's cap on a wait that need not end (waffle/testos.h). */
@@ -31,6 +32,7 @@
 #define ID_GREET 0x05u
 #define ID_GREET_OK 0x06u
 #define ID_INFO 0x09u
+#define ID_INFO_REPLY 0x0Au
 #define ID_POWER_QUERY 0x30u
 #define ID_POWER_31 0x31u
 #define ID_POWER_32 0x32u
@@ -50,6 +52,7 @@
 #define ID_PMIC_PASS 0x70u
 #define ID_PMIC_WRITE 0x71u
 #define ID_PMIC_READ 0x73u
+#define ID_PMIC_VALUE 0x74u
 #define ID_POWER_SET 0xA0u
 #define ID_POWER_SETTINGS 0xA1u
 #define ID_RESET 0x97u
@@ -688,9 +691,10 @@ static int waited_reply(struct s07_psoc *p, const struct s06_frame *r)
 
 /* ---- greeting and start-up (S-07.020-S-07.025) ---- */
 
+static const uint8_t hello[2] = { 0x01, 0x04 };
+
 int s07_greet(struct s07_psoc *p, bool *greeted)
 {
-	static const uint8_t hello[2] = { 0x01, 0x04 };
 	int rc = S07_OK;
 
 	p->greeted = false;
@@ -707,39 +711,53 @@ int s07_greet(struct s07_psoc *p, bool *greeted)
 	return rc;
 }
 
-static bool is_greeting(const struct s06_frame *f)
+/* What greet_wait() handles at once: a greeting, a refused one (logged), and
+ * the power messages, whose answers the PSoC may wait for. */
+static bool handled_at_once(const struct s06_frame *f)
 {
-	return f->id == ID_GREET ||
-	       (f->id == ID_GREET_OK && f->len && f->payload[0] == 0x40);
+	return f->id == ID_GREET || f->id == ID_GREET_OK || f->id == ID_POWER_31 ||
+	       f->id == ID_POWER_32 || f->id == ID_POWER_35 || f->id == ID_BATTERY;
 }
 
 /*
- * S-07.021: at most 1.5 s, ended by the PSoC's greeting, which is answered
- * (S-07.024). The other messages that arrive meanwhile wait, and are
- * handled once it ends, so that nothing else is sent during it.
+ * S-07.021: at most 2 s, ended by the PSoC's greeting, which is answered
+ * (S-07.024), or by its answer. A PSoC the exit packet has started says
+ * nothing until bytes arrive, so it is greeted again and again; a lone
+ * delimiter first ends the frame the exit packet's last bytes began
+ * (S-07.086). The other messages that arrive meanwhile wait, and are
+ * handled once it ends, so that nothing else is sent during it; more than
+ * fit are dropped, never a greeting.
  */
 static int greet_wait(struct s07_psoc *p)
 {
-	static struct s06_frame waiting[S06_INBOX];
+	static struct s06_frame waiting[S06_INBOX + 1u];
+	static const uint8_t delimiter[1] = { 0x00 };
 	struct s06_link *l = p->node->link[p->link];
 	const uint32_t end = now(p) + GREET_FAIL_WAIT_US;
+	uint32_t next = now(p) + GREET_AGAIN_US;
 	size_t n = 0, i;
 	int rc = S07_OK;
+
+	(void)raw_put(p, delimiter, sizeof delimiter);
 
 	while (!p->greeted && !p->off) {
 		s06_node_poll(p->node);
 		if (p->ops->service)
 			p->ops->service(p->ops->ctx);
-		while (rc == S07_OK && !p->greeted && n < S06_INBOX &&
+		while (rc == S07_OK && !p->greeted && !p->off &&
 		       s06_link_take(l, &waiting[n])) {
-			if (is_greeting(&waiting[n]))
+			if (handled_at_once(&waiting[n]))
 				rc = handle(p, &waiting[n]);
-			else
+			else if (n < S06_INBOX)
 				n++;
 		}
 		if (rc || p->greeted || s06_time_reached(now(p), end))
 			break;
-		s06_idle(p->node->clock, end);
+		if (s06_time_reached(now(p), next)) {
+			send(p, ID_GREET, hello, sizeof hello);
+			next = now(p) + GREET_AGAIN_US;
+		}
+		s06_idle(p->node->clock, s06_time_reached(next, end) ? end : next);
 	}
 	for (i = 0; i < n && rc == S07_OK && !p->off; i++)
 		rc = handle(p, &waiting[i]);
@@ -980,6 +998,45 @@ int s07_key_status(struct s07_psoc *p, struct s07_key_status *ks)
 		s07_key_status_decode(p->dev, 0, 0, ks);	/* S-16.008: held */
 		log_ev(p, S07_LOG_KEYS_NO_REPLY, 0, 0);
 	}
+	return S07_OK;
+}
+
+/* Whether a reply with this id answers another request of S-07.011's, late:
+ * it holds no keys. Any other id is taken, 0x42 or not (S-07.012). */
+static bool others_reply(uint8_t id)
+{
+	switch (id) {
+	case ID_PONG:
+	case ID_INFO_REPLY:
+	case ID_POWER_31:
+	case ID_POWER_32:
+	case ID_POWER_35:
+	case ID_BATTERY:
+	case ID_PMIC_VALUE:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/* S-07.034 */
+int s07_keys_ask(struct s07_psoc *p, bool *answered)
+{
+	uint8_t bm[S07_BITMAP] = { 0 };
+	const size_t max = p->dev->keys.bitmap_bytes < sizeof bm ? p->dev->keys.bitmap_bytes
+								 : sizeof bm;
+	struct s06_frame r;
+	const int rc = s07_poll(p);
+
+	*answered = false;
+	if (rc)
+		return rc;
+	if (!request(p, ID_KEY_STATUS, 0, 0, &r) || others_reply(r.id))
+		return S07_OK;
+	wb_copy(bm, r.payload, r.len < max ? r.len : max);	/* S-07.079 */
+	s07_keys_mask(p->dev, bm);
+	bitmap(p, bm);
+	*answered = true;
 	return S07_OK;
 }
 
@@ -1224,7 +1281,8 @@ static bool cy_recv(void *ctx, uint8_t *buf, size_t n, uint32_t timeout_us)
 
 /*
  * S-07.085: the link framed again, wait for the application's greeting,
- * with exit packets from about 1 s, at most 2 s. The step's line goes on
+ * with exit packets from about 1 s, at most 3 s: an application the first
+ * of them starts greets 1 s and more later. The step's line goes on
  * the log first: a line on a raw link is lost (S-06.062, S-14.027), and
  * the result does not depend on the greeting, a power-off can end the
  * wait, and a frame after the exit packets may be lost by the PSoC

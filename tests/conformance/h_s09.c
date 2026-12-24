@@ -372,6 +372,15 @@ static struct {
 	bool out_set;
 } model;
 
+/* The slave's reply session, and what the slave does once it has gone. */
+static bool slave_reply(const uint8_t **d, size_t *n)
+{
+	const bool got = s09_slave_reply(&slave, d, n);
+
+	(void)s09_slave_work(&slave);
+	return got;
+}
+
 static void model_drain(void)
 {
 	static const uint8_t poll[S09_HDR] = { S09_POLL };
@@ -381,7 +390,7 @@ static void model_drain(void)
 		size_t n;
 
 		s09_slave_request(&slave, poll, S09_HDR);
-		if (!s09_slave_reply(&slave, &d, &n))
+		if (!slave_reply(&d, &n))
 			break;
 		memcpy(model.held[model.nheld].d, d, n);
 		model.held[model.nheld].n = n;
@@ -589,7 +598,7 @@ static bool b_recv(void *ctx, uint8_t *d, size_t n)
 			model.out_set = false;
 			reply = model.out;
 			reply_len = model.out_n;
-		} else if (!s09_slave_reply(&slave, &reply, &reply_len)) {
+		} else if (!slave_reply(&reply, &reply_len)) {
 			reply_len = 0;
 		}
 		if (reply_len >= 8u && reply[0] == S09_LINK_TEST && lk.last_cmd == S09_LINK_TEST &&
@@ -944,7 +953,7 @@ static void do_sreq(const struct h_cmd *c)
 		memset(req + n, 0, keep - n);
 	s09_slave_request(&slave, req, keep);
 	h_putu((unsigned long)want);
-	if (s09_slave_reply(&slave, &d, &dn))
+	if (slave_reply(&d, &dn))
 		h_puthex(d, dn);
 	else
 		h_put("-");
@@ -1107,7 +1116,7 @@ static bool do_link(const struct h_cmd *c, const char *k)
 	if (strcmp(k, "sgo") == 0) {
 		h_putu(kept >= S09_HDR ? (unsigned long)s09_slave_rx_len(&slave, req) : 0ul);
 		s09_slave_request(&slave, req, kept);
-		if (s09_slave_reply(&slave, &d, &dn))
+		if (slave_reply(&d, &dn))
 			h_puthex(d, dn);
 		else
 			h_put("-");
@@ -1148,7 +1157,7 @@ static bool do_link(const struct h_cmd *c, const char *k)
 		n = h_hex(c, 1, req, sizeof req);
 		h_putu(n >= S09_HDR ? (unsigned long)s09_slave_rx_len(&slave, req) : 0ul);
 		s09_slave_request(&slave, req, n);
-		if (s09_slave_reply(&slave, &d, &dn))
+		if (slave_reply(&d, &dn))
 			h_puthex(d, dn);
 		else
 			h_put("-");
@@ -1294,7 +1303,7 @@ int main(void)
 			poll[1] = (uint8_t)h_num(&c, 2);
 			if (s09_slave_attention(&slave)) {
 				s09_slave_request(&slave, poll, s09_slave_rx_len(&slave, poll));
-				if (s09_slave_reply(&slave, &d, &dn))
+				if (slave_reply(&d, &dn))
 					h_puthex(d, dn);
 				else
 					h_put("-");

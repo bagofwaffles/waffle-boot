@@ -434,7 +434,7 @@ def greet_checks(ev):
 HELD = {'rules': [{'on': '0x41', 'send': [{'id': '0x42', 'payload': '00000001' + '00' * 6}]}]}
 PING_LATE_T = 12                # boot path: after the battery wait's requests, while the key status is asked
 PROMPT_T = 100                  # a time while the boot prompt waits (S-05.025)
-GREET_LATE_T = 400              # 300 ms after the exit packet, which follows ten greetings 10 ms apart
+GREET_LATE_T = 450              # 350 ms after the exit packet, which follows ten greetings 10 ms apart
 HELD_T = 400                    # a time in held mode, after the first pass, in every held transcript
 CYACD = cyacd_text()
 
@@ -492,19 +492,38 @@ def transcripts():
     ts.append(T('greet_rejected', ['S-07.020'], '0x06 {41} does not greet the link; the next 0x06 {40} does.', {},
                 {'rules': [{'on': '0x05', 'nth': [1], 'send': [{'id': '0x06', 'payload': '41'}]}]}, greet_checks))
     ts.append(T('greet_fail', ['S-07.020', 'S-07.021', 'S-07.086'],
-                'No answer to ten greetings: the exit packet, at least 1.5 s of silence, then the power queries.', {},
+                'No answer to ten greetings: the exit packet, a lone delimiter, a greeting every 100 ms for 2 s, then the '
+                'power queries.', {},
                 {'rules': [{'on': '0x05', 'send': []}]},
-                lambda ev: greet_checks(ev) + chk(fall(ev, 0x05)[0], fall(ev, 0x05)[-1], None, 200,
-                                                  'S-07.020: ten greetings within 200 ms')
-                + chk(raws(ev)[0], fm(ev, 0x30), 1500, None, 'S-07.021: 1.5 s wait')))
+                lambda ev: greet_checks(ev) + chk(fall(ev, 0x05)[0], fall(ev, 0x05)[9], None, 200,
+                                                      'S-07.020: ten greetings within 200 ms')
+                + chk(fall(ev, 0x05)[10], fall(ev, 0x05)[11], 90, 120, 'S-07.021: a greeting about every 100 ms')
+                + chk(raws(ev)[0], fm(ev, 0x30), 2000, None, 'S-07.021: 2 s wait')))
+    ts.append(T('greet_started', ['S-07.021', 'S-07.086'],
+                'No answer to ten greetings; the application the exit packet starts answers the fourth greeting of '
+                'the wait, which ends then: the power queries follow.', {},
+                {'rules': [{'on': '0x05', 'nth': list(range(1, 14)), 'send': []}]},
+                lambda ev: chk(fall(ev, 0x05)[13], fm(ev, 0x30), 0, 10, 'S-07.021: the wait ends at the answer')))
     ts.append(T('greet_late', ['S-07.021', 'S-07.024'],
-                'No answer to ten greetings: the exit packet; the PSoC greets 300 ms into the wait, which ends '
+                'No answer to ten greetings: the exit packet; the PSoC greets 350 ms into the wait, which ends '
                 'then: the greeting answered 0x06 {40}, then the power queries.', {},
                 {'rules': [{'on': '0x05', 'send': []}], 'inject': [{'t_ms': GREET_LATE_T, 'id': '0x05',
                                                                      'payload': '01'}]},
-                lambda ev: chk(raws(ev)[0], fm(ev, 0x05, d='P'), 300, 300,
-                               'S-07.021: the PSoC greets 300 ms into the wait')
+                lambda ev: chk(raws(ev)[0], fm(ev, 0x05, d='P'), 350, 350,
+                               'S-07.021: the PSoC greets 350 ms into the wait')
                 + chk(fm(ev, 0x05, d='P'), fm(ev, 0x30), 0, 5, 'S-07.021: the wait ends at the greeting')))
+    ts.append(T('greet_busy', ['S-07.021', 'S-07.024'],
+                'No answer to ten greetings; in the wait after the exit packet twelve key bitmaps come, more than the '
+                'link holds, then the PSoC greets: the wait ends at the greeting.', {},
+                {'rules': [{'on': '0x05', 'send': []}],
+                 'inject': [{'t_ms': GREET_LATE_T - 60 + 5 * i, 'id': '0x42', 'payload': '00' * 9} for i in range(12)]
+                 + [{'t_ms': GREET_LATE_T, 'id': '0x05', 'payload': '01'}]},
+                lambda ev: chk(fm(ev, 0x05, d='P'), fm(ev, 0x30), 0, 5, 'S-07.021: the wait ends at the greeting')))
+    ts.append(T('greet_power_off', ['S-07.021', 'S-07.051'],
+                'No answer to ten greetings; in the wait after the exit packet the PSoC announces the power-off: the '
+                'master takes it at once and sends nothing more.', {},
+                {'rules': [{'on': '0x05', 'send': []}],
+                 'inject': [{'t_ms': GREET_LATE_T, 'id': '0x31', 'payload': '14'}]}))
     ts.append(T('greet_by_psoc', ['S-07.024'], 'The PSoC greets first, during the start-up sequence.', {},
                 {'rules': [{'on': '0x05', 'send': []}], 'inject': [{'t_ms': 3, 'id': '0x05', 'payload': '01'}]}))
     ts.append(T('regreet', ['S-07.024', 'S-07.025', 'S-07.065'], 'A PSoC greeting in held mode.', {'end_ms': 600},
@@ -674,17 +693,21 @@ def transcripts():
             c = (enter_checks(4)(ev) + chk(last, wait[0], 1000, 1100, 'S-07.085: exit packets from about 1 s')
                  + gaps(wait, None, 15, 'S-07.085: about every 10 ms'))
             if to_end:
-                c += chk(last, wait[-1], 1950, None, 'S-07.085: the wait lasts at least 2 s')
+                c += chk(last, wait[-1], 2950, None, 'S-07.085: the wait lasts 3 s')
             return c
         return f
     bp('backplane_enter_fail', ['S-07.080', 'S-07.085'], 'The PSoC ignores 0xEE: four attempts, then framed mode '
        '(a ping is answered framed) and the return wait to its end.', {'ignore_ee': True},
-       inject=[{'t_ms': HELD_T + 1300, 'id': '0x01', 'payload': 'aa'}], end=HELD_T + 3600,
+       inject=[{'t_ms': HELD_T + 1300, 'id': '0x01', 'payload': 'aa'}], end=HELD_T + 4600,
        checks=enter_fail_checks(True))
     bp('backplane_enter_silent', ['S-07.080', 'S-07.085'], 'The PSoC enters its bootloader on 0xEE but answers no '
        'enter packet: four attempts, then the return wait, whose first exit packet starts the application; it '
        'greets 300 ms later and is re-greeted, which ends the wait.',
        {'enter_ok_from': 1, 'silent': True, 'greet_after_ms': 300}, checks=enter_fail_checks(False))
+    bp('backplane_greet_slow', ['S-07.085'], 'As backplane_enter_silent, but the application greets 1.3 s after '
+       'the exit packet that starts it, 2.3 s into the return wait: still inside it.',
+       {'enter_ok_from': 1, 'silent': True, 'greet_after_ms': 1300}, end=HELD_T + 4600,
+       checks=enter_fail_checks(False))
     bp('backplane_bad_file', ['S-07.083'], 'The .cyacd header names checksum type 02: the file is bad, the step '
        'fails before entry; no 0xEE, no raw byte, and a ping is answered framed.', {'enter_ok_from': 1},
        inject=[{'t_ms': HELD_T + 300, 'id': '0x01', 'payload': 'aa'}], end=HELD_T + 600,
@@ -703,12 +726,12 @@ def transcripts():
         last = [i for i in r if i < wait[0]][-1]         # the third run's failing packet: no exit after it
         return (chk(last, wait[0], 1000, 1100, 'S-07.085: exit packets from about 1 s')
                 + gaps(wait, None, 15, 'S-07.085: about every 10 ms')
-                + chk(last, wait[-1], 1950, None, 'S-07.085: the wait lasts at least 2 s'))
+                + chk(last, wait[-1], 2950, None, 'S-07.085: the wait lasts 3 s'))
     bp('backplane_run_fail', ['S-07.084', 'S-07.085'], 'All three runs fail at verify row: no exit packet between '
        'them or after the third; the PSoC stays in its bootloader and never greets, so the return wait runs '
        'to its end.',
        {'enter_ok_from': 1, 'fail_runs': [1, 2, 3], 'fail_cmd': '0x3A', 'greet_after_ms': 300},
-       end=HELD_T + 3600, checks=runfail)
+       end=HELD_T + 4600, checks=runfail)
 
     def nogreet(ev):
         r = raws(ev)
@@ -716,9 +739,9 @@ def transcripts():
         run_exit, wait = ex[0], ex[1:]
         return (chk(run_exit, wait[0], 1000, 1100, 'S-07.085: exit packets from about 1 s')
                 + gaps(wait, None, 15, 'S-07.085: about every 10 ms')
-                + chk(run_exit, wait[-1], 1950, None, 'S-07.085: the wait lasts at least 2 s'))
+                + chk(run_exit, wait[-1], 2950, None, 'S-07.085: the wait lasts 3 s'))
     bp('backplane_no_greet', ['S-07.085', 'S-07.086'], 'One run succeeds; the PSoC never greets.',
-       {'enter_ok_from': 1, 'greet_after_ms': None}, end=HELD_T + 2600, checks=nogreet)
+       {'enter_ok_from': 1, 'greet_after_ms': None}, end=HELD_T + 3600, checks=nogreet)
     return ts
 
 

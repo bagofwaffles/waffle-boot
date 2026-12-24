@@ -107,6 +107,11 @@ static void r_exit(void *ctx)
 	(void)ctx;
 }
 
+static void r_flush(void *ctx)
+{
+	(void)ctx;
+}
+
 static enum s11_result r_step(void *ctx, unsigned s)
 {
 	(void)ctx;
@@ -115,7 +120,7 @@ static enum s11_result r_step(void *ctx, unsigned s)
 }
 
 static const struct s11_run_ops run_ops = {
-	r_meta, r_complete, r_record, r_true, r_true, r_exit, r_step, NULL,
+	r_meta, r_complete, r_record, r_flush, r_true, r_true, r_exit, r_step, NULL,
 };
 
 static enum s11_result s_content(void *ctx)

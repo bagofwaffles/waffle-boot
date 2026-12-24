@@ -115,7 +115,7 @@ static void os_check_header(struct os_check *c)
 		return;
 	}
 	s05_ldr_decode(c->hdr, &b);
-	if ((b.flags & S05_FLAGS_REFUSED) != 0u ||
+	if ((b.flags & S05_FLAGS_REFUSED) != 0u || s05_ignored_final(b.flags) ||
 	    (s05_block_has_destination(&b) &&
 	     s01_os_destination(b.target, b.count) != S01_OS_OK))
 		c->ok = false;

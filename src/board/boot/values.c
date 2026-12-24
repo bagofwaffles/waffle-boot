@@ -241,7 +241,9 @@ const struct wb_msi_config opxy_msi = {
 	/* S-13b.057: a multi-block data phase, whole. One transfer then ends
 	 * inside a request's T_EXEC (S-09.060, 10 s) with 2 s to spare: a
 	 * write, plain or reliable, 4 s of data, DAT0 2 s, CMD13 2 s = 8 s; a
-	 * read 4 s and DAT0 2 s = 6 s. 128 sectors in 4 s is 16 KiB/s. */
+	 * read 4 s and DAT0 2 s = 6 s, and 8 s when it fails (CMD13's 2 s).
+	 * What the eMMC still needs then it gets once, 1.5 s, before the next
+	 * command. 128 sectors in 4 s is 16 KiB/s. */
 	.xfer_total_us = 4000000u,
 };
 

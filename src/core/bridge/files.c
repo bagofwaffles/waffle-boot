@@ -414,7 +414,6 @@ bool s09_files_mkdirs(struct s09_files *f, const char *path)
 
 bool s09_files_remove_tree(struct s09_files *f, const char *path)
 {
-	struct s09_stat st;
 	char name[S09_DIRENT_NAME];
 	size_t root;
 	uint8_t type;
@@ -422,10 +421,17 @@ bool s09_files_remove_tree(struct s09_files *f, const char *path)
 	f->made_len = 0;
 	if (!set_path(f, path))
 		return false;
-	if (s09_files_stat(f, f->path, &st) != 0)
-		return f->err == S09_ENOENT;		/* missing: nothing to do */
-	if (!is_dir(&st))
-		return s09_files_unlink(f, f->path) == 0;
+	/*
+	 * S-12.059: a stat follows a link, an unlink does not. So the unlink
+	 * comes first: it takes a file, or a link whatever its target is, and
+	 * leaves a directory with EISDIR.
+	 */
+	if (s09_files_unlink(f, f->path) == 0)
+		return true;
+	if (f->err == S09_ENOENT)
+		return true;				/* missing: nothing to do */
+	if (f->err != S09_EISDIR)
+		return false;
 	/*
 	 * f->path is always a directory here: go into its first entry, or,
 	 * with none left, remove it and step back up. One path buffer, no

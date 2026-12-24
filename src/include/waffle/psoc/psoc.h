@@ -192,6 +192,12 @@ void s07_subscribe(struct s07_psoc *p);
  * then on (S-07.031), keys held at power-on included, set without events. */
 int s07_key_status(struct s07_psoc *p, struct s07_key_status *ks);
 
+/* S-07.034: the keys' state asked for now, after the messages that have
+ * arrived. The answer is taken as a bitmap (S-07.031): each key that differs
+ * from the known state is an event. *answered false: no answer, no event.
+ * S07_OK, or S07_POWEROFF. */
+int s07_keys_ask(struct s07_psoc *p, bool *answered);
+
 /*
  * S-01.023: the link as the front left it. s07_resume() takes its greeting,
  * its subscription (the link is started), the last power state and battery

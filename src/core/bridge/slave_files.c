@@ -433,6 +433,9 @@ int32_t wire_s09_file(void *ctx, const struct s09_req *r, const char *path,
 			return failure(r->cmd);
 		}
 	}
+	/* some failures inside yaffs2 set no error: an earlier one's must not
+	 * be told for them */
+	yaffsfs_SetError(0);
 	switch (r->cmd) {
 	case S09_ACCESS:
 		return done(r->cmd, yaffs_access(path, (int)r->arg0), err);

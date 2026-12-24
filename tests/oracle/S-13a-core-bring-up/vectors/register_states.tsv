@@ -101,6 +101,6 @@ HELD	RTC0_INIT	0x200D1298	PWDN	4	eq	0	S-13a.071	oscillator powered
 HELD	RTC0_INIT	0x200D1298	RDEN	5	eq	0	S-13a.071	output bus enabled
 HELD	RTC0_INIT	0x200D1298	CAL	3:0	any		S-13a.071	preserved from the last RTC0_INIT read: check_order.py rtc
 RUN,OSENTRY,HELD	USB0_PLL_OSC	0x200D0398	PLLMSEL	7	eq	0	S-13a.080	reset value; never written
-RUN,OSENTRY,HELD	USB0_PLL_OSC	0x200D0398	PLLM	6:1	eq	10	S-13a.080	reset value; unused while PLLMSEL is 0
+RUN,OSENTRY,HELD	USB0_PLL_OSC	0x200D0398	PLLM	6:1	eq	20	S-13a.080	the value the part starts with; never written
 RUN,OSENTRY,HELD	USB0_PLL_OSC	0x200D0398	DIVCLKIN	0	eq	0	S-13a.080	reset value
 RUN,OSENTRY,HELD	USB0_PLL_OSC	0x200D0398	PLLSTABLE	14	any		S-13a.080	status

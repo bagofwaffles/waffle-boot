@@ -134,6 +134,9 @@ static void test_files(void)
 	CHECK((st.mode & 0xF000u) == 0x4000u, "stat: a directory");
 	CHECK(path_cmd(S09_STAT, 0, "none", &err) == -1 && err == S09_ENOENT,
 	      "stat of nothing: ENOENT");
+	/* a failure that sets no error is not told with an earlier one's */
+	CHECK(path_cmd(S09_ACCESS, 0, "d/f", &err) == 0 && yaffsfs_GetLastError() == 0,
+	      "the last error cleared by the next command");
 
 	/* lseek and the read pieces */
 	fd = path_cmd(S09_OPEN, S09_O_RDONLY, "d/f", &err);

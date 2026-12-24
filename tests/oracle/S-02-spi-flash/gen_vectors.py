@@ -1839,6 +1839,8 @@ def restore_ops(rule, fl):
         return ops, False
     target = bytearray(fl[META])
     target[:META_LEN] = m
+    # before the erase, both read a second time and compared, the sector a page at a time
+    ops += [("read", MIRROR, MIRROR_LEN)] + [("read", META + p, PAGE) for p in range(0, SECTOR, PAGE)]
     return ops + [("erase", META, None)] + _pages(META, target) + [("read", META, SECTOR)], True
 
 

@@ -89,6 +89,7 @@ static enum s11_run_end run(const struct s11_run_ops *ops,
 	 * does (S-11.065, S-11.080). */
 	if (step == S11_STEP_DONE) {
 		if (!cfg->content_only) {
+			ops->flush(ops->ctx);		/* S-11.064 item 0 */
 			/* S-11.064: the package version only with the OS
 			 * this run installed; S-11.038: without a version
 			 * file, the state only.
@@ -102,8 +103,10 @@ static enum s11_run_end run(const struct s11_run_ops *ops,
 		(void)ops->record_write(ops->ctx, 0);
 		res->end = nothing ? S11_RUN_NOTHING_TO_DO : S11_RUN_DONE;
 	} else {
-		if (!cfg->content_only)
+		if (!cfg->content_only) {
+			ops->flush(ops->ctx);		/* S-11.064 item 0 */
 			(void)ops->meta_state(ops->ctx, 0);
+		}
 		res->end = S11_RUN_FAILED;
 	}
 	/* S-11.064 item 3; no exit after a failed application transfer

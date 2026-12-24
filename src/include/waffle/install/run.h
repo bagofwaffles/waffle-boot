@@ -49,6 +49,9 @@ struct s11_run_ops {
 	bool (*meta_complete)(void *ctx, const struct s11_version *v);
 	/* Replaces upgrade/progress.log with {step, 0} (S-11.062). */
 	bool (*record_write)(void *ctx, uint8_t step);
+	/* S-11.064 item 0: the eMMC's cache to its memory, before the
+	 * metadata write that says the run is over. A failure stops nothing. */
+	void (*flush)(void *ctx);
 	/* S-08: asks the Nordic to enter DFU; false when that fails. */
 	bool (*nordic_enter_dfu)(void *ctx);
 	/* S-11.061 step 3: the Nordic's versions (S-17.021 step 2);

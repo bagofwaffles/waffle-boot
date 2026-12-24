@@ -306,6 +306,65 @@ static void apply_cut(const struct v_mcut *c, unsigned nops)
 	}
 }
 
+/* S-02.065: both copies read twice before a restore's erase. */
+static void test_restore_reads(void)
+{
+	struct s02_env env = ff_env(&g_f, &g_ops);
+	uint8_t rec[S02_META_SIZE];
+	unsigned i, n, total;
+
+	/* Every read before the erase, wrong or failed: nothing erased, and
+	 * the next boot restores. The first two tell whether a restore is due. */
+	setup(2);
+	CHECK_EQ(s02_meta_restore(&env, &(bool){ false }), S02_OK);
+	for (total = 0; total < g_f.nlog && g_f.log[total].kind != FF_ERASE; total++)
+		;
+	CHECK_EQ(total, 2u + 1u + S02_SECTOR_SIZE / S02_PAGE_SIZE);
+	for (i = 0; i < 2u; i++) {
+		for (n = 1; n <= total; n++) {
+			bool restored = true;
+			int rc;
+
+			setup(2);
+			g_f.garble_read = i == 0u ? n : 0u;
+			g_f.fail_read = i == 0u ? 0u : n;
+			rc = s02_meta_restore(&env, &restored);
+			if (i == 1u)
+				CHECK_EQ(rc, S02_ERR_IO);
+			else if (n == 1u)
+				CHECK_EQ(rc, S02_OK);	/* the mirror read as torn */
+			else
+				CHECK_EQ(rc, S02_ERR_VERIFY);
+			CHECK(!restored);
+			CHECK_EQ(g_f.nmut, 0);
+			CHECK(memcmp(g_f.mem + S02_META_OFF, g_start_sector,
+				     S02_SECTOR_SIZE) == 0);
+			ff_reset(&g_f);
+			CHECK_EQ(s02_meta_restore(&env, &restored), S02_OK);
+			CHECK(restored);
+			CHECK(memcmp(g_f.mem + S02_META_OFF, v_meta_new_record,
+				     S02_META_SIZE) == 0);
+		}
+	}
+
+	/* The mirror's record, for a boot that made no restore. */
+	setup(2);
+	memset(rec, 0, sizeof rec);
+	CHECK(s02_mirror_record(&env, rec));
+	CHECK(memcmp(rec, v_meta_new_record, S02_META_SIZE) == 0);
+	CHECK_EQ(g_f.nmut, 0);
+	for (i = 0; i < 4u; i++) {
+		setup(2);
+		memset(rec, 0x11, sizeof rec);
+		g_f.garble_read = i < 2u ? i + 1u : 0u;
+		g_f.fail_read = i < 2u ? 0u : i - 1u;
+		CHECK(!s02_mirror_record(&env, rec));
+		CHECK(rec[0] == 0x11u && rec[S02_META_SIZE - 1u] == 0x11u);
+	}
+	setup(1);
+	CHECK(!s02_mirror_record(&env, rec));		/* no mirror */
+}
+
 /* metadata_cuts.csv, rule conforming */
 static void test_cuts(void)
 {
@@ -521,6 +580,7 @@ int main(void)
 	test_format();
 	test_write();
 	test_restore();
+	test_restore_reads();
 	test_cuts();
 	test_format_1f();
 	test_write_1f();

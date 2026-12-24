@@ -750,6 +750,8 @@ int opxy_held_battery(struct opxy_master *m);
  * handled, then the keys S-07 knows down go to the menu as down
  * (s15_menu_keys_down()); S07_POWEROFF when a power-off came. */
 int opxy_held_keys_before(struct opxy_master *m);
+/* S-15.015, the menus' keys_read (waffle/ui/menu.h); ctx: the master. */
+bool opxy_held_keys_read(void *ctx);
 /* S-11.080 (src/board/install/install.c): this boot found the state 0xAB0D.
  * Sets it to 0 and runs nothing; before the Nordic link's first use. */
 void opxy_install_interrupted(struct opxy_master *m);
@@ -816,8 +818,8 @@ uint32_t opxy_read_svect0(void *ctx);
 void opxy_jump(void *ctx, uint32_t entry);
 /* The configuration block in the handover reserve, built (S-05.008). */
 uint32_t opxy_handover_config(void);
-/* S-05.009: the load function the block names (cfg: the block). */
-void opxy_load_fn(uint32_t cfg);
+/* S-05.009: the load function the block names (cfg: the block); 0 on success. */
+uint32_t opxy_load_fn(uint32_t cfg);
 /* S-01.014: the staging area. */
 #define OPXY_STAGING 0x8A000000u
 

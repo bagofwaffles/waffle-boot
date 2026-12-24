@@ -73,6 +73,12 @@ static bool l_record(void *ctx, uint8_t step)
 	return true;
 }
 
+static void l_flush(void *ctx)
+{
+	(void)ctx;
+	say("emmc flush");
+}
+
 static bool l_enter(void *ctx)
 {
 	(void)ctx;
@@ -103,7 +109,7 @@ static enum s11_result l_step(void *ctx, unsigned step)
 }
 
 static const struct s11_run_ops log_ops = {
-	l_meta_state, l_meta_complete, l_record, l_enter, l_versions, l_exit,
+	l_meta_state, l_meta_complete, l_record, l_flush, l_enter, l_versions, l_exit,
 	l_step, NULL,
 };
 
@@ -958,6 +964,11 @@ static bool d_enter(void *ctx)
 	return D.dfu_ok;
 }
 
+static void d_flush(void *ctx)
+{
+	(void)ctx;
+}
+
 static bool d_versions(void *ctx)
 {
 	(void)ctx;
@@ -994,7 +1005,7 @@ static enum s11_result d_step(void *ctx, unsigned step)
 }
 
 static const struct s11_run_ops dev_ops = {
-	d_meta_state, d_meta_complete, d_record, d_enter, d_versions, d_exit,
+	d_meta_state, d_meta_complete, d_record, d_flush, d_enter, d_versions, d_exit,
 	d_step, NULL,
 };
 

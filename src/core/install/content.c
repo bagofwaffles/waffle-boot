@@ -166,7 +166,7 @@ static bool install_dir(struct walk *w)
  * fails is passed over: the step goes on (S-11.075). */
 static void remove_non_dlc(const struct s11_fs_ops *fs)
 {
-	char name[S11_PATH_MAX];
+	char name[S11_PATH_MAX], last[S11_PATH_MAX] = "";
 	struct path p;
 	bool dir;
 	size_t i = 0;
@@ -180,15 +180,18 @@ static void remove_non_dlc(const struct s11_fs_ops *fs)
 	while (fs->list(fs->ctx, "content", i, name, sizeof(name), &dir)) {
 		size_t old;
 
-		if (dir && wb_streq(name, "dlc")) {
+		/* a removed entry leaves the listing; one left in it is
+		 * stepped over, one whose removal was reported done too */
+		if ((dir && wb_streq(name, "dlc")) || wb_streq(name, last)) {
+			last[0] = '\0';
 			i++;
 			continue;
 		}
 		old = path_push(&p, name);
-		/* a removed entry leaves the listing; one left in it is
-		 * stepped over */
 		if (old == 0 || !fs->remove(fs->ctx, p.buf))
 			i++;
+		else
+			wb_copy((uint8_t *)last, (const uint8_t *)name, sizeof(last));
 		if (old != 0)
 			path_pop(&p, old);
 	}

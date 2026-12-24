@@ -725,7 +725,9 @@ static void poll(struct s09_slave *s)
 	}
 	/* S-09.076: the last numbered request but a poll, deferred: its
 	 * first finished reply is kept for a repeat of it */
-	if (s->np_deferred && !s->np_handed && slot == s->np_slot) {
+	if (s->np_deferred && s->np_handed && slot == s->np_slot) {
+		s->np_past = true;
+	} else if (s->np_deferred && slot == s->np_slot) {
 		s->np_handed = true;
 		s->np_big = x->big;
 		s->np_len = x->len;
@@ -737,7 +739,7 @@ static void poll(struct s09_slave *s)
 
 		if (s09_read_continues(r, x->req.len, x->received, x->req.arg1)) {
 			x->received += (uint32_t)r;
-			read_piece(s, slot);	/* the next piece */
+			x->state = S09_SS_NEXT;	/* s09_slave_work() */
 			return;
 		}
 	}
@@ -750,6 +752,19 @@ static void poll(struct s09_slave *s)
 		s->big_busy = s->big_held;
 		x->big = false;
 	}
+}
+
+bool s09_slave_work(struct s09_slave *s)
+{
+	if (s->reply_len != 0u)
+		return false;
+	for (unsigned i = 0; i < S09_SLOTS; i++) {
+		if (s->slot[i].state == S09_SS_NEXT) {
+			read_piece(s, i);
+			return true;
+		}
+	}
+	return false;
 }
 
 /* big is free again once no kept reply is in it. */
@@ -777,6 +792,7 @@ static void forget_np(struct s09_slave *s)
 	s->np_seq = 0;
 	s->np_deferred = false;
 	s->np_handed = false;
+	s->np_past = false;
 	s->np_big = false;
 	s->replay = false;
 	s->np_len = 0;
@@ -958,9 +974,11 @@ void s09_slave_request(struct s09_slave *s, const uint8_t *d, size_t n)
 			       (seq == S09_SEQ_NONE) != s09_unnumbered(r.cmd) ?
 			       S09_WHY_NUMBER : S09_WHY_NONE;
 
-		/* a number kept, on another request or with another check */
+		/* a number kept, on another request or with another check; or
+		 * a chunked read again whose first piece, all that is kept, a
+		 * later one has followed */
 		if (why == S09_WHY_NONE && seq != S09_SEQ_NONE && seq == s->np_seq &&
-		    (is_poll || chk != s->np_check))
+		    (is_poll || chk != s->np_check || s->np_past))
 			why = S09_WHY_NUMBER;
 		if (why == S09_WHY_NONE && seq != S09_SEQ_NONE && seq == s->p_seq &&
 		    (!is_poll || chk != s->p_check))

@@ -9,7 +9,8 @@
  * s09_slave_rx_keep() of them to s09_slave_request(); the rest, if any
  * (S-09.037), it receives and discards in pieces of any size, so that the
  * next header is read where the master sent it. When s09_slave_reply() has
- * bytes, the next session is that reply. PB2
+ * bytes, the next session is that reply. With no session to send,
+ * s09_slave_work() runs before the next is waited for. PB2
  * follows s09_slave_attention(). The eMMC and file operations themselves
  * (S-03, S-12) are behind struct s09_store_ops.
  */
@@ -107,6 +108,7 @@ typedef size_t (*s09_qtest_fn)(void *ctx, const struct s09_req *r,
 #define S09_SS_DONE 2		/* finished, in the queue */
 #define S09_SS_PULL 3		/* a parked pull */
 #define S09_SS_WAIT_BIG 4	/* a sector read waiting for the big buffer */
+#define S09_SS_NEXT 5		/* a chunked read whose next piece is to be read */
 
 struct s09_sslot {
 	uint8_t state;
@@ -154,6 +156,7 @@ struct s09_slave {
 	uint8_t np_cmd, np_slot;
 	bool np_deferred;	/* its reply is a finished one, in its slot */
 	bool np_handed;		/* ... and a poll has handed it out */
+	bool np_past;		/* ... and a later piece of it too */
 	bool np_big;		/* ... from big, which it holds */
 	bool replay;		/* that reply queued again for a poll */
 	size_t np_len;
@@ -243,6 +246,14 @@ void s09_slave_request(struct s09_slave *s, const uint8_t *d, size_t n);
 
 /* The reply session to send next, if any; it is consumed by the call. */
 bool s09_slave_reply(struct s09_slave *s, const uint8_t **d, size_t *n);
+
+/*
+ * S-09.060: what a reply does not wait for: a chunked read's next piece, read
+ * once the session that carried the last one has ended. The board calls it with
+ * no reply left to send, before it waits for a request. True: something was
+ * done, and PB2 is to follow s09_slave_attention() again.
+ */
+bool s09_slave_work(struct s09_slave *s);
 
 /*
  * S-09.051, S-09.052, S-05.020: the release hook. True once for each

@@ -606,13 +606,13 @@ class Sim:
     ([{"t_ms", "do": "key_test_start"|"key_test_stop"|"volcal"|"soft_reboot"|"continue_os"|"backplane"|"usb_config"|
     "usb_reset", "ma": n}]), ``cyacd`` (the backplane file text). ``knobs`` mutate the model for negative controls."""
 
-    KNOBS = {'greet_ms': 10, 'greet_tries': 10, 'request_ms': 100, 'greet_fail_wait_ms': 1500,
-             'enter_wait_ms': 250, 'exit_from_ms': 1000, 'give_up_ms': 2000, 'send_exit_on_greet_fail': True,
+    KNOBS = {'greet_ms': 10, 'greet_tries': 10, 'request_ms': 100, 'greet_fail_wait_ms': 2000, 'greet_again_ms': 100,
+             'enter_wait_ms': 250, 'exit_from_ms': 1000, 'give_up_ms': 3000, 'send_exit_on_greet_fail': True,
              'subscribe_before_battery': False, 'skip_pmic_off': False, 'charger_ms': 3000,
              'resend_ee': False, 'first_round_late': False, 'exit_between_runs': False,
              'waited_reply_table2': False, 'stale_act_nothing': False, 'stale_readback': False, 'wait_guard_ms': 60000,
              'common_held_only': False, 'poll_before_os': False, 'prompt_acts_on_waiting': False,
-             'no_charge_wait': False, 'charge_target': 500, 'greet_wait_full': False,
+             'no_charge_wait': False, 'charge_target': 500, 'greet_wait_full': False, 'greet_wait_deaf': False,
              'subscribe_after_loop': False, 'nested_regreet': False,
              'no_return_wait_after_enter_fail': False}
     INITIAL_STATE = None                       # S-07.050: no power state before the first report
@@ -884,15 +884,23 @@ class Sim:
 
     def greet_wait(self, ms):
         """S-07.021: at most ``ms``, ended by the PSoC's greeting (a 0x05, answered by S-07.024, or 0x06 {40}).
-        Nothing else is handled or sent meanwhile: the other frames wait in the queue."""
+        A lone delimiter first, then the master's greeting every ``greet_again_ms`` (0: none). The power messages
+        are handled as they come; the other frames wait in the queue, and nothing else is sent."""
         end = self.t + ms
+        every = self.k['greet_again_ms']
+        again = self.t + every if every else end
+        self.write_raw(b'\x00')
         while not self.greeted and self.t < end:
+            if self.t >= again:
+                self.send(0x05, b'\x01\x04')
+                again = self.t + every
             nxt = self.inbox[0][0] if self.inbox else end
-            self._deliver_until(min(max(nxt, self.t), end))
+            self._deliver_until(min(max(nxt, self.t), again, end))
             if self.k['greet_wait_full']:
                 continue                            # negative control: the wait does not end at a greeting
             for i, (route, mid, payload) in enumerate(self.queue):
-                if mid == 0x05 or (mid == 0x06 and payload[:1] == b'\x40'):
+                if (mid == 0x05 or (mid == 0x06 and payload[:1] == b'\x40')
+                        or (mid in (0x31, 0x32, 0x35, 0x37) and not self.k['greet_wait_deaf'])):
                     del self.queue[i]
                     self.handle(route, mid, payload)
                     break

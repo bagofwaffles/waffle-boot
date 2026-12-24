@@ -1232,6 +1232,11 @@ def run_rows():
         want_meta = [] if co else ['state=AB0D', ('state=0' if outcome == 'failed' or not vf or not os_ok
                                                   else 'os_version=package,state=0')]
         assert meta == want_meta, (case, meta)
+        # S-11.064 item 0: one flush, right before the last metadata write of a run that wrote
+        w = [tuple(x) for x in got['writes']]
+        flushed = not co and not (dfu_entry and not dfu)
+        assert w.count(('emmc', 'flush')) == flushed, case
+        assert not flushed or w[w.index(('emmc', 'flush')) + 1] == ('meta', meta[-1]), case
         rows.append([case, co, nordic, ','.join(map(str, steps_off)), int(dfu_entry), opt,
                      ','.join(map(str, sorted(selected))), dfu, vf, ','.join(results), outcome,
                      json.dumps(prog), json.dumps(meta),

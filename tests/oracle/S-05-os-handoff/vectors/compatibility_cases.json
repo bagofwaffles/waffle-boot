@@ -86,6 +86,11 @@
    "reason": "boot reserve"
   },
   {
+   "image": "refuse_ignore_final.ldr",
+   "refuse": true,
+   "reason": "flags"
+  },
+  {
    "image": "synthetic_os_a.ldr",
    "refuse": false
   },

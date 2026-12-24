@@ -142,7 +142,7 @@ NOTES = ('content=', 'select:', 'skip:')
 ALL_ON = dict(steps_off=(), answer=lambda pickable: ('install', pickable))
 
 
-WRITES = ('meta', 'meta_fails', 'progress', 'progress_fails', 'nordic')
+WRITES = ('meta', 'meta_fails', 'progress', 'progress_fails', 'nordic', 'emmc')
 STEP_OF = {'os_write': 1, 'sw_version': 1, 'bootloader_write': 2, 'nordic_send:ble': 3, 'nordic_slot': 4,
            'nordic_send:bl0': 4, 'nordic_send:bl1': 4, 'psoc_program': 5,
            'fs_remove': 0, 'fs_move': 0, 'fs_copy': 0}
@@ -926,7 +926,7 @@ class Runs(unittest.TestCase):
     @scenario('S-11/SC-11-RUN-FAIL')
     def test_SC_11_RUN_FAIL(self):
         """The Nordic failing the application transfer: steps 0-3 run, step 3 Failure, record 03 00; after it
-        one metadata write setting the state to 0 with os_version as it was, then the Nordic's exit; the next
+        the eMMC's flush and one metadata write setting the state to 0 with os_version as it was, then the Nordic's exit; the next
         boot, keys not held, boots the OS and writes nothing. Variant content-only: the content step failing
         on a move, no metadata write at all."""
         z = fwzip.build({'os': os_img(300, 1), 'ble': img(200, 2)}, version=(1, 2, 0))
@@ -945,7 +945,8 @@ class Runs(unittest.TestCase):
         self.assertEqual((r.outcome, r.step, r.result), ('failed', 3, m.FAILURE))
         self.assertEqual(out['fail/record'], '0300')
         w = writes(lg)
-        self.assertEqual(w[w.index('progress:3,0'):], ['progress:3,0', 'meta:state=0', 'nordic:exit_dfu_if_in_dfu'])
+        self.assertEqual(w[w.index('progress:3,0'):],
+                         ['progress:3,0', 'emmc:flush', 'meta:state=0', 'nordic:exit_dfu_if_in_dfu'])
         self.assertEqual(out['fail/meta'], '0x0 ' + OLD)
         self.assertEqual(out['boot'], 'os 0x0')
         self.assertEqual(log(out['boot/log']), [])
