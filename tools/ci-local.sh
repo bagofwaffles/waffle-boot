@@ -29,7 +29,8 @@
 # uncommitted changes, and untracked files that are not ignored (so not
 # build/). Nothing from the host is mounted; the copy goes in on stdin. The
 # bfin-elf toolchain is built once into a Docker volume named, like CI's
-# cache key, after the pinned commit, the platform and tools/toolchain/build.sh.
+# cache key, after the pinned commit, the platform, tools/toolchain/build.sh and
+# its patches.
 # Compiles go through ccache, in a volume of its own per platform, except in
 # the reproducibility checks and the toolchain build.
 #
@@ -142,7 +143,7 @@ platform_of() {
 plat() { echo "$1" | tr / -; }
 
 commit=$(tools/toolchain/build.sh --print-commit)
-script=$(git hash-object tools/toolchain/build.sh)
+script=$(cat tools/toolchain/build.sh tools/toolchain/*.patch | git hash-object --stdin)
 toolchain_volume() { echo "waffle-boot-bfin-elf-${commit:0:12}-$(plat "$1")-${script:0:12}"; }
 
 platforms=

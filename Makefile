@@ -94,6 +94,7 @@ CROSS_AR := $(CROSS_COMPILE)ar
 # ar has it (macOS's does not).
 HOST_ARFLAGS := qcs$(shell $(AR) --version 2>/dev/null | grep -q 'GNU\|LLVM' && echo D)
 CROSS_SIZE := $(CROSS_COMPILE)size
+CROSS_OBJDUMP := $(CROSS_COMPILE)objdump
 
 # Warnings shared by every compiler we use (GCC 8 for the target, current
 # GCC and clang on the host).
@@ -214,9 +215,11 @@ ifneq ($(YAFFS_ZERO_ERASE),)
 TARGET_CFLAGS += -DOPXY_YAFFS_ZERO_ERASE=1
 endif
 # The frozen front (src/front/, CONTRIBUTING.md): its own flags, so that no build
-# option of the image changes its bytes. -Isrc: its includes are rooted at src/.
+# option of the image changes its bytes, and -mpinned-codegen, so that the
+# compiler's code generation fixes do not either (tools/toolchain/README.md).
+# -Isrc: its includes are rooted at src/.
 FRONT_CFLAGS := -std=c11 $(WARNINGS) -Isrc/include -Isrc -g -fdebug-prefix-map=$(CURDIR)=. \
-	-mcpu=bf703-none -mlong-calls -Os -ffreestanding -fno-common \
+	-mcpu=bf703-none -mlong-calls -mpinned-codegen -Os -ffreestanding -fno-common \
 	-ffunction-sections -fdata-sections -fno-tree-loop-distribute-patterns
 HOST_LIB_CFLAGS  := $(COMMON) -O2 -ffreestanding -fno-common -DOPXY_BOOT_PROMPT=1 -DOPXY_BOOT_LINK_FC=1
 HOST_TEST_CFLAGS := $(COMMON) -O2 -DOPXY_BOOT_PROMPT=1 -DOPXY_BOOT_LINK_FC=1
@@ -356,7 +359,7 @@ $(eval $(call VEC_HEADER,logo_vectors.h,tests/vectors/logo/gen_logo_vectors.py))
 HOST_TEST_CFLAGS += -I$(GEN)
 $(HOST_TESTS): | $(VEC_HEADERS)
 
-check: $(TESTS:tests/unit/%.c=check/%) check/image_tools check/front_image check/layering check/mtpcp \
+check: $(TESTS:tests/unit/%.c=check/%) check/image_tools check/codegen check/front_image check/layering check/mtpcp \
 	check/testos_mon check/hostlink check/wbrecover check/web check/bump_version check/generated check/leak \
 	check/wiki_links check/ui_version check/wblogo
 
@@ -376,6 +379,11 @@ check/wblogo:
 .PHONY: check/image_tools
 check/image_tools:
 	$(PYTHON) -I -B tests/tools/test_image_tools.py
+
+# The check of an image's code (tests/tools/test_codegen_check.py).
+.PHONY: check/codegen
+check/codegen:
+	$(PYTHON) -I -B tests/tools/test_codegen_check.py
 
 # The frozen front's build checks (tests/tools/test_front_image.py).
 .PHONY: check/front_image
@@ -530,7 +538,8 @@ $(FRONT_ELF): $(FRONT_OBJS) $(FRONT_LD)
 		-Wl,-u,_fr_entry -Wl,-u,_fr_init $(FRONT_OBJS) -lgcc -o $@
 
 $(FRONT_OK): $(FRONT_ELF) $(FRONT_SU) $(FRONT_PIN) tools/front_image.py tools/layout.py \
-		tools/mkldr.py tools/elf32.py
+		tools/mkldr.py tools/elf32.py tools/codegen_check.py
+	$(PYTHON) -I -B tools/codegen_check.py --pinned $(CROSS_OBJDUMP) $(FRONT_ELF)
 	$(PYTHON) -I -B tools/front_image.py boundary \
 		--cc-include "$$($(CROSS_CC) -print-file-name=include)" $(FRONT_OBJS:.o=.d)
 	$(PYTHON) -I -B tools/front_image.py init $(FRONT_ELF)
@@ -651,7 +660,8 @@ $(PACK_STAMP): FORCE
 	@printf '%s\n' '$(PACK_SPOIL)' | cmp -s - $@ || printf '%s\n' '$(PACK_SPOIL)' > $@
 
 $(STREAM): $(IMAGE) $(FRONT_ELF) $(FRONT_OK) $(STUB_ELF) $(PACK_STAMP) tools/mkldr.py tools/elf32.py \
-		$(INIT_STACK)
+		$(INIT_STACK) tools/codegen_check.py
+	$(PYTHON) -I -B tools/codegen_check.py $(CROSS_OBJDUMP) $(IMAGE) $(STUB_ELF)
 	$(PYTHON) -I -B tools/mkldr.py $< $@.tmp --front $(FRONT_ELF) --stub $(STUB_ELF) \
 		$(if $(PACK_SPOIL),--spoil)
 	$(PYTHON) -I -B tests/oracle/S-01-boot-chain/check_stack.py $(INIT_STACK)
@@ -749,7 +759,8 @@ $$(TESTOS_$(1)_IMAGE): $$(TESTOS_$(1)_LIB) $(TP_TARGET_LIBS) $$(TESTOS_$(1)_LD)
 		-Wl,--whole-archive $$(TESTOS_$(1)_LIB) -Wl,--no-whole-archive \
 		-Wl,--start-group $(TP_TARGET_LIBS) -lgcc -Wl,--end-group -o $$@
 
-$$(TESTOS_$(1)_STREAM): $$(TESTOS_$(1)_IMAGE) tools/mkldr.py tools/elf32.py
+$$(TESTOS_$(1)_STREAM): $$(TESTOS_$(1)_IMAGE) tools/mkldr.py tools/elf32.py tools/codegen_check.py
+	$(PYTHON) -I -B tools/codegen_check.py $(CROSS_OBJDUMP) $$<
 	$(PYTHON) -I -B tools/mkldr.py $$(TESTOS_$(1)_MKLDR) $$< $$@.tmp
 	$(PYTHON) -I -B tests/oracle/S-01-boot-chain/check_stream.py os $$@.tmp
 	@mv $$@.tmp $$@
@@ -796,6 +807,15 @@ $(TESTOS_BUILD)/gen/installer_image.c: $(STREAM) tools/installer_image.py src/fr
 	$(PYTHON) -I -B tests/oracle/S-01-boot-chain/check_stream.py bootloader $(STREAM)
 	$(PYTHON) -I -B tools/installer_image.py $(STREAM) src/front/front.pin $@
 $(foreach v,$(TESTOS_PANELS) $(TESTOS_MON) $(TESTOS_INSTALLER) $(TESTOS_EXTRA),$(eval $(call testos_variant,$(v))))
+
+# Every target object is built again when the compiler changes: its path names
+# its commit and patches.
+CROSS_STAMP := $(BUILD)/cross.stamp
+$(CROSS_STAMP): FORCE
+	@mkdir -p $(@D)
+	@printf '%s\n' '$(CROSS_CC)' | cmp -s - $@ || printf '%s\n' '$(CROSS_CC)' > $@
+$(CROSS_OBJS) $(FRONT_OBJS) $(FRONT_SU) $(STUB_OBJS) $(LOGO_OBJ) $(TESTOS_ALL_OBJS) \
+	$(foreach c,$(TP_COMPONENTS),$(TP_$(c)_TARGET_OBJS)): $(CROSS_STAMP)
 
 .PHONY: installer installer-survey installer-1f installer-1f-survey
 installer: $(BUILD)/waffle-install.ldr
