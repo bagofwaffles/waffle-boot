@@ -180,6 +180,35 @@ bool s15_keytest_box(const struct s15_geometry *g, unsigned key,
 	return key < S15_NKEYS && place(g, &cells[key], r);
 }
 
+void s15_keytest_grid(const struct s15_keytest *kt, const struct s15_geometry *g,
+		      const struct s15_draw_ops *d)
+{
+	unsigned i;
+
+	for (i = 0; i < sizeof marks / sizeof marks[0]; i++) {
+		struct s15_rect r;
+
+		if (!place(g, &marks[i], &r))
+			continue;
+		d->fill(d->ctx, r.x, r.y, r.w, 1, S15_RULE);
+		d->fill(d->ctx, r.x, (uint16_t)(r.y + (r.h - 1u)), r.w, 1, S15_RULE);
+		d->fill(d->ctx, r.x, r.y, 1, r.h, S15_RULE);
+		d->fill(d->ctx, (uint16_t)(r.x + (r.w - 1u)), r.y, 1, r.h, S15_RULE);
+	}
+	for (i = 0; i < kt->dev->keys.count; i++) {
+		struct s15_rect r;
+		uint16_t c = s15_keytest_color(kt, i);
+
+		if (!s15_keytest_box(g, i, &r))
+			continue;
+		/* A one-pixel outline in the color, then its fill. */
+		d->fill(d->ctx, r.x, r.y, r.w, r.h, c);
+		d->fill(d->ctx, (uint16_t)(r.x + 1u), (uint16_t)(r.y + 1u),
+			(uint16_t)(r.w - 2u), (uint16_t)(r.h - 2u),
+			s15_keytest_fill(c));
+	}
+}
+
 /* S-15.062 */
 void s15_render_keytest(const struct s15_keytest *kt,
 			const struct s15_geometry *g,
@@ -204,26 +233,5 @@ void s15_render_keytest(const struct s15_keytest *kt,
 		s15_render_row(g, d, i, i == 0u ? S15_ST_TEXT : S15_ST_KEYS,
 			       s, n);
 	}
-	for (i = 0; i < sizeof marks / sizeof marks[0]; i++) {
-		struct s15_rect r;
-
-		if (!place(g, &marks[i], &r))
-			continue;
-		d->fill(d->ctx, r.x, r.y, r.w, 1, S15_RULE);
-		d->fill(d->ctx, r.x, (uint16_t)(r.y + (r.h - 1u)), r.w, 1, S15_RULE);
-		d->fill(d->ctx, r.x, r.y, 1, r.h, S15_RULE);
-		d->fill(d->ctx, (uint16_t)(r.x + (r.w - 1u)), r.y, 1, r.h, S15_RULE);
-	}
-	for (i = 0; i < kt->dev->keys.count; i++) {
-		struct s15_rect r;
-		uint16_t c = s15_keytest_color(kt, i);
-
-		if (!s15_keytest_box(g, i, &r))
-			continue;
-		/* A one-pixel outline in the color, then its fill. */
-		d->fill(d->ctx, r.x, r.y, r.w, r.h, c);
-		d->fill(d->ctx, (uint16_t)(r.x + 1u), (uint16_t)(r.y + 1u),
-			(uint16_t)(r.w - 2u), (uint16_t)(r.h - 2u),
-			s15_keytest_fill(c));
-	}
+	s15_keytest_grid(kt, g, d);
 }
