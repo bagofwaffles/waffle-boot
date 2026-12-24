@@ -551,8 +551,9 @@ stored as runs of one color, so flat areas cost little, while gradients, photos 
 ## The screens
 
 Rendered by `tools/ui-shots.sh` from `tools/ui_shots.c`, at twice the panel's size. `tour.gif` shows a
-few of them in turn, for the README. They show the tree's version, and each PNG carries it: after
-`make bump-version`, redraw them, or `make check` fails (`tools/ui_shots.py --check`).
+few of them in turn, for the README: the boot menu's in Mono, recovery's in its own colors. They show the
+tree's version, and each PNG carries it: after `make bump-version`, redraw them, or `make check` fails
+(`tools/ui_shots.py --check`).
 
 ### The boot menu
 

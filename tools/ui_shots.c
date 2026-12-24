@@ -5,7 +5,10 @@
  * per screen, for tools/ui-shots.sh to turn into the pictures of docs/ui/.
  * Host only; not part of the image.
  *
- *     ui-shots <directory>
+ *     ui-shots <directory> [mono]
+ *
+ * With `mono` the view's Amber frames are drawn in Mono, for the README's
+ * tour; recovery has one look and stays in it.
  *
  * The view-*.raw frames are the boot menu as the view (waffle/ui/view.h)
  * draws it, keyed through the view.
@@ -254,6 +257,7 @@ static void setup(void)
 
 static uint32_t now_ms;		/* the menu's clock (S-15.015) */
 static enum ui_nav view_nav;	/* S-15.223: vstart()'s navigation style */
+static bool view_mono;		/* vstart() draws Amber's frames in Mono */
 
 static void start(void)
 {
@@ -375,7 +379,7 @@ static void view_emit(void *c, unsigned key, bool down)
 static void vstart(enum ui_scheme scheme)
 {
 	boot.settings.nav = (uint8_t)view_nav;
-	boot.settings.scheme = (uint8_t)scheme;
+	boot.settings.scheme = (uint8_t)(view_mono && scheme == UI_SCHEME_AMBER ? UI_SCHEME_MONO : scheme);
 	boot.settings.text_size = (uint8_t)view_size;
 	boot.settings.compact = view_compact;
 	start();
@@ -977,8 +981,9 @@ int main(int argc, char **argv)
 	const char *d;
 	int bad = 0;
 
-	if (argc != 2) {
-		fprintf(stderr, "usage: ui-shots <directory>\n");
+	view_mono = argc == 3 && strcmp(argv[2], "mono") == 0;
+	if (argc != 2 && !view_mono) {
+		fprintf(stderr, "usage: ui-shots <directory> [mono]\n");
 		return 2;
 	}
 	snprintf(ver, sizeof ver, "%u.%u.%u", SHOT_MAJOR, SHOT_MINOR, SHOT_PATCH);
