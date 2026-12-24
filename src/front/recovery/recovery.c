@@ -4,8 +4,8 @@
  * and the protocol of S-02.093; a write goes to the slot the selector does
  * not name, or on the host's request to the running slot, with the running
  * slot established as the selected one; and the actions on the image a
- * slot holds, from the host or from the keys (recovery/ui.c). The screen is
- * held mode's frame in red; the PSoC's power messages are served, so the
+ * slot holds, from the host or from the keys (recovery/ui.c). The screen
+ * has the boot menu's look; the PSoC's power messages are served, so the
  * switch still turns the unit off, but while a power-off would leave a
  * unit that does not start: during an in-place write, and after one that
  * failed, until a good slot is selected again. The power-off's answer is
@@ -96,9 +96,10 @@ static void draw(struct fr_start *s, bool usb, bool force)
 }
 
 /*
- * S-02.084: the keys, read while no transfer, countdown or write is under
- * way: one key-status request (S-07.032) a reading. No reply is no key. A
- * confirmed action starts at once, forced, with no countdown.
+ * S-02.084: the keys, read while no transfer or write is under way: one
+ * key-status request (S-07.032) a reading. No reply is no key. An action
+ * held to its end starts at once, forced, with no countdown; during a
+ * host's countdown the only key that acts is M1, or key 8, which stops it.
  */
 static int keys(struct fr_start *s)
 {
@@ -107,7 +108,11 @@ static int keys(struct fr_start *s)
 	unsigned key = FR_KEYS_UNREAD;
 	uint8_t act = FR_ACT_NONE;
 
-	if (phase == FR_PH_RECEIVING || phase == FR_PH_COUNTDOWN || phase == FR_PH_WRITING) {
+	if (phase == FR_PH_COUNTDOWN) {
+		if (was.screen != FR_UI_COUNT)
+			fr_ui_count(&s->ui);
+	} else if (phase == FR_PH_RECEIVING || phase == FR_PH_WRITING ||
+		   was.screen == FR_UI_COUNT) {
 		if (was.screen != FR_UI_MAIN || was.armed) {
 			fr_ui_reset(&s->ui);
 			s->proto.changes++;
@@ -122,9 +127,13 @@ static int keys(struct fr_start *s)
 	s->keys_gap = s->psoc.keys_replied ? FR_KEYS_GAP_US : FR_KEYS_MISS_US;
 	if (s->psoc.keys_replied)
 		key = fr_keys_one(s->dev, s->psoc.keys, s->psoc.keys_len);
-	if (fr_ui_key(&s->ui, &s->rec, key, s->keys_at, &act))
-		s->ui.refusal = fr_proto_local(&s->proto, act);
-	if (s->ui.screen != was.screen || s->ui.hold_pct != was.hold_pct ||
+	if (fr_ui_key(&s->ui, &s->rec, key, s->keys_at, &act)) {
+		if (act == FR_ACT_NONE)
+			fr_proto_cancel(&s->proto);
+		else
+			s->ui.refusal = fr_proto_local(&s->proto, act);
+	}
+	if (s->ui.screen != was.screen || s->ui.hold_pm != was.hold_pm ||
 	    s->ui.refusal != was.refusal)
 		s->proto.changes++;
 	return FR_PSOC_OK;

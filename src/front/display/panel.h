@@ -18,10 +18,10 @@
 #define FR_PANEL_VISIBLE   222u	/* columns 49-270 are visible (S-13c.010) */
 #define FR_PANEL_ROW_BYTES (2u * FR_PANEL_COLS)
 #define FR_PANEL_FRAME_BYTES (FR_PANEL_ROWS * FR_PANEL_ROW_BYTES)	/* 215,040 */
-/* S-13c.025: the logo line's band, columns 189-204, rows 0-479. */
+/* S-13c.025: the logo line's band, columns 189-206, rows 0-479. */
 #define FR_PANEL_LINE_COL   189u
-#define FR_PANEL_LINE_COLS  16u
-#define FR_PANEL_LINE_BYTES (FR_PANEL_ROWS * 2u * FR_PANEL_LINE_COLS)	/* 15,360 */
+#define FR_PANEL_LINE_COLS  18u
+#define FR_PANEL_LINE_BYTES (FR_PANEL_ROWS * 2u * FR_PANEL_LINE_COLS)	/* 17,280 */
 
 /* S-13c.017: the wait for a TE rising edge (T_TE_MISS), a DMA send's
  * longest time before it is stopped, and a frame's at a power-off. */

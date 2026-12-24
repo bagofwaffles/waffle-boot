@@ -21,8 +21,8 @@
  *                                           follows it
  *
  * An accepted END or ACT is followed by a countdown (FR_PH_COUNTDOWN) before
- * the first erase or program, which no request shortens; the host leaving
- * stops it with nothing written. Flags bit 7 (FR_BEGIN_F_FORCE) lifts the
+ * the first erase or program, which no request shortens; the host leaving,
+ * or a key on the unit, stops it with nothing written. Flags bit 7 (FR_BEGIN_F_FORCE) lifts the
  * refusals that protect the user.
  */
 #ifndef FRONT_RECOVERY_PROTO_H
@@ -32,7 +32,7 @@
 #include "front/slots/slots.h"
 
 #define FR_PROTO_VERSION  2u
-#define FR_FRONT_VERSION  24u	/* the front's own version, bumped with its pin */
+#define FR_FRONT_VERSION  25u	/* the front's own version, bumped with its pin */
 #define FR_PROTO_MAX_DATA 1024u	/* image bytes in one DATA, after its offset */
 #define FR_PROTO_MAX      (FR_PROTO_MAX_DATA + 8u)	/* a frame's payload */
 #define FR_PROTO_HEAD     6u	/* "WR", type, seq, len */
@@ -166,7 +166,7 @@ enum fr_phase {
 };
 
 /* S-02.084: the time between a host's write or action being accepted and
- * its first erase or program, in which a power-off stops it. */
+ * its first erase or program, in which a power-off or M1 stops it. */
 #define FR_COUNTDOWN_US 15000000u
 
 /* What recovery found at its start, filled by its caller. */
@@ -228,6 +228,8 @@ struct fr_proto {
 	uint64_t now;			/* fr_proto_clock()'s time */
 	uint64_t count_end;		/* the countdown's end */
 	uint8_t count_left;		/* its seconds left, as last shown */
+	uint16_t count_pm;		/* and how much of it is over, 0..1000, in
+					 * steps of a tenth of a second */
 	uint8_t refused;		/* enum fr_write_rc of a request refused since
 					 * the write this recovery made last, else 0 */
 	bool local;			/* the action under way or ended was asked for
@@ -261,6 +263,9 @@ void fr_proto_poll(struct fr_proto *p);
  * host's first one, and a transfer or a countdown under way is stopped
  * (FR_WR_STOPPED): nothing is written. */
 void fr_proto_drop(struct fr_proto *p);
+/* Stops a countdown for a key on the unit (FR_WR_CANCELED): nothing is
+ * written. Nothing else changes in any other phase. */
+void fr_proto_cancel(struct fr_proto *p);
 /* The time, called after fr_proto_poll() on each pass: a countdown that has
  * run out makes the phase writing, and the write's first step comes in the
  * next fr_proto_poll(), so that the caller sees the phase first. */

@@ -228,8 +228,9 @@ enum fr_write_rc {
 	FR_WR_ALREADY,		/* try or switch: the selector names the slot with
 				 * verified 0x01 already; nothing was written */
 	FR_WR_TARGET_BAD,	/* try or switch: the slot is bad, and not tried */
-	FR_WR_STOPPED		/* the countdown before a write was stopped: the
+	FR_WR_STOPPED,		/* the countdown before a write was stopped: the
 				 * host left; nothing was written */
+	FR_WR_CANCELED		/* the same by a key on the unit */
 };
 
 /* BEGIN's flags (S-02.093). */

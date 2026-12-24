@@ -16,7 +16,7 @@ A unit is made from a spec (a dict, as JSON carries it):
 set() changes a unit that exists. The Model takes its own attributes (tried, started and bad as
 lists; lose, late and cut with the request type as the key). The shim takes fail [lo, hi],
 ignore_selector, fail_reads [at, count], erase_ns, battery (hex), drop_after (INFO requests from
-now until the host is taken to have left), lost {type: replies}, flash [[offset, hex], ...] and
+now until the host is taken to have left), cancel_after (the same, for M1 on the unit), lost {type: replies}, flash [[offset, hex], ...] and
 start [running, why], which starts recovery again over the flash as it is.
 
 With a file descriptor the unit serves that byte stream from a thread of its own. Without one,
@@ -130,6 +130,7 @@ class ShimUnit:
         t.master, t.lock = fd, threading.Lock()
         t.sniff, t.seen, t.frames = bytearray(), [], []
         t.drop_after, t.stop, t.free, t.lost, t.infos = None, False, True, {}, 0
+        t.cancel_after = None
         slots = [image(s) for s in spec.get('slots', [{'make': {}}, None])]
         good = spec.get('good', [True, True])
         run = spec.get('running', 0)
@@ -174,6 +175,8 @@ class ShimUnit:
                     c.shim_battery(b, len(b))
                 elif k == 'drop_after':
                     t.drop_after = None if v is None else t.infos + v
+                elif k == 'cancel_after':
+                    t.cancel_after = None if v is None else t.infos + v
                 elif k == 'lost':
                     t.lost = {int(a): b for a, b in v.items()}
                 elif k == 'flash':
@@ -195,6 +198,9 @@ class ShimUnit:
         if t.drop_after is not None and t.infos >= t.drop_after:
             c.shim_drop()
             t.drop_after = None
+        if t.cancel_after is not None and t.infos >= t.cancel_after:
+            c.shim_cancel()
+            t.cancel_after = None
         buf = ctypes.create_string_buffer(4096)
         n = c.shim_tx(buf, 4096)
         return buf.raw[:n]

@@ -48,7 +48,7 @@ needs `crypto.subtle`, so the page must be served over HTTPS or from `localhost`
    for word, what was confirmed, the run calls `hooks.confirm` before any image byte goes out.
 
 Stopping a run stops the page only. Once END or ACT has gone out, the unit's countdown is stopped
-by switching the unit off or unplugging USB, and by nothing else.
+by M1 (Cancel, from front 25), by switching the unit off or by unplugging USB, and by nothing else.
 
 ## The Install tab
 

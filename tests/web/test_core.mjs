@@ -737,7 +737,8 @@ test('a plain write: stages, progress, the countdown, the flash', needPython, as
                 assert.equal(counts[0], 15);
                 assert.equal(counts.at(-1), 1);
                 assert.deepEqual(counts, [...counts].sort((a, b) => b - a));
-                assert.ok(r.said.includes(core.COUNTDOWN_LINE));
+                assert.ok(r.said.includes(hello.front_version >= 25 ? core.CANCEL_LINE
+                    : core.COUNTDOWN_LINE));
             } else {
                 assert.deepEqual(counts, []);
             }
@@ -779,7 +780,8 @@ test('an abort stops this side only', needPython, async () => {
             { signal: stop.signal, onCountdown: (left) => left === 12 && stop.abort() });
         assert.deepEqual([r.outcome, r.code], ['stopped', 'aborted']);
         assert.match(r.text, new RegExp('the unit was not stopped\\. ' +
-            'Its countdown is stopped only by switching the unit off or unplugging USB'));
+            'Its countdown is stopped only by M1 \\(Cancel, from front 25\\), switching the unit off or ' +
+            'unplugging USB'));
         let info = (await core.connect(link)).info;
         assert.equal(info.phase, core.COUNTING);
         for (let k = 0; k < 40 && info.phase !== core.DONE; k++)
@@ -971,7 +973,7 @@ test("the front's own code: a failed erase, then the running slot in place", nee
     });
 });
 
-test("the front's own code: a lost END, and the host leaving in the countdown", needShim, async () => {
+test("the front's own code: a lost END, and a countdown stopped", needShim, async () => {
     await withBridge(async (bridge) => {
         const image = await imageOf(NEW);
         let link = await bridge.unit(shim({ set: { lost: { [core.END]: 1 } } }));
@@ -989,6 +991,17 @@ test("the front's own code: a lost END, and the host leaving in the countdown", 
         r = await core.runAct(link, plan, {});
         assert.deepEqual([r.outcome, r.code], ['stopped', 24]);
         assert.match(r.text, /^Stopped: the write was stopped before its first erase/);
+        state = await bridge.state();
+        assert.deepEqual([state.sel, state.records], [before.sel, before.records]);
+
+        // M1 on the unit
+        link = await bridge.unit(shim());
+        plan = core.planAct((await core.connect(link)).info, 'try');
+        await bridge.set({ cancel_after: 5 });
+        r = await core.runAct(link, plan, {});
+        assert.deepEqual([r.outcome, r.code], ['stopped', 25]);
+        assert.match(r.text, /^Stopped: the write was canceled on the unit before its first erase/);
+        assert.ok(r.said.includes(core.CANCEL_LINE));
         state = await bridge.state();
         assert.deepEqual([state.sel, state.records], [before.sel, before.records]);
     });

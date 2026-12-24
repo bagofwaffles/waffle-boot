@@ -873,29 +873,19 @@ static const uint16_t te[4] = { 1000, 0, 20, 0 };
  * it under the logo frame (S-13c.025). */
 static void loading_line(void)
 {
-	for (unsigned x = 0; x < WB_DISPLAY_W; x++)
-		for (unsigned dy = 0; dy < 16u; dy++) {
-			uint16_t p = fr_line_pixel("Loading recovery menu...", x, dy);
-			uint8_t *q = &fb[2u * ((size_t)(WB_DISPLAY_W - 1u - x) * S13C_FRAME_W +
-					       FR_LINE_Y + dy)];
+	static uint8_t band[FR_LINE_BYTES];
 
-			q[0] = (uint8_t)(p >> 8);
-			q[1] = (uint8_t)p;
-		}
+	fr_paint_line(band, "Loading recovery menu...");
+	for (unsigned r = 0; r < WB_DISPLAY_W; r++)
+		memcpy(&fb[2u * ((size_t)r * S13C_FRAME_W + FR_LINE_Y)],
+		       &band[2u * (size_t)r * FR_LINE_H], 2u * FR_LINE_H);
 }
 
-/* A front screen into fb, a pixel at a time (S-13c.023). */
+/* A front screen into fb: its painter's own frame (S-13c.023). */
 static void front_shot(const struct fr_screen *s)
 {
-	memset(fb, 0, sizeof fb);
-	for (unsigned x = 0; x < WB_DISPLAY_W; x++)
-		for (unsigned y = 0; y < WB_DISPLAY_H; y++) {
-			uint16_t p = fr_screen_pixel(s, x, y);
-			uint8_t *q = &fb[2u * ((size_t)(WB_DISPLAY_W - 1u - x) * S13C_FRAME_W + y)];
-
-			q[0] = (uint8_t)(p >> 8);
-			q[1] = (uint8_t)p;
-		}
+	_Static_assert(sizeof fb == FR_FRAME_BYTES, "one frame");
+	fr_paint(fb, s);
 }
 
 /* The installer: the checks under way, the key check with com pressed, the
@@ -1000,10 +990,11 @@ int main(int argc, char **argv)
 	wb_display_handover_frame(NULL, fb);
 	bad |= write_raw(d, "handover");
 
-	/* recovery (S-02.084): the main screen, the slot menu (key 1), the
-	 * confirm screen of a try with key 1 held 3 s, the countdown before
-	 * a host's write of slot 2, that write received and written, the
-	 * slot line's other kinds, and the slot menu after a trial start */
+	/* recovery (S-02.084): the main screen, the slot menu (M4), the
+	 * sheet of a try with M2 held 3 s, the countdown before a host's
+	 * write of slot 2, that write received and written, the slot row's
+	 * other kinds, the slot menu after a trial start, and the sheet of a
+	 * switch to a slot that is not waffle-boot */
 	{
 		static struct fr_screen rs;
 		struct fr_ui ui;
@@ -1019,10 +1010,10 @@ int main(int argc, char **argv)
 		front_shot(&rs);
 		bad |= write_raw(d, "recovery-slots");
 
-		ui.screen = FR_UI_CONFIRM;
+		ui.screen = FR_UI_HOLD;
 		ui.act = FR_ACT_TRY;
-		ui.holding = true;
-		ui.hold_pct = 60;
+		ui.cell = 1;
+		ui.hold_pm = 600;
 		recovery_shot(&rs, &ui);
 		front_shot(&rs);
 		bad |= write_raw(d, "recovery-confirm");
@@ -1035,6 +1026,7 @@ int main(int argc, char **argv)
 		rec_p.version[1] = SHOT_MINOR;
 		rec_p.version[2] = SHOT_PATCH + 1;
 		rec_p.count_left = 9;
+		rec_p.count_pm = 420;
 		recovery_shot(&rs, NULL);
 		front_shot(&rs);
 		bad |= write_raw(d, "recovery-countdown");
@@ -1073,6 +1065,15 @@ int main(int argc, char **argv)
 		recovery_shot(&rs, NULL);
 		front_shot(&rs);
 		bad |= write_raw(d, "recovery-te");
+
+		fr_ui_reset(&ui);
+		ui.screen = FR_UI_HOLD;
+		ui.act = FR_ACT_SWITCH;
+		ui.cell = 2;
+		ui.hold_pm = 200;
+		recovery_shot(&rs, &ui);
+		front_shot(&rs);
+		bad |= write_raw(d, "recovery-switch");
 
 		rec_st.slot[1].kind = FR_KIND_UNKNOWN;
 		memset(rec_st.slot[1].te_version, 0, sizeof te);

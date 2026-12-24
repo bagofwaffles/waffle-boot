@@ -54,6 +54,7 @@ export const TIER_NONE = 0, TIER_SAME = 1, TIER_FRONT = 2, TIER_FOREIGN = 3, TIE
 export const TRIAL_FRONT = 7;           // the first front that takes another front, by trial
 export const KEEPS_WRITE = 8;           // the first whose refusals leave INFO showing an earlier write
 export const ACTS_FRONT = 11;           // the first with the slot actions, the force flag, the countdown
+export const CANCEL_FRONT = 25;         // the first whose countdown M1 (Cancel) on the unit stops
 export const SAME_FRONT = 14;           // the first that writes an image the kept slot already holds
 export const COUNTDOWN = 15;            // seconds from an accepted END or ACT to its first erase
 export const ACT_NAMES = { 1: 'try', 2: 'switch', 3: 'keep', 4: 'put-back' };
@@ -77,12 +78,12 @@ export const SAFE_HINT = 'Run info first: restart only with a checked boot slot;
 export const FRONT_HINT = 'Another front goes in only as a trial: write --new-front IMAGE, on a ' +
     'front of version 7 or later; from an older front, the test OS installer (wiki/Test-OS.md).';
 export const OTHER_HINT = 'Start the other slot if it is checked and holds a stream the boot ROM can ' +
-    'start (S-02.091): wbrecover.py try starts it once, wbrecover.py switch makes it the boot slot; or key 1, ' +
-    '"Change the boot slot", in the recovery menu.';
-export const SLOT_MENU = 'or key 1, "Change the boot slot", in the recovery menu';
+    'start (S-02.091): wbrecover.py try starts it once, wbrecover.py switch makes it the boot slot; or ' +
+    'M4, "Boot slot", in the recovery menu (key 1 before front 25).';
+export const SLOT_MENU = 'or M4, "Boot slot", in the recovery menu (key 1 before front 25)';
 export const NOT_STARTED_HINT = 'Write it again with --new-front and restart with no key held, so ' +
     'that it starts once; then switch off and on and select. Or select from its own recovery in the ' +
-    'trial start (try holding key 4 through the restart). A front older than version 7 never leaves ' +
+    'trial start (try holding M4 through the restart). A front older than version 7 never leaves ' +
     'that mark: put it on with the test OS installer (wiki/Test-OS.md).';
 const oldFrontRisk = (slot) => 'A front without the trial mark (any front older than version 7) ' +
     `can never be selected: ${slot}'s image is then lost for nothing.`;
@@ -141,6 +142,8 @@ export const STATUS = {
     24: ['the write was stopped before its first erase: the unit was switched off or USB was ' +
         'unplugged, and nothing was written',
         'Run info, then start the command again if it is still wanted.'],
+    25: ['the write was canceled on the unit before its first erase, and nothing was written',
+        'Run info, then start the command again if it is still wanted.'],
     0x40: ['the unit did not understand the request',
         "Run info: the unit's front may be older or newer than this tool knows."],
     0x41: ['not now: no transfer is open, or a write is under way',
@@ -173,6 +176,13 @@ export const READ_ERROR = 'A read of the selector or a slot failed, so what the 
 export const COUNTDOWN_LINE = `The unit counts down ${COUNTDOWN} s before its first erase. ` +
     'Switching the unit off or unplugging USB in that time stops it, with the flash untouched; ' +
     'stopping this tool does not.';
+export const CANCEL_LINE = `The unit counts down ${COUNTDOWN} s before its first erase. ` +
+    'Pressing M1 (Cancel) on it, switching it off or unplugging USB in that time stops it, with the ' +
+    'flash untouched; stopping this tool does not.';
+// a countdown stopped: the host left, or a key on the unit
+export const STOPPED = [24, 25];
+const cancels = (i) => (i.front || 0) >= CANCEL_FRONT;
+export const countdownLine = (i) => cancels(i) ? CANCEL_LINE : COUNTDOWN_LINE;
 // S-02.097: a recovery write leaves the slot's settings sector as it is; the settings there were
 // saved for the image they name, so another image starts on the defaults.
 export const SETTINGS_LINE = "The slot's settings start at their defaults unless it held this same image.";
@@ -706,8 +716,9 @@ export function countdownNote(i) {
     if (i.held)
         return ['The unit begins at once, with no countdown: it holds the power-off while a write of ' +
             'this recovery has left no checked slot to start.'];
-    return [`Once confirmed, the unit counts down ${COUNTDOWN} s before its first erase: switching ` +
-        'it off or unplugging USB in that time stops it, with the flash untouched.'];
+    return [`Once confirmed, the unit counts down ${COUNTDOWN} s before its first erase: ` +
+        (cancels(i) ? 'pressing M1 (Cancel) on it, ' : '') + 'switching it off or unplugging USB in ' +
+        'that time stops it, with the flash untouched.'];
 }
 
 // [the slot the selector names, its verified byte], or null when it was not read.
@@ -907,7 +918,7 @@ export function describeLines(i) {
         out.push(`Battery:  ${battery(i.batt)[1]}`);
     out.push('State:    ' + phaseWords(i));
     if (i.refused)
-        out.push(`Since:    ${i.refused === 24 ? 'the next write or action'
+        out.push(`Since:    ${STOPPED.includes(i.refused) ? 'the next write or action'
             : 'the last request after it was refused'}: ${statusText(i.refused, { info: i })}`);
     const failed = i.phase === FAILED && i.way === WAY_TRIAL && [9, 10, 11].includes(i.result);
     return out.concat(triedLines(i, failed), retryLines(i));
@@ -920,8 +931,9 @@ export function phaseWords(i) {
     if (ph === RECEIVING) {
         state += `, ${i.got} of ${i.len} bytes`;
     } else if (ph === COUNTING) {
-        state += `: ${i.count} s left before the first erase of ${underWay(i)}. Switching the unit ` +
-            'off or unplugging USB now stops it, with nothing written';
+        state += `: ${i.count} s left before the first erase of ${underWay(i)}. ` +
+            (cancels(i) ? 'Pressing M1 (Cancel) on it, switching it off' : 'Switching the unit off') +
+            ' or unplugging USB now stops it, with nothing written';
     } else if (ph === WRITING) {
         state += ({ [WAY_IN_PLACE]: ' in place', [WAY_TRIAL]: ' for one trial start',
             [WAY_SELECT]: ' a select', [WAY_TRY]: ': a try', [WAY_SWITCH]: ': a switch',
