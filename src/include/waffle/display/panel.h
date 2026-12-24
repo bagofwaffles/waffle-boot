@@ -257,7 +257,7 @@ int s13c_boot_frame(struct s13c_panel *p,
  * else, or for a band outside the visible window or taller than
  * S13C_LINE_MAX_H.
  */
-#define S13C_LINE_MAX_H 16u
+#define S13C_LINE_MAX_H 18u
 int s13c_logo_line(struct s13c_panel *p, unsigned y, unsigned h,
 		   void (*row)(void *ctx, unsigned r, uint8_t *out), void *ctx);
 

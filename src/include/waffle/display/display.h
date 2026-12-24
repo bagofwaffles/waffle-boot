@@ -178,13 +178,14 @@ int wb_display_boot_logo(struct wb_display *d, const struct wb_display_image *im
 
 /*
  * S-13c.025: a line of text centered under the logo, in place of the last
- * one: screen y WB_LOGO_LINE_Y to WB_LOGO_LINE_Y + WB_FONT_H - 1 across the
- * width, dim gray (S15_DIM) on black, written into the panel's memory
+ * one: Inter Medium 18 px, screen y WB_LOGO_LINE_Y to WB_LOGO_LINE_Y +
+ * WB_LOGO_LINE_H - 1 across the width, dim gray (S15_DIM) on black, written into the panel's memory
  * while it shows the early logo or the hand-over frame (s13c_logo_line()).
  * The frame buffer is not used, so held mode's first frame draws over it.
  * S13C_ERR_STATE when the panel shows anything else.
  */
 #define WB_LOGO_LINE_Y 140u
+#define WB_LOGO_LINE_H 18u
 int wb_display_logo_line(struct wb_display *d, const char *s);
 
 /* The same frame into frame (S13C_FRAME_BYTES): for pictures and tests, and
