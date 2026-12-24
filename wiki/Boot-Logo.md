@@ -2,7 +2,7 @@ Your own picture in place of the built-in logo, from the first frame of every st
 screen. It is kept in the SPI flash with the image of the slot the unit runs, like the settings, and a
 firmware install removes it.
 
-<img src="../docs/ui/view-display.png" width="480" alt="Display, with the Boot logo row"> <img src="../docs/ui/logo-view.png" width="480" alt="A picture shown before it is saved">
+<img src="../docs/ui/view-display.png" width="480" alt="Display, with the Boot logo row"> <img src="../docs/ui/view-logo.png" width="480" alt="A picture shown before it is saved">
 
 ## Putting one on
 
@@ -10,10 +10,10 @@ firmware install removes it.
 2. Copy **one** PNG file to the disk and eject it. Files whose names start with a dot (a computer adds
    some) are left alone; anything that is not a `.png` is ignored.
 3. About 2 s later the unit shows the picture as the start will show it, with its size and the free space
-   on the last line. **Hold 1** (`1 Save (hold to select)`) to save it, or press **8** to try another file.
-   A hold takes 5 s, and the line shows the seconds left.
+   at its foot. Hold **M4** (`Save`) or **1** for 5 s to save it, or press **M1** (`Cancel`) or **8** to try
+   another file. In a navigation style other than Tabs, use the number keys.
 
-The next start shows it. Nothing is written until the hold ends; releasing 1 early, or any other key,
+The next start shows it. Nothing is written until the hold ends; releasing the key early, or any other key,
 saves nothing.
 
 ## The picture
