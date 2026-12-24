@@ -75,7 +75,7 @@ class LostCompare(unittest.TestCase):
 
 
 class Main(unittest.TestCase):
-    def run_main(self, lines, *flags, status=0):
+    def run_main(self, lines, status=0):
         with tempfile.TemporaryDirectory() as d:
             text, tool = os.path.join(d, 'text'), os.path.join(d, 'objdump')
             with open(text, 'w') as f:
@@ -85,7 +85,7 @@ class Main(unittest.TestCase):
             os.chmod(tool, stat.S_IRWXU)
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                r = codegen_check.main([*flags, tool, text])
+                r = codegen_check.main([tool, text])
             return r, err.getvalue()
 
     def test_status(self):
@@ -95,8 +95,6 @@ class Main(unittest.TestCase):
             r, err = self.run_main(lines)
             self.assertEqual(r, 1)
             self.assertIn('_f', err)
-        self.assertEqual(self.run_main(shift, '--pinned')[0], 0)
-        self.assertEqual(self.run_main(lost, '--pinned')[0], 1)
 
     def test_nothing_read(self):
         self.assertEqual(self.run_main([])[0], 1)

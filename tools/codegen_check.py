@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Check that an image's code has none of two faults of the unpatched GCC.
 
-    codegen_check.py [--pinned] OBJDUMP IMAGE.elf...
+    codegen_check.py OBJDUMP IMAGE.elf...
 
 The faults, which tools/toolchain/gcc-bfin-codegen.patch removes:
 
@@ -12,9 +12,6 @@ The faults, which tools/toolchain/gcc-bfin-codegen.patch removes:
 - A counted loop that ends in a decrement, "CC = Reg == 0" and a branch
   overwrites CC. A comparison from before it that is read after the branch
   gives the counter's result.
-
---pinned: code built with -mpinned-codegen (the frozen front): its adds with
-shift are counted, not refused; it is still refused for a CC read.
 
 Exit status 1 with each place listed. Python 3, standard library only.
 """
@@ -118,7 +115,6 @@ def findings(lines):
 
 def main(argv):
     p = argparse.ArgumentParser(description='Check an image for two code generation faults.')
-    p.add_argument('--pinned', action='store_true', help='code built with -mpinned-codegen')
     p.add_argument('objdump')
     p.add_argument('elf', nargs='+')
     a = p.parse_args(argv)
@@ -133,7 +129,7 @@ def main(argv):
             sys.stderr.write('codegen_check: %s: no code found\n' % elf)
             return 1
         shifts, lost = findings(lines)
-        for what, found in (('an add with shift that saturates', [] if a.pinned else shifts),
+        for what, found in (('an add with shift that saturates', shifts),
                             ("a comparison lost at a loop's end", lost)):
             for at, name in found:
                 sys.stderr.write('codegen_check: %s: 0x%08x %s: %s\n' % (elf, at, name, what))

@@ -22,8 +22,7 @@ TARGET=bfin-elf
 # Applied to the fetched sources (README.md): GCC sorts with its own merge
 # sort, which orders equal elements as the GNU C library's qsort does, instead
 # of the host's qsort, so the compiler's output is the same on every host; and
-# two of the target's patterns say what their instructions do, which
-# -mpinned-codegen undoes for the frozen front.
+# two of the target's patterns say what their instructions do.
 HERE=$(cd "$(dirname "$0")" && pwd)
 PATCHES=("$HERE/gcc-host-qsort.patch" "$HERE/gcc-bfin-codegen.patch")
 
