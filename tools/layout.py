@@ -27,7 +27,9 @@ Prints the use of each MEMORY region of LDSCRIPT and fails (exit 1) when:
     region, below its record (STUB_AT, STUB_RECORD in tools/mkldr.py), or a
     section of the image meets it, and with --stream too, the stream loads
     no packed block, or one longer than its place (OPXY_PACK_START-END);
-  - a section of the image meets the packed block's place.
+  - a section of the image meets the packed block's place, or _wb_pack_start
+    and _wb_pack_end, which bound the running-slot comparison
+    (src/board/boot/master.c), are not that place.
 The relocation checks need the image linked with --emit-relocs (-q).
 
 With --json, writes the layout in tests/oracle/S-01-boot-chain/
@@ -225,6 +227,17 @@ def main(argv):
             if meets(s.addr, s.end, mkldr.STUB_AT):
                 fails.append('%s at 0x%08x-0x%08x meets the stub\'s region' %
                              (s.name, s.addr, s.end))
+
+    # Weak in master.c: a link without them compares nothing.
+    ends = {name: v for name, v, _, shndx in elf.symbols()
+            if name in ('_wb_pack_start', '_wb_pack_end') and shndx != elf32.SHN_UNDEF}
+    for name, want in (('_wb_pack_start', board['OPXY_PACK_START']),
+                       ('_wb_pack_end', board['OPXY_PACK_END'])):
+        if name not in ends:
+            fails.append('no symbol %s: the running slot is never compared' % name)
+        elif ends[name] != want:
+            fails.append('%s is 0x%08x, the packed block\'s place has 0x%08x' %
+                         (name, ends[name], want))
 
     reserve = [(lo, hi) for name, lo, hi in regions if name == 'handover']
     reserve.append((s01['S01_RESERVE_DDR_START'], s01['S01_RESERVE_DDR_END']))
