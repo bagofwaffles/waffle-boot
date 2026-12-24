@@ -396,6 +396,35 @@ static void test_usb_select(void)
 	CHECK(!opxy_usb_up());
 }
 
+/* S-10a.030: the main screen's set started again leaves the device attached
+ * as it is; another set, or the same state with the serial port added,
+ * starts afresh. A fresh start clears disk_acquired. */
+static void test_usb_main_again(void)
+{
+	usb_setup();
+	m.sv.provisioned = true;
+	m.sv.menu.dev_mode = false;
+	m.debug_key = false;
+	opxy_usb_select(&m, S10A_STATE_MAIN);
+	CHECK(wb_usb_attached() && opxy_usb_set() == S10A_SET_MIDI);
+	m.sv.disk_acquired = true;
+	opxy_usb_select(&m, S10A_STATE_MAIN);
+	CHECK(wb_usb_attached() && m.sv.disk_acquired);
+	m.sv.menu.dev_mode = true;
+	opxy_usb_select(&m, S10A_STATE_MAIN);
+	CHECK(opxy_usb_set() == S10A_SET_MIDI_CDC && !m.sv.disk_acquired);
+	opxy_usb_select(&m, opxy_usb_state(S15_USB_SERIAL));
+	m.sv.disk_acquired = true;
+	opxy_usb_select(&m, S10A_STATE_MAIN);
+	CHECK(opxy_usb_set() == S10A_SET_MIDI_CDC && !m.sv.disk_acquired);
+	/* detached meanwhile (the battery wait's end): attached again */
+	wb_usb_detach();
+	opxy_usb_select(&m, S10A_STATE_MAIN);
+	CHECK(wb_usb_attached());
+	m.sv.menu.dev_mode = false;
+	opxy_usb_stop();
+}
+
 /* S-10a.011: with developer mode on every held-mode set carries the serial
  * port, the MTP sets included, and turning MTP off keeps it; with it off the
  * MTP sets are MTP alone, whatever else sets the serial flag. The battery
@@ -3276,6 +3305,7 @@ int main(void)
 	test_poll_without_display();
 	test_usb_sets();
 	test_usb_select();
+	test_usb_main_again();
 	test_usb_dev_serial();
 	test_midi_carrier_to_host();
 	test_cdc_closed_drops();
