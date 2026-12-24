@@ -40,6 +40,7 @@
 #include "waffle/drivers/mmr.h"
 #include "waffle/usb/device.h"
 #include "waffle/display/panel.h"
+#include "waffle/ui/form.h"
 #include "waffle/ui/lines.h"
 #include "waffle/boot/revisions.h"
 #include "waffle/testos/installer.h"
@@ -65,7 +66,8 @@ static struct {
 	struct s03_env env;
 	struct s15_console con;
 	char version[24];
-	bool gray;		/* S-15.173's gray rendering */
+	char note[40];		/* the screens' "waffle-boot v1.0.0" */
+	uint8_t scheme;		/* enum ui_scheme (S-15.173) */
 	char report[TCHK_REPORT_MAX];
 	size_t report_len;
 	/* key events from the PSoC (S-07.031), for the loop */
@@ -173,30 +175,51 @@ static void breathe(void *ctx)
 	opxy_usb_breathe();
 }
 
-static const struct s15_frame *frame(void)
-{
-	static struct s15_frame f;
-
-	f.title = "Installer";
-	f.version = ck.version;
-	f.status = 0;
-	f.slot = S15_SLOT_UNKNOWN;
-	f.option_on = false;
-	f.fatal = false;
-	f.gray = ck.gray;
-	f.pal = NULL;
-	return &f;
-}
-
-static void show(struct opxy_master *m)
+/* The console's lines on the panel, with k's soft keys and sheet; k NULL:
+ * the lines alone. */
+static void show(struct opxy_master *m, const struct inst_keys *k)
 {
 	const struct s15_geometry *g = opxy_display_geometry();
+	struct ui_form f;
 
 	/* cppcheck-suppress knownConditionTrueFalse ; a weak default */
 	if (g == NULL)
 		return;
-	s15_render_console(&ck.con, g, &m->sv.draw, frame());
+	memset(&f, 0, sizeof f);
+	f.title = "Installer";
+	f.note = ck.note;
+	f.con = &ck.con;
+	f.scheme = ck.scheme;
+	if (k != NULL)
+		f.title = k->title;
+	if (k != NULL && k->any) {
+		f.soft = k->soft;
+		f.hint = inst_hold_hint;
+		f.ask = k->ask;
+		f.help = k->help;
+		f.held = k->held;
+		f.fill = k->fill;
+	}
+	ui_form_render(&f, &m->sv.gfx, g);
 	opxy_display_send();
+}
+
+/* An install screen: s with the hold as it is at now, its lines and keys. */
+static void screen(struct opxy_master *m, struct inst_screen *s, const struct inst_hold *h,
+		   uint32_t now)
+{
+	struct tchk_line l[S15_ROWS];
+	struct inst_keys k;
+	unsigned n, i;
+
+	s->hold_digit = h->holding ? h->digit : 0u;
+	s->hold_fill = inst_hold_fill(h, now);
+	n = inst_screen_lines(s, l);
+	inst_screen_keys(s, &k);
+	s15_console_clear(&ck.con);
+	for (i = 0; i < n; i++)
+		s15_console_add(&ck.con, (enum s15_style)l[i].style, l[i].s);
+	show(m, &k);
 }
 
 static void lines(enum s15_style style, const char *const *l, unsigned n)
@@ -222,7 +245,7 @@ static void progress(struct opxy_master *m, enum tchk_id id)
 	memcpy(s, tchk_tests[id].name, n);
 	memcpy(s + n, "\ttesting", sizeof "\ttesting");
 	s15_console_add(&ck.con, S15_ST_STEP_RUN, s);
-	show(m);
+	show(m, NULL);
 	/* the results so far, for the USB port's protocol */
 	render();
 	opxy_installer_table(&ck.t, ck.report, ck.report_len);
@@ -758,6 +781,7 @@ static void bars(struct opxy_master *m, uint16_t x, uint16_t y, uint16_t w, uint
 	}
 }
 
+#define BARS_X 22u
 #define BARS_W 90u
 #define BARS_H 10u
 
@@ -783,8 +807,8 @@ static void t_panel(struct opxy_master *m)
 	opxy_testos_check_kept(&regs, &n, &replied, &te0, &fr0);
 	/* three whole frames of the pattern, each waited for */
 	for (i = 0; i < 3u; i++) {
-		/* a strip in the body's last row, empty while the checks run */
-		bars(m, g->margin, s15_row_y(g, S15_ROWS - 1u), BARS_W, BARS_H);
+		/* a strip at the foot, empty while the checks run */
+		bars(m, BARS_X, (uint16_t)(g->height - BARS_H - BARS_X), BARS_W, BARS_H);
 		opxy_display_settle();
 		pass(m);
 	}
@@ -888,10 +912,7 @@ static void t_nordic(struct opxy_master *m)
 static void key_line(struct opxy_master *m, unsigned last, const struct inst_hold *h)
 {
 	const uint32_t now = (uint32_t)(now_us() / 1000u);
-	const uint32_t held = h->holding ? now - h->t0 : 0u;
 	struct inst_screen sc;
-	struct tchk_line l[S15_ROWS];
-	unsigned n, i;
 
 	memset(&sc, 0, sizeof sc);
 	sc.phase = INST_GUIDED;
@@ -899,16 +920,8 @@ static void key_line(struct opxy_master *m, unsigned last, const struct inst_hol
 	sc.keys_seen = ck.f.keys_seen;
 	sc.device = (uint8_t)opxy_dev(m)->id;
 	sc.last_key = (uint8_t)last;
-	sc.hold_digit = h->holding ? h->digit : 0u;
-	sc.hold_fill = inst_hold_fill(h, now);
-	sc.hold_left_s = h->holding ?
-		(S15_HOLD_MS - (held < S15_HOLD_MS ? held : S15_HOLD_MS) + 999u) / 1000u : 0u;
+	screen(m, &sc, h, now);
 	opxy_installer_note_hold(sc.os, sc.hold_digit, sc.hold_fill);
-	n = inst_screen_lines(&sc, l);
-	s15_console_clear(&ck.con);
-	for (i = 0; i < n; i++)
-		s15_console_add(&ck.con, (enum s15_style)l[i].style, l[i].s);
-	show(m);
 }
 
 /* True when 8 was held: return to the old OS. */
@@ -933,7 +946,8 @@ static bool g_keys(struct opxy_master *m)
 
 		pass(m);
 		while (next_key(&key, &down)) {
-			inst_hold_key(&h, key, s15_digit(dev, key), down, (uint32_t)(now_us() / 1000u));
+			inst_hold_key(&h, key, inst_key_digit(dev, key, h.mask), down,
+				      (uint32_t)(now_us() / 1000u));
 			if (!down)
 				continue;
 			if (key == tchk_key_com(dev))
@@ -987,6 +1001,10 @@ static void version(void)
 	tchk_put_str(&t, ".");
 	tchk_put_dec(&t, OPXY_BL_VERSION_PATCH);
 	memcpy(ck.version, t.s, (size_t)t.n + 1u);
+	tchk_text_init(&t, sizeof ck.note - 1u);
+	tchk_put_str(&t, "waffle-boot v");
+	tchk_put_str(&t, ck.version);
+	memcpy(ck.note, t.s, (size_t)t.n + 1u);
 }
 
 /* Before held mode's entry steps: the Nordic link's gate, the keys, USB. */
@@ -996,8 +1014,9 @@ void opxy_testos_check_start(struct opxy_master *m)
 	ck.f.held_ms = (uint32_t)wb_time_ms(&m->hw.time);
 	version();
 	/* The color setting as held mode's services read it: the test OS keeps
-	 * no settings, so the device's default (S-15.173), gray on the OP-XY */
-	ck.gray = s15_scheme_gray(m->sv.settings.scheme);
+	 * no settings, so the device's default (S-15.173): Mono on the OP-XY,
+	 * Amber on the OP-1F */
+	ck.scheme = m->sv.settings.scheme;
 	/* S-08.011 in state 0: a bootloader's greeting is told to start the
 	 * application, any other answered 0x06 {40}; the gate holds back every
 	 * other frame, every other 0x0D form above all */
@@ -1069,7 +1088,7 @@ void opxy_testos_check_service(void *ctx, const struct boot_held *h)
 	 * the key check, the OS made active again and nothing offered */
 	{
 		const struct opxy_installer_ctx ic = {
-			m, &ck.t, &ck.f.sw, &ck.env, &ck.con, pass, next_key, show, report, &ck.f,
+			m, &ck.t, &ck.f.sw, &ck.env, screen, pass, next_key, report, &ck.f,
 			returned,
 		};
 

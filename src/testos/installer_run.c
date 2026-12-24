@@ -301,8 +301,6 @@ static bool os_ok(const struct opxy_installer_ctx *c)
 static void draw(const struct opxy_installer_ctx *c, uint32_t now)
 {
 	struct inst_screen s;
-	struct tchk_line l[S15_ROWS];
-	unsigned n, i;
 
 	memset(&s, 0, sizeof s);
 	s.phase = in.st.phase;
@@ -313,23 +311,14 @@ static void draw(const struct opxy_installer_ctx *c, uint32_t now)
 	s.os = in.st.os;
 	s.trial = in.st.trial;
 	s.verdict = tchk_verdict(c->t);
-	s.hold_digit = in.hold.holding ? in.hold.digit : 0u;
-	s.hold_fill = inst_hold_fill(&in.hold, now);
-	s.hold_left_s = in.hold.holding ?
-		(S15_HOLD_MS - (now - in.hold.t0 < S15_HOLD_MS ?
-					now - in.hold.t0 : S15_HOLD_MS) + 999u) / 1000u : 0u;
 	s.device = in.hello.device;
 	s.last_key = 0xFFu;
 	s.fs_n = in.hello.fs_n;
 	s.fs_c = in.hello.fs_c;
 	s.survey = in.surveyed ? &in.survey : NULL;
+	c->screen(c->m, &s, &in.hold, now);
 	in.st.hold_fill = (uint16_t)s.hold_fill;
 	in.st.hold_digit = (uint8_t)s.hold_digit;
-	n = inst_screen_lines(&s, l);
-	s15_console_clear(c->con);
-	for (i = 0; i < n; i++)
-		s15_console_add(c->con, (enum s15_style)l[i].style, l[i].s);
-	c->show(c->m);
 }
 
 static void enter(const struct opxy_installer_ctx *c, enum inst_phase p, uint32_t now)
@@ -428,7 +417,9 @@ void opxy_installer_run(const struct opxy_installer_ctx *c)
 
 		c->pass(c->m);
 		while (c->next_key(&key, &down))
-			inst_hold_key(&in.hold, key, s15_digit(opxy_dev(c->m), key), down, now_ms(c));
+			inst_hold_key(&in.hold, key,
+				      inst_key_digit(opxy_dev(c->m), key, in.hold.mask), down,
+				      now_ms(c));
 		digit = inst_hold_tick(&in.hold, now_ms(c));
 		if (digit != 0u) {
 			enter(c, act(c, digit), now_ms(c));

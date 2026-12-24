@@ -5,8 +5,9 @@
  * compiles to nothing and the boot master's op is NULL.
  *
  * The prompt comes after the slave's init session, and before S-05.003's
- * PMIC step and the hand-over frame. Its frame is drawn in the console's
- * frame under the title Boot, lit by the early logo's 0x51 {3C 80 02}
+ * PMIC step and the hand-over frame. Its frame is drawn with the boot menu's
+ * parts (waffle/ui/form.h) under the title Boot, its two digits as M1's and
+ * M2's soft keys, lit by the early logo's 0x51 {3C 80 02}
  * (S-13c.019: the prompt sends no 0x51 of its own). While it waits the
  * PSoC's messages are handled as S-07.076 says, with the boot ops of
  * S-10c.045 (board/ui/services.c, host_boot_start); nothing is written to any
@@ -18,6 +19,7 @@
 
 #include "waffle/drivers/bf70x/core.h"
 #include "waffle/util/version.h"
+#include "waffle/ui/form.h"
 #include "waffle/ui/prompt.h"
 
 static struct s15_prompt prompt;
@@ -56,9 +58,8 @@ static void values(struct opxy_master *m, struct s15_prompt_values *v)
 }
 
 /*
- * S-15.180: the status bar shows the running slot and the version text as
- * on every screen; USB stays dark gray and the frame is in gray, the
- * default, since the settings are read only when held mode starts
+ * S-15.180: the version at the title's right; the frame is in gray on every
+ * device, since the settings are read only when held mode starts
  * (opxy_held_screen() fills the rest of sv->boot then).
  */
 static void frame_info(struct opxy_master *m)
@@ -81,14 +82,21 @@ static void draw(struct opxy_master *m)
 {
 	struct opxy_services *sv = &m->sv;
 	const struct s15_geometry *g = opxy_display_geometry();
-	struct s15_frame f;
+	/* M1 and M2 are digits 1 and 2 (waffle/boot/device.h) */
+	static const struct ui_soft soft[4] = {
+		{ UI_SOFT_KEY, 1, "Start the OS" }, { UI_SOFT_KEY, 2, "Boot menu" },
+	};
+	const struct ui_form f = {
+		.title = s15_prompt_title, .note = sv->bl_text, .con = &sv->menu.con,
+		.soft = soft, .scheme = UI_SCHEME_MONO,
+	};
 
 	/* cppcheck-suppress knownConditionTrueFalse ; a weak default */
 	if (g == NULL)
 		return;
 	opxy_display_draw_ops(m, &sv->draw);
-	s15_menu_frame(&sv->menu, &f);
-	s15_render_console(&sv->menu.con, g, &sv->draw, &f);
+	opxy_display_gfx_ops(m, &sv->gfx);
+	ui_form_render(&f, &sv->gfx, g);
 	opxy_display_show();
 }
 

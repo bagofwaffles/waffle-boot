@@ -7,6 +7,7 @@
 
 #include <string.h>
 
+#include "waffle/ui/gfx.h"
 #include "waffle/ui/lines.h"
 
 /* S-15.002, S-15.003: 33 + 8 * 19 + 16 = 201 < 202; 205 + 16 =
@@ -475,47 +476,78 @@ int wb_display_boot_logo(struct wb_display *d, const struct wb_display_image *im
 	return s13c_boot_frame(&d->panel, handover_row, &h);
 }
 
-/* The logo line's window row r: screen x 479 - r, its column from the top. */
+/* The logo line's window row r: screen x 479 - r, its column from the top,
+ * drawn through the drawing layer into the row's pixels. */
 struct logo_line {
 	const char *s;
-	unsigned x0, n;
+	size_t n;
+	int x0;
+	uint16_t col[WB_LOGO_LINE_H];
 };
+
+static void line_fill(void *ctx, uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t rgb565)
+{
+	struct logo_line *l = ctx;
+
+	(void)x;
+	(void)w;
+	for (unsigned j = 0; j < h; j++)
+		l->col[y - WB_LOGO_LINE_Y + j] = rgb565;
+}
+
+static void line_blend(void *ctx, uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+		       const uint8_t *alpha, uint16_t rgb565)
+{
+	struct logo_line *l = ctx;
+
+	(void)x;
+	(void)w;	/* 1: the clip's */
+	for (unsigned j = 0; j < h; j++) {
+		uint16_t *c = &l->col[y - WB_LOGO_LINE_Y + j];
+
+		*c = ui_mix(*c, rgb565, alpha[j]);
+	}
+}
+
+#define LINE_RISE 14
+
+static void logo_line_gfx(struct ui_gfx *g, const struct ui_draw_ops *ops)
+{
+	ui_gfx_init(g, ops, WB_DISPLAY_W, WB_DISPLAY_H);
+	ui_gfx_set_size(g, UI_SIZE_LARGE);	/* its body face: Medium 18 px */
+}
 
 static void logo_line_row(void *ctx, unsigned r, uint8_t *out)
 {
-	const struct logo_line *l = ctx;
-	const unsigned x = WB_DISPLAY_W - 1u - r;
-	const uint8_t *g = NULL;
-	unsigned bit = 0, j;
+	struct logo_line *l = ctx;
+	const struct s15_draw_ops base = { line_fill, NULL, l, NULL, NULL };
+	const struct ui_draw_ops ops = { &base, line_blend, l };
+	struct ui_gfx g;
 
-	if (x >= l->x0 && x < l->x0 + l->n * WB_FONT_W) {
-		unsigned ch = (unsigned char)l->s[(x - l->x0) / WB_FONT_W];
-
-		if (ch < WB_FONT_FIRST || ch >= WB_FONT_FIRST + WB_FONT_COUNT)
-			ch = '?';
-		g = wb_display_font[ch - WB_FONT_FIRST];
-		bit = WB_FONT_W - 1u - (x - l->x0) % WB_FONT_W;
-	}
-	for (j = 0; j < WB_FONT_H; j++) {
-		const uint16_t c = g != NULL && (((unsigned)g[j] >> bit) & 1u) != 0u ?
-					   S15_DIM : S15_BLACK;
-
-		out[2u * j] = (uint8_t)(c >> 8);
-		out[2u * j + 1u] = (uint8_t)c;
+	memset(l->col, 0, sizeof l->col);
+	logo_line_gfx(&g, &ops);
+	ui_clip(&g, (int)(WB_DISPLAY_W - 1u - r), WB_LOGO_LINE_Y, 1, WB_LOGO_LINE_H);
+	/* the ascenders' first row (LINE_RISE over the baseline) the window's,
+	 * the descenders inside it */
+	(void)ui_text(&g, l->x0,
+		      (int)WB_LOGO_LINE_Y + LINE_RISE - ui_face_base(&g, UI_FACE_BODY),
+		      UI_FACE_BODY, l->s, l->n, S15_DIM);
+	for (unsigned j = 0; j < WB_LOGO_LINE_H; j++) {
+		out[2u * j] = (uint8_t)(l->col[j] >> 8);
+		out[2u * j + 1u] = (uint8_t)l->col[j];
 	}
 }
 
 int wb_display_logo_line(struct wb_display *d, const char *s)
 {
 	struct logo_line l;
-	size_t n = strlen(s);
+	struct ui_gfx g;
 
-	if (n > WB_DISPLAY_W / WB_FONT_W)
-		n = WB_DISPLAY_W / WB_FONT_W;
 	l.s = s;
-	l.n = (unsigned)n;
-	l.x0 = (WB_DISPLAY_W - l.n * WB_FONT_W) / 2u;
-	return s13c_logo_line(&d->panel, WB_LOGO_LINE_Y, WB_FONT_H, logo_line_row, &l);
+	l.n = strlen(s);
+	logo_line_gfx(&g, NULL);
+	l.x0 = ((int)WB_DISPLAY_W - ui_text_width(&g, UI_FACE_BODY, s, l.n)) / 2;
+	return s13c_logo_line(&d->panel, WB_LOGO_LINE_Y, WB_LOGO_LINE_H, logo_line_row, &l);
 }
 
 void wb_display_handover_frame(const struct wb_display_image *image, uint8_t *frame)

@@ -121,7 +121,8 @@ def build_elf(sections, symbols, relocs, entry, lma=None):
 TEXT = bytes(range(1, 31))           # 30 bytes: not a multiple of 4
 
 
-def image(handover_reloc=None, ddr_size=None, l2=None, extra=(), symbols_extra=()):
+def image(handover_reloc=None, ddr_size=None, l2=None, extra=(), symbols_extra=(),
+          pack=(0x882BD000, 0x8833D000)):
     sections = [
         ('.l1.code', elf32.SHT_PROGBITS, AX, 0x11A00000, b'\x11' * 0x40),
         ('.l1.text', elf32.SHT_PROGBITS, AX, 0x11A00040, b'\x22' * 0x22),
@@ -144,6 +145,8 @@ def image(handover_reloc=None, ddr_size=None, l2=None, extra=(), symbols_extra=(
                ('_ho_stack', 0x0803C020, '.handover.stack', 0x1000),
                ('_config_block', 0x0803D020, '.handover.data', 0x258),
                ('_header_buffer', 0x0803D278, '.handover.data', 0x10)]
+    symbols += [(n, v, '.bss') for n, v in zip(('_wb_pack_start', '_wb_pack_end'), pack)
+                if v is not None]
     symbols += list(symbols_extra)
     relocs = {'.l1.code': [(0x11A00004, '_l1_data', 0)],
               '.handover.text': [(0x0803C004, handover_reloc or '_ho', 0)],
@@ -675,6 +678,26 @@ class Layout(unittest.TestCase):
             e = t.write('a.elf', image())
             rc, out = run_layout(e, '--stream', t.write('a.ldr', bytes(0x76000)))
         self.assertNotIn('a slot holds', out)
+
+    def test_running_slot_comparison(self):
+        # the symbols the running slot is compared by: there, and the packed block's place
+        def lay(**kw):
+            with Tmp() as t:
+                return run_layout(t.write('a.elf', image(**kw)))
+        rc, out = lay()
+        self.assertEqual(rc, 0, out)
+        rc, out = lay(pack=(None, 0x8833D000))
+        self.assertEqual(rc, 1)
+        self.assertIn('no symbol _wb_pack_start: the running slot is never compared', out)
+        for pack, name in (((0, 0x8833D000), '_wb_pack_start'),
+                           ((0x882BD000, 0x8833C000), '_wb_pack_end')):
+            rc, out = lay(pack=pack)
+            self.assertEqual(rc, 1)
+            self.assertIn('%s is 0x' % name, out)
+        # a writable section inside it is refused as well
+        rc, out = lay(extra=[('.ddr.data', elf32.SHT_PROGBITS, WA, 0x882BD000, b'\x6b' * 8)])
+        self.assertEqual(rc, 1)
+        self.assertIn('.ddr.data', out)
 
     def test_section_in_the_front_frame(self):
         # S-01.023: a loaded section in the front's frame fails; a NOLOAD one does not.

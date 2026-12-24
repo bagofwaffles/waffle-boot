@@ -34,6 +34,7 @@
 #include "waffle/testos/check.h"
 #include "waffle/ui/console.h"
 #include "waffle/ui/keytest.h"
+#include "waffle/ui/view.h"
 #include "waffle/testos.h"
 
 /* --- What the installer is doing (the protocol's phase) --- */
@@ -346,7 +347,6 @@ struct inst_screen {
 	enum tchk_verdict verdict;
 	unsigned hold_digit;	/* 0: no hold under way */
 	unsigned hold_fill;	/* 0 to 1000 */
-	unsigned hold_left_s;
 	uint8_t keys_seen;	/* the key check: bit 0 com, bit 1 the recovery key */
 	uint8_t device;		/* enum wb_dev_id */
 	uint8_t last_key;	/* the key check's last key down that is neither, 0xFF none */
@@ -354,6 +354,30 @@ struct inst_screen {
 	const struct inst_survey *survey;
 };
 unsigned inst_screen_lines(const struct inst_screen *s, struct tchk_line out[S15_ROWS]);
+
+/*
+ * Its soft keys, over M1 to M4: M1 the way out (digit 8's act), M2 the
+ * trial again (2's), M4 the write (1's), each where inst_holds_for() offers
+ * it; and while one is held, its sheet. The key check has none on M4, which
+ * is the key it tests.
+ */
+struct inst_keys {
+	const char *title;	/* the screen's heading */
+	struct ui_soft soft[4];
+	bool any;
+	const char *ask;	/* a hold's sheet: its question; NULL none */
+	char help[UI_VIEW_HELP];
+	unsigned held, fill;	/* the soft key held, and 0 to 100 */
+};
+/* The line over the soft keys. */
+extern const char inst_hold_hint[];
+void inst_screen_keys(const struct inst_screen *s, struct inst_keys *out);
+/*
+ * The digit a key stands for while mask is offered: M1 to M4's by their
+ * soft keys, 0 for one without; every other key's its own (S-15.011), so
+ * the number keys 1, 2 and 8 act beside them.
+ */
+unsigned inst_key_digit(const struct wb_device *dev, unsigned key, uint16_t mask);
 /* A write's code (STATE byte 10) in words, at most 56 columns. */
 const char *inst_rc_words(uint8_t rc);
 
@@ -372,10 +396,11 @@ struct opxy_installer_ctx {
 	const struct tchk_table *t;
 	struct tchk_switch *sw;		/* the look, then the write */
 	const struct s03_env *env;	/* the eMMC through the suite's guard */
-	struct s15_console *con;
+	/* the screen shown, its hold as inst_hold_tick() left it */
+	void (*screen)(struct opxy_master *m, struct inst_screen *s, const struct inst_hold *h,
+		       uint32_t now_ms);
 	void (*pass)(struct opxy_master *m);
 	bool (*next_key)(unsigned *key, bool *down);
-	void (*show)(struct opxy_master *m);
 	void (*report)(struct opxy_master *m);	/* check.txt rendered and written */
 	const struct tchk_facts *f;		/* the suite's facts, for the survey */
 	bool returned;		/* 8 held in the key check: the OS made active, nothing offered */

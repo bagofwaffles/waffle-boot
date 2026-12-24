@@ -15,11 +15,11 @@ installer then runs its checks on the unit and offers the install.
 - A computer with Chrome or Edge.
 - The OS file, to install again when waffle-boot is on the unit ([Updating the OS](Updating-the-OS)).
 
-Every write is started on the unit: you hold the key it names (`Hold to select`). A hold takes 5 s, and
-the unit shows the seconds left. The installer writes a trial first. Switch off and on: the new
+Every write is started on the unit: you hold the key under its name on the screen for 5 s, **M4** for `Write
+trial` and then for `Install`. A bar shows how far the hold is; letting go cancels. The number key **1** does the same. The installer writes a trial first. Switch off and on: the new
 bootloader starts once, its boot menu shows for a moment, and the unit comes back to the installer by
-itself, which then asks whether to install. To go back to your OS at any point without installing, hold **8**
-(`Return to the old OS`).
+itself, which then asks whether to install. To go back to your OS at any point without installing, hold **M1**
+(`Old OS`) or **8**.
 
 A unit that already runs waffle-boot does not need the installer: write the new image from the recovery
 menu ([How to Recover](How-to-Recover#write-a-slot-from-a-computer)).

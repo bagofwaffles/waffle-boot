@@ -209,13 +209,13 @@ def frame(b, pixels=None, byte_ns=70, short=0, runs=None):
 
 
 def logo_line(b, how=True):
-    """S-13c.025: the line under the logo, screen y 140-155 (panel columns 189-204) over all 480 rows, then
+    """S-13c.025: the line under the logo, screen y 140-157 (panel columns 189-206) over all 480 rows, then
     S-13c.014's window again. how: True; 'short' (a pixel short); 'keep_window' (the band's window left for the
     next frame)."""
-    b.cmd(0x2A, hx('00 BD 00 CC'))
+    b.cmd(0x2A, hx('00 BD 00 CE'))
     b.cmd(0x2B, hx('00 00 01 DF'))
     b.cmd(0x2C)
-    b.run(16 * 480 - (1 if how == 'short' else 0), b'\x8c\x71', 70)
+    b.run(18 * 480 - (1 if how == 'short' else 0), b'\x8c\x71', 70)
     if how != 'keep_window':
         b.cmd(0x2A, hx('00 31 01 10'))
 

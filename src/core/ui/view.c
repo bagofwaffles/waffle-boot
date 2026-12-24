@@ -514,7 +514,7 @@ static const struct uv_style *style_of(unsigned nav)
 static bool passthrough(const struct s15_menu *m)
 {
 	return m->nav == UI_NAV_BUTTONS || m->keytest || m->black_once ||
-	       (m->screen == S15_SCR_LOGO_VIEW && m->pic.px != NULL);
+	       (m->screen == S15_SCR_LOGO_VIEW && m->pic.px != NULL && m->nav != UI_NAV_TABS);
 }
 
 static bool no_keys(enum s15_screen s)

@@ -49,7 +49,7 @@ or Linux, with Python 3 and a clone of this repository, for `tools/wbrecover.py`
 [How to Recover](How-to-Recover#write-a-slot-from-a-computer).
 
 **How do I tell two builds apart on screen?**
-The boot menu's Device info shows the version (`Bootloader`), and recovery's status bar the front's too
+The boot menu's Device info shows the version (`Bootloader`), and recovery's last row the front's too
 (`v0.9.13 F23`). Run `make bump-version` before each build you put on a unit.
 
 **Where do I report a problem?**

@@ -254,6 +254,7 @@ class Model:
         self.act = 0                # version 11: the action under way or ended, 0 for a write
         self.count = 0              # the countdown's seconds left
         self.drop_at = None         # the countdown's seconds left at which the host leaves
+        self.cancel_at = None       # and at which M1 is pressed on the unit
         self.hangup_after = None    # DATA requests after which the port goes away (unanswered)
         self.gone = False           # the port went away: the test gives the model a new one
         self.force = False          # the request under way was forced
@@ -479,10 +480,10 @@ class Model:
     def begin_reply(self, st, way=w.WAY_NONE, slot=w.NO_SLOT):
         return bytes([st]) if self.front < 6 else bytes([st, way, slot])
 
-    def stop_countdown(self):
-        """The host left during the countdown: nothing is written (status 24)."""
+    def stop_countdown(self, st=24):
+        """The host left during the countdown (24), or a key stopped it (25): nothing is written."""
         self.way = w.WAY_NONE
-        self.no_write(24)
+        self.no_write(st)
 
     def host_left(self):
         """fr_proto_drop(): a transfer or a countdown under way ends with status 24 (version 11)."""
@@ -517,7 +518,10 @@ class Model:
             self.phases.append((self.phase, reply[w.INFO_O_COUNT] if self.front >= 11 else 0))
             if self.phase == w.COUNTING:        # one second for each INFO answered
                 self.count -= 1
-                if self.drop_at is not None and self.count <= self.drop_at:
+                if self.cancel_at is not None and self.count <= self.cancel_at:
+                    self.stop_countdown(25)
+                    self.cancel_at = None
+                elif self.drop_at is not None and self.count <= self.drop_at:
                     self.stop_countdown()
                 elif self.count == 0:
                     self.phase = w.WRITING
@@ -1519,7 +1523,7 @@ class OverPty(PtyCase):
                       'come up, switch it off and on: Slot 1 boots again.\n'
                       'To keep the new front, select it: after that start, switch the unit off and on '
                       "and run wbrecover.py select IMAGE from Slot 1's recovery (Power + M4). Or try "
-                      'holding key 4 (M4) through the restart (not yet proven on a unit): if the new '
+                      'holding M4 through the restart (not yet proven on a unit): if the new '
                       "front's recovery opens, run wbrecover.py select IMAGE there. A trial start "
                       'into recovery that is not selected there records nothing: the trial write must '
                       'then be repeated.', text)
@@ -1744,7 +1748,7 @@ class OverPty(PtyCase):
         self.assertIn('Refused: the tried slot has not started: its front has left no mark of a trial '
                       'start (S-02.084). Write it again with --new-front and restart with no key held, '
                       'so that it starts once; then switch off and on and select. Or select from its '
-                      'own recovery in the trial start (try holding key 4 through the restart).',
+                      'own recovery in the trial start (try holding M4 through the restart).',
                       out.text)
         self.assertNotIn(w.DATA, m.seen)
 
@@ -1812,7 +1816,7 @@ class OverPty(PtyCase):
         self.assertIn('Refused before sending: Slot 2 is tried, but its front has left no mark of a '
                       'trial start, so a select is refused. Write it again with --new-front and '
                       'restart with no key held, so that it starts once; then switch off and on and '
-                      'select. Or select from its own recovery in the trial start (try holding key 4 '
+                      'select. Or select from its own recovery in the trial start (try holding M4 '
                       'through the restart). A front older than version 7 never leaves that mark: put '
                       'it on with the test OS installer (wiki/Test-OS.md). Nothing was sent.', out.text)
         self.assertNotIn(w.BEGIN, m.seen)
@@ -2191,6 +2195,35 @@ class Front11(PtyCase):
         self.assertIn('Since:    the next write or action: the write was stopped before its first '
                       'erase', out.text)
 
+    def test_countdown_canceled(self):
+        """M1 on the unit in the countdown, from front 25: INFO shows status 25; the tool names the
+        key before, and says after that nothing was written."""
+        m = self.unit()
+        m.front, m.cancel_at = 25, 9
+        rc, text, _ = self.act(w.ACT_TRY, 'yes')
+        self.assertEqual(rc, 1)
+        self.assertIn('before its first erase: pressing M1 (Cancel) on it, switching it off or '
+                      'unplugging USB in that time stops it', text)
+        self.assertIn(w.CANCEL_LINE, text)
+        self.assertNotIn(w.COUNTDOWN_LINE, text)
+        self.assertIn('Countdown: 10 s left\nStopped: the write was canceled on the unit before its first '
+                      'erase, and nothing was written. Run info, then start the command again if it '
+                      'is still wanted.', text)
+        self.assertEqual((m.sel, m.tried), ([0, 1], set()))
+        # after a write of this recovery it leaves that write in INFO
+        m = self.unit()
+        m.front, m.tried = 25, {1}
+        self.assertEqual(self.act(w.ACT_TRY, 'yes')[0], 0)
+        m.sel, m.cancel_at = [0, 1], 3
+        rc, text, _ = self.act(w.ACT_TRY, 'yes')
+        self.assertEqual(rc, 1, text)
+        self.assertIn('Stopped: the write was canceled on the unit', text)
+        self.assertIn('(Slot 2 marked for one trial start); nothing of this one was written.', text)
+        self.assertNotIn('Done:', text)
+        out = Lines()
+        w.cmd_info(self.link, out)
+        self.assertIn('Since:    the next write or action: the write was canceled', out.text)
+
     def test_second_action_stopped(self):
         """A second action of the same way, stopped in its countdown, after the first was done:
         reported as stopped (byte 231), never as done."""
@@ -2357,8 +2390,8 @@ class Front11(PtyCase):
         w.cmd_info(self.link, out)
         self.assertNotIn('Power + 1', out.text)
         self.assertNotIn('Power + 2', out.text)
-        self.assertIn('wbrecover.py try starts it once, wbrecover.py switch makes it the boot slot; or key 1, '
-                      '"Change the boot slot", in the recovery menu.', out.text)
+        self.assertIn('wbrecover.py try starts it once, wbrecover.py switch makes it the boot slot; or M4, '
+                      '"Boot slot", in the recovery menu (key 1 before front 25).', out.text)
         for front in (8, 10, 11):
             self.assertNotIn('Power + 1', w.status_text(5, i={'front': front, 'spoiled': False}))
 
@@ -2669,8 +2702,8 @@ def put(d, name, text):
         f.write(text)
 
 
-def pin_text(pin):
-    return '%s 1234\n' % pin.hex()
+def pin_text(pin, version=None):
+    return '%s 1234%s\n' % (pin.hex(), '' if version is None else ' v%d' % version)
 
 
 def proto_text(v):
@@ -2811,7 +2844,8 @@ class AgreesWithHeaders(unittest.TestCase):
                                              'FR_TIER_FOREIGN', 'FR_TIER_BAD'])
         self.assertEqual([w.TIER_NONE, w.TIER_SAME, w.TIER_FRONT, w.TIER_FOREIGN, w.TIER_BAD],
                          list(range(5)))
-        self.assertEqual(rcs[22:], ['FR_WR_ALREADY', 'FR_WR_TARGET_BAD', 'FR_WR_STOPPED'])
+        self.assertEqual(rcs[22:], ['FR_WR_ALREADY', 'FR_WR_TARGET_BAD', 'FR_WR_STOPPED',
+                                    'FR_WR_CANCELED'])
         img = h['enum fr_image_rc']
         self.assertEqual(img[0], 'FR_IMG_OK')
         self.assertEqual(set(w.IMAGE_RC), set(range(1, len(img))))
@@ -2851,12 +2885,13 @@ class SignedPins(unittest.TestCase):
                            env=env, timeout=30)
         with tempfile.TemporaryDirectory() as d:
             git(d, 'init', '-q')
-            for pin, v in ((self.P1, 6), (self.P2, 7)):
-                put(d, w.PIN_FILE, pin_text(pin))
+            for pin, v, text in ((self.P1, 6, pin_text(self.P1)),       # the pin line's older form
+                                 (self.P2, 7, pin_text(self.P2, 7))):   # and with the front's version
+                put(d, w.PIN_FILE, text)
                 put(d, w.PROTO_H, proto_text(v))
                 git(d, 'add', '.')
                 git(d, 'commit', '-q', '--no-verify', '-m', 'c')
-            put(d, w.PIN_FILE, pin_text(self.P3))
+            put(d, w.PIN_FILE, pin_text(self.P3, 8))
             put(d, w.PROTO_H, proto_text(8))
             bogus = os.path.join(d, 'nowhere')
             with mock.patch.dict(os.environ, {
@@ -2990,6 +3025,7 @@ void shim_poll(void) { fr_proto_poll(&proto); }
 /* the countdown's clock: the test moves it on by whole seconds */
 void shim_tick(unsigned s) { now_us += 1000000ull * s; fr_proto_clock(&proto, now_us); }
 void shim_drop(void) { fr_proto_drop(&proto); }
+void shim_cancel(void) { fr_proto_cancel(&proto); }
 int shim_restart(void) { return proto.restart; }
 '''
 
@@ -3048,7 +3084,7 @@ class AgainstC(unittest.TestCase):
         os.close(slave)
         self.lock = threading.Lock()
         self.sniff, self.seen, self.frames = bytearray(), [], []
-        self.drop_after = None
+        self.drop_after = self.cancel_after = None
         self.start()
         self.stop = False
         self.free = True            # false: the front polls only when bytes came
@@ -3121,6 +3157,9 @@ class AgainstC(unittest.TestCase):
                 if self.drop_after is not None and self.infos >= self.drop_after:
                     self.lib.shim_drop()        # the host leaves: USB's configured state changed
                     self.drop_after = None
+                if self.cancel_after is not None and self.infos >= self.cancel_after:
+                    self.lib.shim_cancel()      # M1 on the unit
+                    self.cancel_after = None
                 n = self.lib.shim_tx(buf, 4096)
             if n and not self.drop(buf.raw[:n]):
                 os.write(self.master, buf.raw[:n])
@@ -4278,6 +4317,22 @@ class AgainstC(unittest.TestCase):
         self.assertEqual(self.record(1), (zlib.crc32(self.B_IMG), len(self.B_IMG), 0xB004))
         i = w.get_info(self.link)
         self.assertEqual((i['phase'], i['result']), (w.FAILED, 24))
+
+    def test_countdown_canceled(self):
+        """A key on the unit stops the countdown (fr_proto_cancel()): nothing is written, INFO shows
+        status 25, and the tool says so. The next action runs."""
+        self.start('good', 'good')
+        self.cancel_after = 5
+        rc, text = self.act(w.ACT_TRY, 'yes')
+        self.assertEqual(rc, 1, text)
+        self.assertIn('Stopped: the write was canceled on the unit before its first erase, and nothing '
+                      'was written.', text)
+        self.assertEqual(self.selector(), (0, 1))
+        self.assertEqual(self.record(1), (zlib.crc32(self.B_IMG), len(self.B_IMG), 0xB004))
+        i = w.get_info(self.link)
+        self.assertEqual((i['phase'], i['result']), (w.FAILED, 25))
+        rc, text = self.act(w.ACT_TRY, 'yes')
+        self.assertEqual(rc, 0, text)
 
     def test_second_try_stopped(self):
         """A second try, forced over the first one's selector and stopped in its countdown: the

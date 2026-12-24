@@ -684,6 +684,11 @@ void opxy_usb_select(struct opxy_master *m, enum s10a_state state)
 		mtp_job = !mtp_job;
 		s07_power_pause(&m->psoc, mtp_job);
 	}
+	/* S-10a.030: the main screen opened again keeps the host's connection,
+	 * its serial port and MIDI, when its set is the one presented */
+	if (state == S10A_STATE_MAIN && m->sv.usb_state == state && usb_set == set &&
+	    wb_usb_attached())
+		return;
 	m->sv.usb_state = state;
 	usb_set = set;
 	m->sv.disk_acquired = false;

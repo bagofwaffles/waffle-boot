@@ -65,10 +65,7 @@ not say what their instructions do:
   with 0 and a branch, which overwrite `CC`. The pattern now says so; before, a comparison kept in `CC`
   across the branch was lost.
 
-The patch adds the option `-mpinned-codegen`, which turns both fixes off. Only the frozen front
-(`src/front/`) is built with it, so its pinned bytes stay the same. `tools/codegen_check.py` checks every
-linked image: none may have either fault, and the front may have only its adds with shift, whose sums are
-screen positions far below the limit.
+`tools/codegen_check.py` checks every linked image, the front too: none may have either fault.
 
 ## Notes
 

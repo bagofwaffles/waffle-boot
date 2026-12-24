@@ -138,7 +138,7 @@
 //   plan changed, a confirmation was declined, or the signal aborted. failed: the write failed,
 //   or what the unit reports does not match. lost: no answer, or the port went away.
 //   An abort stops this side only: after END or ACT was sent the unit goes on, and its countdown
-//   is stopped only by switching the unit off or unplugging USB.
+//   is stopped only by M1 (Cancel, from front 25), switching the unit off or unplugging USB.
 //
 // Texts
 //   statusText(st, { imageRc = 0, hint = true, info = null }), refusalText(st, info = null),
@@ -1088,7 +1088,7 @@ function selectPlan(plan, i, image) {
         const sel = W.selKnown(i);
         if (sel !== null && sel[0] === k && sel[1] !== 1)
             lines.push('Restart the unit first, with no key held, for that trial start; then ' +
-                'switch off and on and select here. Or try holding key 4 through the restart and ' +
+                'switch off and on and select here. Or try holding M4 through the restart and ' +
                 'select in its recovery.');
         return refuse(plan, i.refusal, [`Refused before sending: ${lines.join(' ')} Nothing was sent.`]);
     }
@@ -1245,7 +1245,8 @@ function result(ctx, outcome, code, text, { info = null, next = [], lines = [], 
 }
 
 const AFTER_SENT = 'Stopped here: this page no longer follows the unit, and the unit was not ' +
-    'stopped. Its countdown is stopped only by switching the unit off or unplugging USB in those ' +
+    'stopped. Its countdown is stopped only by M1 (Cancel, from front 25), switching the unit off or ' +
+    'unplugging USB in those ' +
     `${COUNTDOWN} s; otherwise the unit goes on and writes. Run info to see how it ended.`;
 const IN_PLACE_NOTE = ' Once an in-place write has begun, do not switch the unit off or pull the cable.';
 
@@ -1325,7 +1326,7 @@ async function follow(ctx, way, before) {
                     'write of this recovery has left no checked slot to start.');
             if (ph === COUNTING) {
                 if (seen !== COUNTING) {
-                    ctx.say(W.COUNTDOWN_LINE);
+                    ctx.say(W.countdownLine(i));
                     ctx.stage('countdown');
                 }
                 if (i.count !== left) {
@@ -1363,11 +1364,12 @@ async function follow(ctx, way, before) {
         throw e;
     }
     const counted = left !== null;
-    if (counted && ph === FAILED && i.result === 24)
-        return { stop: result(ctx, 'stopped', 24, `Stopped: ${statusText(24, { info: i })}`, { info: i }) };
-    if (counted && i.refused === 24)
+    if (counted && ph === FAILED && W.STOPPED.includes(i.result))
+        return { stop: result(ctx, 'stopped', i.result, `Stopped: ${statusText(i.result, { info: i })}`,
+            { info: i }) };
+    if (counted && W.STOPPED.includes(i.refused))
         // S-02.093: a stop leaves the write this recovery made before in INFO, and says so
-        return { stop: result(ctx, 'stopped', 24, `Stopped: ${statusText(24, { info: i })} The ` +
+        return { stop: result(ctx, 'stopped', i.refused, `Stopped: ${statusText(i.refused, { info: i })} The ` +
             'unit still reports the write it made earlier in this recovery ' +
             `(${W.madeWords(i)}); nothing of this one was written.`, { info: i }) };
     return { info: i, counted };
@@ -1508,7 +1510,7 @@ function trialDone(ctx, i, image) {
             `start tries ${m} once and records itself in ${m}. If it does not come up, switch it ` +
             `off and on: ${a} boots again.`,
         'To keep the new front, select it: after that start, switch the unit off and on and run ' +
-            `wbrecover.py ${sel} from ${a}'s recovery (Power + M4). Or try holding key 4 (M4) ` +
+            `wbrecover.py ${sel} from ${a}'s recovery (Power + M4). Or try holding M4 ` +
             "through the restart (not yet proven on a unit): if the new front's recovery opens, " +
             `run wbrecover.py ${sel} there. A trial start into recovery that is not selected there ` +
             'records nothing: the trial write must then be repeated.'] });

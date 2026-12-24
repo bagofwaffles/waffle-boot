@@ -107,6 +107,7 @@ struct kstep {
 static const struct kstep *kscript;
 static unsigned kscript_n;
 static uint64_t kscript_t0;	/* the loop's start; 0 before it */
+static bool kscript_cd;		/* from a countdown's start instead */
 static const uint8_t *g_phase;	/* recovery's phase while its loop runs */
 
 /* The PSoC, and a flash with selector 00 01, both slots good, no log. */
@@ -268,7 +269,7 @@ static void b_select(void *ctx, bool on) { (void)ctx; (void)on; }
 
 /* Frames (RAMWR), each with its order and whether the screen drawn says
  * an in-place write runs. */
-#define FRAMES_MAX 256u
+#define FRAMES_MAX 4096u
 static const struct fr_screen *g_screen;
 static struct {
 	uint64_t order;
@@ -276,27 +277,36 @@ static struct {
 } frames[FRAMES_MAX];
 static unsigned n_frames;
 
-/* A body row says text, read as it shows: its control bytes and their
- * arguments out, a badge's digit kept (front/display/draw.h). */
+/* A row's text as it shows: its control bytes and their arguments out. */
+static bool row_says(const char *row, const char *text)
+{
+	char t[FR_ROW_MAX + 1];
+	size_t n = 0;
+
+	for (size_t k = 0; k < FR_ROW_MAX && row[k] != '\0'; k++) {
+		const char b[2] = { row[k], '\0' };
+
+		if (strcmp(b, FR_C_INK) == 0 || strcmp(b, FR_C_ICON) == 0 || strcmp(b, FR_C_TO) == 0)
+			k += row[k + 1u] != '\0';
+		else if ((unsigned char)b[0] >= 0x20u)
+			t[n++] = b[0];
+	}
+	t[n] = '\0';
+	return strstr(t, text) != NULL;
+}
+
+/* A row of the screen, or its sheet's title or a row of it, says text. */
 static bool screen_says(const struct fr_screen *scr, const char *text)
 {
-	for (unsigned i = 0; i < FR_LINES; i++) {
-		char t[FR_LINE_MAX + 1];
-		size_t n = 0;
-
-		for (size_t k = 0; k < FR_LINE_MAX && scr->line[i][k] != '\0'; k++) {
-			const unsigned char b = (unsigned char)scr->line[i][k];
-
-			if (b == 0x01u || b == 0x05u)
-				k += scr->line[i][k + 1u] != '\0';
-			else if (b >= 0x20u)
-				t[n++] = (char)b;
-		}
-		t[n] = '\0';
-		if (strstr(t, text) != NULL)
+	for (unsigned i = 0; i < scr->nrows; i++)
+		if (row_says(scr->row[i].text, text))
 			return true;
-	}
-	return false;
+	if (scr->sheet == 0u)
+		return false;
+	for (unsigned i = 0; i + 1u < scr->sheet; i++)
+		if (row_says(scr->sheet_text[i], text))
+			return true;
+	return row_says(scr->sheet_title, text);
 }
 
 /* DISPON and the DISPOFFs after one (not the initialization's), each with
@@ -325,7 +335,7 @@ static void b_cmd(void *ctx, uint8_t c)
 	if (c == 0x2Cu && n_frames < FRAMES_MAX) {
 		frames[n_frames].order = ++g_order;
 		frames[n_frames].in_place = g_screen != NULL &&
-					    screen_says(g_screen, "Writing slot 1 in place");
+					    screen_says(g_screen, "Writing Slot 1 in place");
 		n_frames++;
 	}
 	if (c == 0xE2u || c == 0xE3u)
@@ -1548,12 +1558,11 @@ static void test_log_flash_failures(void)
 
 /* ---- the keys at the start: Power + M4 alone acts ---- */
 
-/* Each frame the start draws: the screen's kind and status text when its
+/* Each frame the start draws: the screen's kind when its
  * RAMWR went out, its bytes, a digest of them, and the times of its first
  * and last bytes. */
 static struct {
 	uint8_t kind;
-	char right[FR_STATUS_MAX + 1];
 	unsigned bytes;
 	uint32_t hash;
 	uint64_t t0, t1;
@@ -1566,7 +1575,6 @@ static void k_cmd(void *ctx, uint8_t c)
 	in_frame = c == 0x2Cu && n_shown < ARRAY_LEN(shown);
 	if (in_frame) {
 		shown[n_shown].kind = st.screen.kind;
-		memcpy(shown[n_shown].right, st.screen.status_right, sizeof shown[0].right);
 		shown[n_shown].bytes = 0;
 		shown[n_shown].hash = 2166136261u;
 		shown[n_shown].t0 = shown[n_shown].t1 = t_us;
@@ -1691,7 +1699,7 @@ static void same_as_no_key(const uint8_t *keys, uint8_t index)
 	CHECK((ho.flags & FR_HO_KEYS_REPLIED) != 0u);
 	/* no announcement, no blink: the logo frame alone */
 	CHECK(n_shown == 1u && n_frames == 1u && shown[0].kind == FR_SCREEN_LOGO);
-	CHECK(shown[0].right[0] == '\0');
+	CHECK(shown[0].kind == FR_SCREEN_LOGO);
 	CHECK(panel_bytes == bytes0 && n_onoff == 1u);
 	/* no wait: neither the 2 s nor the 100 ms */
 	CHECK(ho.stamps[FR_STAMP_HANDOFF] == handoff0);
@@ -1716,14 +1724,14 @@ static void test_logo_alone(void)
 
 	CHECK(run_keys(true, none, &ho) == FR_NEXT_MAIN);
 	CHECK(st.desc_ok && n_shown == 1u && shown[0].kind == FR_SCREEN_LOGO);
-	CHECK(shown[0].right[0] == '\0' && shown[0].bytes == 215040u);
+	CHECK(shown[0].kind == FR_SCREEN_LOGO && shown[0].bytes == 215040u);
 	hash = shown[0].hash;
 	keys_setup(none);
 	desc[FR_DESC_O_MAGIC] ^= 0x01u;		/* no descriptor */
 	CHECK(keys_go(true, &ho) == FR_NEXT_RECOVERY && st.why == FR_WHY_CHECK);
 	CHECK(!st.desc_ok);
 	/* the logo, then the line under it (S-13c.025) */
-	CHECK(n_shown == 2u && shown[0].kind == FR_SCREEN_LOGO && shown[0].right[0] == '\0');
+	CHECK(n_shown == 2u && shown[0].kind == FR_SCREEN_LOGO);
 	CHECK(shown[1].bytes == FR_PANEL_LINE_BYTES);
 	CHECK(shown[0].hash == hash && shown[0].bytes == 215040u);
 	image(true);
@@ -2092,21 +2100,36 @@ static void u_start(const struct fr_clock *c) { (void)c; }
 static jmp_buf rec_escape;
 static uint64_t rec_stuck_at;
 
-/* S-02.084's countdown passes in 1500 passes of the loop, and the time it
- * takes moves the deadlines on: they count the time outside it. */
+/* S-02.084's countdown passes in at most 1500 passes of the loop, and the
+ * time it takes moves the deadlines on: they count the time outside it. */
 #define CD_STEP 10000u
-static uint64_t cd_time;		/* the time spent in countdowns */
+static uint64_t cd_time;		/* the time spent in countdowns, */
+static uint64_t cd_at;			/* to this pass of the loop; 0 outside one */
+
+/* A countdown ran to its end, but for its last pass. */
+static bool cd_full(void)
+{
+	return cd_time + 100000u >= FR_COUNTDOWN_US;
+}
 
 static void u_poll(void)
 {
 	t_us += 5u;
 	if (st.proto.phase == FR_PH_COUNTDOWN) {
+		uint64_t step;
+
+		if (kscript_cd && kscript_t0 == 0u)
+			kscript_t0 = t_us;
 		t_us += CD_STEP;
-		cd_time += CD_STEP;
+		step = cd_at != 0u ? t_us - cd_at : CD_STEP;
+		cd_at = t_us;
+		cd_time += step;
 		if (psoc.deadline != 0u)
-			psoc.deadline += CD_STEP;
+			psoc.deadline += step;
 		if (rec_stuck_at != 0u)
-			rec_stuck_at += CD_STEP;
+			rec_stuck_at += step;
+	} else {
+		cd_at = 0;
 	}
 	if (host.replug == 1u && h2d_at == h2d_n) {
 		usb_conf = false;
@@ -2218,9 +2241,9 @@ static enum fr_next rec_go(const struct hstep *steps, const uint8_t *img, size_t
 	rec_log_from = psoc.n_log;
 	psoc.silent_36 = silent36;
 	rec_t0 = t_us;
-	kscript_t0 = t_us;
+	kscript_t0 = kscript_cd ? 0u : t_us;
 	g_phase = &st.proto.phase;
-	cd_time = 0;
+	cd_time = cd_at = 0;
 	psoc.deadline = t_us + rec_deadline_us;	/* a power-off when it is over */
 	rec_stuck_at = t_us + rec_deadline_us + 5000000u;
 	if (setjmp(rec_escape) != 0) {
@@ -2231,12 +2254,11 @@ static enum fr_next rec_go(const struct hstep *steps, const uint8_t *img, size_t
 	}
 	rec_stuck_at = 0;
 	g_phase = NULL;
-	/* S-02.084: the keys are read only while nothing is received, counted
-	 * down to or written */
+	/* S-02.084: the keys are read only while nothing is received or
+	 * written */
 	for (unsigned i = rec_log_from; i < psoc.n_log; i++)
 		if (psoc.log[i].id == 0x41u && psoc.log[i].request)
-			CHECK(psoc.log[i].phase == FR_PH_IDLE || psoc.log[i].phase == FR_PH_DONE ||
-			      psoc.log[i].phase == FR_PH_FAILED);
+			CHECK(psoc.log[i].phase != FR_PH_RECEIVING && psoc.log[i].phase != FR_PH_WRITING);
 	CHECK(!psoc.deadline_sent || rec_deadline_ok);
 	rec_deadline_us = 3000000u;
 	rec_deadline_ok = false;
@@ -2267,7 +2289,8 @@ static unsigned requests_of(uint8_t id)
 }
 
 /* S-07.051's power-off in recovery's log: the shutdown report, the LED
- * clear and 0x32 {14} in a row, and none of them before. Its order, or 0. */
+ * clear and 0x32 {14} in a row, and none of them before (0x32 {20} and {10}
+ * are S-07.092's). Its order, or 0. */
 static uint64_t poweroff_order(void)
 {
 	unsigned i;
@@ -2276,7 +2299,7 @@ static uint64_t poweroff_order(void)
 		if ((psoc.log[i].id == 0x51u && psoc.log[i].len == 3u && psoc.log[i].p0 == 0x00u &&
 		     psoc.log[i].p2 == 0x02u) ||
 		    (psoc.log[i].id == 0x40u && psoc.log[i].len == 1u && psoc.log[i].p0 == 0x01u) ||
-		    psoc.log[i].id == 0x32u)
+		    (psoc.log[i].id == 0x32u && psoc.log[i].p0 != 0x20u && psoc.log[i].p0 != 0x10u))
 			break;
 	if (i >= psoc.n_log)
 		return 0;
@@ -2422,6 +2445,18 @@ static void test_rec_in_place_done(void)
 		frame_after |= frames[i].order > last;
 	}
 	CHECK(frame_after);		/* the done screen drawn */
+	/* S-07.092: asked for after the countdown and before the first erase
+	 * of the running slot, taken back after the last program */
+	{
+		const unsigned on = sent_at(0x6Bu, 0xFF, rec_log_from);
+		const unsigned no = sent_at(0x6Bu, 0x00, rec_log_from);
+
+		CHECK(on != ~0u && psoc.log[on + 1u].id == 0x32u && psoc.log[on + 1u].p0 == 0x20u);
+		CHECK(on != ~0u && psoc.log[on + 1u].order < first_erase_order);
+		CHECK(no != ~0u && psoc.log[no + 1u].id == 0x32u && psoc.log[no + 1u].p0 == 0x10u);
+		CHECK(no != ~0u && psoc.log[no].order > last);
+		CHECK(sent_at(0x6Bu, 0xFF, on + 1u) == ~0u);
+	}
 	off = poweroff_order();
 	CHECK(psoc.off_sent && psoc.off_order > host.done_at && off > psoc.off_order);
 	/* the limit steps again once the write has ended */
@@ -2838,7 +2873,7 @@ static void test_rec_resurvey(void)
 	rec_deadline_us = 20000000u;	/* its power-off ends the loop */
 	rec_deadline_ok = true;
 	CHECK(rec_go(steps, img_w, n, false) == FR_NEXT_HALT);
-	CHECK(cd_time >= FR_COUNTDOWN_US);
+	CHECK(cd_full());
 	/* the re-read after the write, and the first read again */
 	CHECK(sel_reads(&fail_t, &next_t, &next_order) == 2u);
 	CHECK(fail_t < sel_fail_from + 100000u);
@@ -3137,9 +3172,9 @@ static void test_rec_trial(void)
 		CHECK(fmem[FR_LOG_OFF(1)] == 0xFDu);
 		CHECK(!wrote_in(FR_SLOT_BASE(0), FR_SLOT_BASE(0) + FR_SLOT_CAP));
 		CHECK(!wrote_in(FR_RECORD_OFF(0), FR_RECORD_OFF(0) + FR_SECTOR));
-		CHECK(screen_says(&st.screen, "Done: slot 2 written for one trial"));
-		CHECK(screen_says(&st.screen, "If it does not start, switch off and on: slot 1 boots"));
-		CHECK(strcmp(st.screen.status_right, "v1.0.0 F24") == 0);
+		CHECK(screen_says(&st.screen, "Done: Slot 2 written for one trial"));
+		CHECK(screen_says(&st.screen, "If it does not start, switch off and on: Slot 1 boots"));
+		CHECK(screen_says(&st.screen, "v1.0.0 F25"));
 
 		/* the trial start */
 		CHECK(first_stage() == 1u);
@@ -3153,7 +3188,7 @@ static void test_rec_trial(void)
 			CHECK(host.info[FR_INFO_O_RUNNING] == 1u);
 			CHECK(host.info[FR_INFO_O_TARGET] == FR_NO_SLOT);
 			CHECK(host.info[FR_INFO_O_REFUSAL] == FR_WR_NOT_SELECTED);
-			CHECK(screen_says(&st.screen, "Trial start of slot 2"));
+			CHECK(screen_says(&st.screen, "Trial start of Slot 2"));
 			CHECK(!screen_says(&st.screen, "No write"));
 			CHECK(!wrote_in(0, FLASH_SIZE));
 			rec_again(0x66, d_t);
@@ -3197,7 +3232,7 @@ static void test_rec_trial(void)
 		CHECK(fmem[FR_LOG_OFF(1)] == 0xFCu);
 		CHECK(!wrote_in(FR_RECORD_OFF(0), FR_RECORD_OFF(0) + FR_SECTOR));
 		CHECK(wrote_in(FR_RECORD_OFF(1), FR_RECORD_OFF(1) + FR_SECTOR));
-		CHECK(screen_says(&st.screen, "Done: slot 2 kept as the boot slot"));
+		CHECK(screen_says(&st.screen, "Done: Slot 2 kept as the boot slot"));
 		/* the next start checks slot 2 and trusts it */
 		CHECK(first_stage() == 1u);
 		CHECK(fmem[FR_SELECTOR_OFF] == 0x01u && fmem[FR_SELECTOR_OFF + 1u] == 0x01u);
@@ -3206,12 +3241,14 @@ static void test_rec_trial(void)
 
 /* ---- recovery's keys through the loop (S-02.084, front/recovery/ui.c) ---- */
 
-#define K4   0x00u, 0x02u, 0x00u, true	/* key 4 (M4) */
-#define K1   0x40u, 0x00u, 0x00u, true	/* key 1 (M1) */
-#define K12  0xC0u, 0x00u, 0x00u, true	/* keys 1 and 2 */
+#define KM1  0x40u, 0x00u, 0x00u, true
+#define KM2  0x80u, 0x00u, 0x00u, true
+#define KM3  0x00u, 0x01u, 0x00u, true
+#define KM4  0x00u, 0x02u, 0x00u, true
+#define KM12 0xC0u, 0x00u, 0x00u, true	/* M1 and M2 */
+#define KM23 0x80u, 0x01u, 0x00u, true	/* M2 and M3 */
 #define KUP  0x00u, 0x00u, 0x80u, true	/* none down, precomp set */
 #define KNONE 0x00u, 0x00u, 0x00u, false	/* no reply */
-#define K2_SW 0x80u, 0x00u, 0x00u, true	/* key 2 (M2): switch, on the menu */
 
 /* The key-status requests recovery sent from `from` (in g_order) to `to`. */
 static unsigned keys_between(uint64_t from, uint64_t to)
@@ -3243,60 +3280,65 @@ static enum fr_next rec_keys(const struct kstep *k, unsigned n, uint32_t deadlin
 }
 
 /*
- * Recovery entered with key 4 still held: no key acts until a reading
- * shows none down. Key 1 after key 4 with no release between, or after
- * readings that did not come, or after two keys, opens nothing; after a
- * release it opens the slot menu. Keys are read every 50 ms, and every
- * 500 ms after a reading that did not come.
+ * Recovery entered with M4 still held: no key acts until a reading shows
+ * none down. M4, which opens the slot menu, does nothing while it is held
+ * on, after readings that did not come, after two keys, or after another
+ * key with no release between; after a release it opens the menu, and held
+ * on there it starts nothing. Keys are read every 50 ms, and every 500 ms
+ * after a reading that did not come.
  */
 static void test_rec_keys_gate(void)
 {
-	static const struct kstep held[] = { { 0, K4 } };
-	static const struct kstep k4_k1[] = { { 0, K4 }, { 1000, K1 } };
-	static const struct kstep unread[] = { { 0, K4 }, { 1000, KNONE }, { 2000, K1 } };
-	static const struct kstep many[] = { { 0, K4 }, { 1000, K12 }, { 2000, K1 } };
-	static const struct kstep rel[] = { { 0, K4 }, { 1000, KUP }, { 1200, K1 } };
-	unsigned reqs;
+	static const struct kstep held[] = { { 0, KM4 } };
+	static const struct kstep m1_m4[] = { { 0, KM4 }, { 1000, KM1 }, { 1500, KM4 } };
+	static const struct kstep unread[] = { { 0, KM4 }, { 1000, KNONE }, { 2000, KM4 } };
+	static const struct kstep many[] = { { 0, KM4 }, { 1000, KM12 }, { 2000, KM4 } };
+	static const struct kstep rel[] = { { 0, KM4 }, { 1000, KUP }, { 1200, KM4 } };
+	static const struct { const struct kstep *k; unsigned n; } none[] = {
+		{ held, ARRAY_LEN(held) }, { m1_m4, ARRAY_LEN(m1_m4) },
+		{ unread, ARRAY_LEN(unread) }, { many, ARRAY_LEN(many) },
+	};
 
+	for (unsigned i = 0; i < ARRAY_LEN(none); i++) {
+		unsigned reqs;
+
+		rec_setup(true);
+		CHECK(rec_keys(none[i].k, none[i].n, 9000) == FR_NEXT_HALT);
+		CHECK(st.ui.screen == FR_UI_MAIN && !st.ui.armed && writes() == 0u);
+		CHECK(st.proto.phase == FR_PH_IDLE);
+		reqs = requests_of(0x41u);
+		if (none[i].k == unread)	/* a second with a request every 500 ms */
+			CHECK(reqs <= 8000u / 50u + 4u && reqs >= 8000u / 50u - 12u);
+		else
+			CHECK(reqs >= 9000u / 50u - 12u && reqs <= 9000u / 50u + 1u);
+	}
+
+	/* a slot whose menu has an action on M4 too: M4 held on from the main
+	 * screen starts no hold of it */
 	rec_setup(true);
-	CHECK(rec_keys(held, ARRAY_LEN(held), 3000) == FR_NEXT_HALT);
-	CHECK(st.ui.screen == FR_UI_MAIN && !st.ui.armed && writes() == 0u);
-	reqs = requests_of(0x41u);
-	CHECK(reqs >= 3000u / 50u - 4u && reqs <= 3000u / 50u + 1u);
-
-	rec_setup(true);
-	CHECK(rec_keys(k4_k1, ARRAY_LEN(k4_k1), 3000) == FR_NEXT_HALT);
-	CHECK(st.ui.screen == FR_UI_MAIN && writes() == 0u);
-
-	rec_setup(true);
-	CHECK(rec_keys(unread, ARRAY_LEN(unread), 3000) == FR_NEXT_HALT);
-	CHECK(st.ui.screen == FR_UI_MAIN && writes() == 0u);
-	/* a second of no replies: a request every 500 ms (and its 100 ms) */
-	reqs = requests_of(0x41u);
-	CHECK(reqs <= 2000u / 50u + 4u && reqs >= 2000u / 50u - 6u);
-
-	rec_setup(true);
-	CHECK(rec_keys(many, ARRAY_LEN(many), 3000) == FR_NEXT_HALT);
-	CHECK(st.ui.screen == FR_UI_MAIN && writes() == 0u);
-
+	fr_put32(fmem + FR_RECORD_OFF(1), ~fr_le32(fmem + FR_RECORD_OFF(1)));	/* tried */
+	CHECK(rec_keys(rel, ARRAY_LEN(rel), 9000) == FR_NEXT_HALT);
+	CHECK(fr_ui_act(&st.rec, 3) == FR_ACT_PUT_BACK || fr_ui_act(&st.rec, 2) == FR_ACT_PUT_BACK);
+	CHECK(st.ui.screen == FR_UI_SLOTS && !st.ui.armed && writes() == 0u);
+	CHECK(st.proto.phase == FR_PH_IDLE);
 	rec_setup(true);
 	CHECK(rec_keys(rel, ARRAY_LEN(rel), 3000) == FR_NEXT_HALT);
 	CHECK(st.ui.screen == FR_UI_SLOTS && writes() == 0u);
-	CHECK(strcmp(st.screen.title, "Recovery: slots") == 0);
-	CHECK(screen_says(&st.screen, "1  Try slot 2 once (suggested)"));
+	CHECK(strcmp(st.screen.head, "RECOVERY: BOOT SLOT") == 0);
+	CHECK(screen_says(&st.screen, "Try Slot 2 once (suggested)"));
+	CHECK(strcmp(st.screen.soft[0], "Back") == 0 && strcmp(st.screen.soft[1], "Try once") == 0);
 }
 
 /*
- * A try of slot 2 chosen on the unit: key 1 to the menu, key 1 for the
- * try, key 1 held 5 s. The action starts at once (no countdown), forced,
- * with no key read while it runs; slot 2 is marked tried and the
- * selector names it once; the first stage starts it once.
+ * A try of slot 2 chosen on the unit: M4 to the menu, M2 for the try and
+ * held on for 5 s. The action starts at once (no countdown), forced, with
+ * no key read while it runs; slot 2 is marked tried and the selector
+ * names it once; the first stage starts it once.
  */
 static void test_rec_keys_try(void)
 {
 	static const struct kstep k[] = {
-		{ 0, K4 }, { 500, KUP }, { 600, K1 }, { 700, KUP }, { 800, K1 }, { 900, KUP },
-		{ 1000, K1 }, { 6500, KUP },
+		{ 0, KM4 }, { 500, KUP }, { 600, KM4 }, { 700, KUP }, { 1000, KM2 }, { 6500, KUP },
 	};
 	uint64_t first = 0, last = 0, first_t = 0;
 	uint32_t crc;
@@ -3314,7 +3356,7 @@ static void test_rec_keys_try(void)
 			}
 			last = fops[i].order;
 		}
-	/* 5 s of key 1 from the reading at 1 s: the first write after them */
+	/* 5 s of M2 from the reading at 1 s: the first write after them */
 	CHECK(first != 0u && first_t >= rec_t0 + 6000000u && first_t < rec_t0 + 6200000u);
 	CHECK(keys_between(first, last) == 0u);
 	crc = fr_crc32(0, fmem + FR_SLOT_BASE(1), fr_le32(fmem + FR_RECORD_OFF(1) + 4u));
@@ -3323,7 +3365,7 @@ static void test_rec_keys_try(void)
 	CHECK(fmem[FR_LOG_OFF(1)] == FR_LOG0_PENDING);
 	CHECK(!wrote_in(FR_SLOT_BASE(0), FR_SLOT_BASE(0) + FR_SLOT_CAP));
 	CHECK(!wrote_in(FR_RECORD_OFF(0), FR_RECORD_OFF(0) + FR_SECTOR));
-	CHECK(screen_says(&st.screen, "Done: slot 2 starts once, as a trial"));
+	CHECK(screen_says(&st.screen, "Done: Slot 2 starts once, as a trial"));
 	CHECK(st.ui.screen == FR_UI_MAIN);
 	/* the first stage starts slot 2 once, then slot 1 again */
 	CHECK(first_stage() == 1u);
@@ -3331,31 +3373,41 @@ static void test_rec_keys_try(void)
 	CHECK(first_stage() == 0u);
 }
 
-/* The hold let go after 3 s, or broken by two keys: nothing written, the
- * confirm screen still up with an empty bar. */
+/* The hold let go after 3 s, broken by a second key, by a reading that did
+ * not come, or by Cancel: nothing written, and the slot menu again. The key
+ * still down, or down again with no release between, starts no hold. */
 static void test_rec_keys_abort(void)
 {
-	static const struct kstep let_go[] = {
-		{ 0, K4 }, { 500, KUP }, { 600, K1 }, { 700, KUP }, { 800, K2_SW }, { 900, KUP },
-		{ 1000, K1 }, { 4000, KUP },
-	};
-	static const struct kstep broken[] = {
-		{ 0, K4 }, { 500, KUP }, { 600, K1 }, { 700, KUP }, { 800, K2_SW }, { 900, KUP },
-		{ 1000, K1 }, { 3000, K12 }, { 3100, K1 },
+#define OPEN { 0, KM4 }, { 500, KUP }, { 600, KM4 }, { 700, KUP }, { 1000, KM3 }
+	static const struct kstep let_go[] = { OPEN, { 4000, KUP } };
+	static const struct kstep two[] = { OPEN, { 3000, KM23 }, { 3200, KM3 } };
+	static const struct kstep unread[] = { OPEN, { 3000, KNONE }, { 3700, KM3 } };
+	static const struct kstep cancel[] = { OPEN, { 3000, KM1 }, { 3200, KM3 } };
+	static const struct kstep held[] = { OPEN };
+#undef OPEN
+	static const struct { const struct kstep *k; unsigned n; } broken[] = {
+		{ let_go, ARRAY_LEN(let_go) }, { two, ARRAY_LEN(two) },
+		{ unread, ARRAY_LEN(unread) }, { cancel, ARRAY_LEN(cancel) },
 	};
 
+	for (unsigned i = 0; i < ARRAY_LEN(broken); i++) {
+		rec_setup(true);
+		CHECK(rec_keys(broken[i].k, broken[i].n, 12000) == FR_NEXT_HALT);
+		CHECK(writes() == 0u && st.proto.phase == FR_PH_IDLE);
+		CHECK(st.ui.screen == FR_UI_SLOTS && st.ui.hold_pm == 0u);
+		CHECK(st.screen.sheet == 0u && strcmp(st.screen.soft[0], "Back") == 0);
+	}
+	/* the sheet while it is held, 4 s in */
 	rec_setup(true);
-	CHECK(rec_keys(let_go, ARRAY_LEN(let_go), 9000) == FR_NEXT_HALT);
-	CHECK(writes() == 0u && st.proto.phase == FR_PH_IDLE);
-	CHECK(st.ui.screen == FR_UI_CONFIRM && st.ui.act == FR_ACT_SWITCH && st.ui.hold_pct == 0u);
-	CHECK(screen_says(&st.screen, "Hold 1 for 5 s to confirm"));
-	rec_setup(true);
-	CHECK(rec_keys(broken, ARRAY_LEN(broken), 9000) == FR_NEXT_HALT);
-	CHECK(writes() == 0u && !st.ui.holding);
-	CHECK(st.ui.screen == FR_UI_CONFIRM && st.ui.hold_pct == 0u);
+	CHECK(rec_keys(held, ARRAY_LEN(held), 5000) == FR_NEXT_HALT);
+	CHECK(writes() == 0u && st.ui.screen == FR_UI_HOLD && st.ui.act == FR_ACT_SWITCH);
+	CHECK(st.ui.hold_pm >= 700u && st.ui.hold_pm <= 800u);
+	CHECK(screen_says(&st.screen, "Make Slot 2 the boot slot?"));
+	CHECK(strcmp(st.screen.soft[0], "Cancel") == 0);
 }
 
-/* No key is read while a host's write is counted down to or runs. */
+/* No key is read while a host's write is received or runs (rec_go() checks
+ * each request's phase). */
 static void test_rec_keys_quiet(void)
 {
 	static const struct hstep steps[] = {
@@ -3369,10 +3421,58 @@ static void test_rec_keys_quiet(void)
 	rec_deadline_ok = true;
 	CHECK(rec_go(steps, img_w, n, false) == FR_NEXT_HALT);
 	CHECK(host.end_st == FR_WR_OK && host.info[FR_INFO_O_PHASE] == FR_PH_DONE);
-	CHECK(cd_time >= FR_COUNTDOWN_US);
-	/* none while it was received, counted down to and written (rec_go()
-	 * checks each request's phase), and again once it was done */
-	CHECK(keys_between(host.end_out, UINT64_MAX) > 0u);
+	CHECK(cd_full());
+	/* read again once it was done */
+	CHECK(keys_between(host.done_at, UINT64_MAX) > 0u);
+}
+
+/*
+ * A host's countdown and the keys: M1 or key 8 pressed after every key was
+ * up stops it, with status 25 and nothing written; the same keys held since
+ * before it, or down with another, and every other key let it run to the
+ * end. The write that is asked for again runs.
+ */
+static void test_rec_keys_countdown(void)
+{
+	static const struct hstep steps[] = {
+		{ H_BEGIN, 0, WHOLE }, { H_DATA, 0, 0 }, { H_END, 0, 0 }, { H_INFO_WAIT, 0, 0 },
+		{ H_STOP, 0, 0 },
+	};
+	static const struct kstep m1[] = { { 0, KUP }, { 3000, KM1 } };
+	static const struct kstep k8[] = { { 0, KUP }, { 3000, 0x00u, 0x00u, 0x20u, true } };
+	static const struct kstep held[] = { { 0, KM1 } };
+	static const struct kstep m4[] = { { 0, KUP }, { 3000, KM4 }, { 4000, KUP }, { 5000, KM2 } };
+	static const struct kstep two[] = { { 0, KUP }, { 3000, KM12 }, { 4000, KM1 } };
+	static const struct { const struct kstep *k; unsigned n; bool stops; } c[] = {
+		{ m1, ARRAY_LEN(m1), true }, { k8, ARRAY_LEN(k8), true },
+		{ held, ARRAY_LEN(held), false }, { m4, ARRAY_LEN(m4), false },
+		{ two, ARRAY_LEN(two), false },
+	};
+	const size_t n = rec_image(img_w, 0x5A, 2, 0x2000, NULL);
+
+	for (unsigned i = 0; i < ARRAY_LEN(c); i++) {
+		rec_setup(false);
+		kscript = c[i].k;
+		kscript_n = c[i].n;
+		kscript_cd = true;
+		rec_deadline_us = 4000000u;
+		rec_deadline_ok = true;
+		CHECK(rec_go(steps, img_w, n, false) == FR_NEXT_HALT);
+		kscript_cd = false;
+		CHECK(host.end_st == FR_WR_OK);
+		if (c[i].stops) {
+			CHECK(cd_time >= 3000000u && cd_time < 3300000u);
+			CHECK(host.info[FR_INFO_O_PHASE] == FR_PH_FAILED);
+			CHECK(host.info[FR_INFO_O_RESULT] == FR_WR_CANCELED);
+			CHECK(writes() == 0u);
+			CHECK(screen_says(&st.screen, "Canceled: nothing written"));
+			CHECK(st.ui.screen == FR_UI_MAIN);
+		} else {
+			CHECK(cd_full());
+			CHECK(host.info[FR_INFO_O_PHASE] == FR_PH_DONE);
+			CHECK(memcmp(fmem + FR_SLOT_BASE(1), img_w, n) == 0);
+		}
+	}
 }
 
 /* ---- the devices (S-18.001 to S-18.005) ---- */
@@ -3611,6 +3711,7 @@ int main(void)
 	RUN(test_rec_keys_try);
 	RUN(test_rec_keys_abort);
 	RUN(test_rec_keys_quiet);
+	RUN(test_rec_keys_countdown);
 	RUN(test_logo_alone);
 	RUN(test_recovery_line);
 	RUN(test_no_slot_chords);

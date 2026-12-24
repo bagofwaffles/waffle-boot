@@ -1,44 +1,24 @@
---- a/gcc/gcc/config/bfin/bfin.c
-+++ b/gcc/gcc/config/bfin/bfin.c
-@@ -3903,7 +3903,9 @@ hwloop_pattern_reg (rtx_insn *insn)
- {
-   rtx reg;
- 
--  if (!JUMP_P (insn) || recog_memoized (insn) != CODE_FOR_loop_end)
-+  if (!JUMP_P (insn)
-+      || (recog_memoized (insn) != CODE_FOR_loop_end
-+	  && recog_memoized (insn) != CODE_FOR_loop_end_pinned))
-     return NULL_RTX;
- 
-   reg = SET_DEST (XVECEXP (PATTERN (insn), 0, 1));
 --- a/gcc/gcc/config/bfin/bfin.md
 +++ b/gcc/gcc/config/bfin/bfin.md
-@@ -1140,12 +1140,23 @@
+@@ -1140,11 +1140,13 @@
  
  ;; Combined shift/add instructions
  
 +;; The data register form saturates, so only the pointer register form
 +;; stands for the wrapping sum.
-+(define_insn ""
+ (define_insn ""
+-  [(set (match_operand:SI 0 "register_operand" "=a,d")
+-	(ashift:SI (plus:SI (match_operand:SI 1 "register_operand" "%0,0")
+-		            (match_operand:SI 2 "register_operand" "a,d"))
+-		   (match_operand:SI 3 "pos_scale_operand" "P1P2,P1P2")))]
 +  [(set (match_operand:SI 0 "register_operand" "=a")
 +	(ashift:SI (plus:SI (match_operand:SI 1 "register_operand" "%0")
 +		            (match_operand:SI 2 "register_operand" "a"))
 +		   (match_operand:SI 3 "pos_scale_operand" "P1P2")))]
-+  "!bfin_pinned_codegen"
-+  "%0 = (%0 + %2) << %3;" /* "shadd %0,%2,%3;" */
-+  [(set_attr "type" "alu0")])
-+
- (define_insn ""
-   [(set (match_operand:SI 0 "register_operand" "=a,d")
- 	(ashift:SI (plus:SI (match_operand:SI 1 "register_operand" "%0,0")
- 		            (match_operand:SI 2 "register_operand" "a,d"))
- 		   (match_operand:SI 3 "pos_scale_operand" "P1P2,P1P2")))]
--  ""
-+  "bfin_pinned_codegen"
+   ""
    "%0 = (%0 + %2) << %3;" /* "shadd %0,%2,%3;" */
    [(set_attr "type" "alu0")])
- 
-@@ -1938,17 +1949,70 @@
+@@ -1938,7 +1940,9 @@
  		   (plus:SI (match_dup 0)
  			    (const_int -1)))
  	      (unspec [(const_int 0)] UNSPEC_LSETUP_END)
@@ -49,96 +29,23 @@
    ""
  {
    /* The loop optimizer doesn't check the predicates... */
-   if (GET_MODE (operands[0]) != SImode)
-     FAIL;
-   bfin_hardware_loop ();
-+  if (bfin_pinned_codegen)
-+    {
-+      emit_jump_insn (gen_loop_end_pinned (operands[0], operands[1],
-+					   operands[0]));
-+      DONE;
-+    }
-   operands[2] = gen_rtx_SCRATCH (SImode);
- })
- 
- (define_insn "loop_end"
-+  [(set (pc)
-+	(if_then_else (ne (match_operand:SI 2 "nonimmediate_operand" "0,0,0")
-+			  (const_int 1))
-+		      (label_ref (match_operand 1 "" ""))
-+		      (pc)))
-+   (set (match_operand:SI 0 "nonimmediate_operand" "=a*d,*b*v*f,m")
-+	(plus (match_dup 2)
-+	      (const_int -1)))
-+   (unspec [(const_int 0)] UNSPEC_LSETUP_END)
+@@ -1958,7 +1962,8 @@
+ 	(plus (match_dup 2)
+ 	      (const_int -1)))
+    (unspec [(const_int 0)] UNSPEC_LSETUP_END)
+-   (clobber (match_scratch:SI 3 "=X,&r,&r"))]
 +   (clobber (match_scratch:SI 3 "=X,&r,&r"))
 +   (clobber (reg:BI REG_CC))]
-+  "!bfin_pinned_codegen"
-+  "@
-+   /* loop end %0 %l1 */
-+   #
-+   #"
-+  [(set_attr "length" "6,10,14")])
-+
-+(define_split
-+  [(set (pc)
-+	(if_then_else (ne (match_operand:SI 0 "nondp_reg_or_memory_operand")
-+			  (const_int 1))
-+		      (label_ref (match_operand 1 ""))
-+		      (pc)))
-+   (set (match_dup 0)
-+	(plus (match_dup 0)
-+	      (const_int -1)))
-+   (unspec [(const_int 0)] UNSPEC_LSETUP_END)
-+   (clobber (match_scratch:SI 2))
-+   (clobber (reg:BI REG_CC))]
-+  "!bfin_pinned_codegen
-+   && (memory_operand (operands[0], SImode) || splitting_loops)"
-+  [(set (match_dup 2) (match_dup 0))
-+   (set (match_dup 2) (plus:SI (match_dup 2) (const_int -1)))
-+   (set (match_dup 0) (match_dup 2))
-+   (set (reg:BI REG_CC) (eq:BI (match_dup 2) (const_int 0)))
-+   (set (pc)
-+	(if_then_else (eq (reg:BI REG_CC)
-+			  (const_int 0))
-+		      (label_ref (match_dup 1))
-+		      (pc)))]
-+  "")
-+
-+;; -mpinned-codegen: the same without the clobber of CC.
-+(define_insn "loop_end_pinned"
-   [(set (pc)
- 	(if_then_else (ne (match_operand:SI 2 "nonimmediate_operand" "0,0,0")
- 			  (const_int 1))
-@@ -1959,7 +2023,7 @@
- 	      (const_int -1)))
-    (unspec [(const_int 0)] UNSPEC_LSETUP_END)
-    (clobber (match_scratch:SI 3 "=X,&r,&r"))]
--  ""
-+  "bfin_pinned_codegen"
+   ""
    "@
     /* loop end %0 %l1 */
-    #
-@@ -1977,7 +2041,8 @@
+@@ -1976,7 +1981,8 @@
+ 	(plus (match_dup 0)
  	      (const_int -1)))
     (unspec [(const_int 0)] UNSPEC_LSETUP_END)
-    (clobber (match_scratch:SI 2))]
--  "memory_operand (operands[0], SImode) || splitting_loops"
-+  "bfin_pinned_codegen
-+   && (memory_operand (operands[0], SImode) || splitting_loops)"
+-   (clobber (match_scratch:SI 2))]
++   (clobber (match_scratch:SI 2))
++   (clobber (reg:BI REG_CC))]
+   "memory_operand (operands[0], SImode) || splitting_loops"
    [(set (match_dup 2) (match_dup 0))
     (set (match_dup 2) (plus:SI (match_dup 2) (const_int -1)))
-    (set (match_dup 0) (match_dup 2))
---- a/gcc/gcc/config/bfin/bfin.opt
-+++ b/gcc/gcc/config/bfin/bfin.opt
-@@ -81,6 +81,10 @@ mlong-calls
- Target Report Mask(LONG_CALLS)
- Avoid generating pc-relative calls; use indirection.
- 
-+mpinned-codegen
-+Target Report Var(bfin_pinned_codegen) Init(0)
-+Generate the code of the compiler without its code generation fixes.
-+
- mfast-fp
- Target Report Mask(FAST_FP)
- Link with the fast floating-point library.

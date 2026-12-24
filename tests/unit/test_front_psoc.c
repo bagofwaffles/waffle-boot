@@ -940,13 +940,13 @@ static void test_poweroff(void)
 /* ---- S-07.051's exception: the hold during an in-place write (S-02.084) ---- */
 
 /* Nothing of a power-off since item `from`: no report, no LED clear, no
- * 0x32, and on_poweroff not called. */
+ * 0x32 but S-07.092's {20} and {10}, and on_poweroff not called. */
 static void no_poweroff_since(size_t from)
 {
 	CHECK(fk.poweroffs == 0);
 	CHECK(!psoc.off);
-	CHECK(count(0x32, 0x14, from) == 0);
 	for (size_t i = from; i < fk.nout; i++) {
+		CHECK(!(fk.out[i].id == 0x32 && fk.out[i].d[0] != 0x20 && fk.out[i].d[0] != 0x10));
 		CHECK(!(fk.out[i].id == 0x51 && fk.out[i].len == 3 && fk.out[i].d[0] == 0x00 &&
 			fk.out[i].d[2] == 0x02));
 		CHECK(!(fk.out[i].id == 0x40 && fk.out[i].len == 1 && fk.out[i].d[0] == 0x01));
@@ -965,6 +965,16 @@ static void poweroff_ran(size_t n, uint8_t s)
 	CHECK(is(&fk.out[n], 0x14, 0x51, rep, 3));
 	CHECK(is(&fk.out[n + 1], 0x14, 0x40, all_off, 1));
 	CHECK(is(&fk.out[n + 2], 0x14, 0x32, &s, 1));
+}
+
+/* S-07.092 at item n: the wait asked for, or taken back. */
+static void off_wait_sent(size_t n, bool on)
+{
+	const uint8_t wait = on ? 0xFF : 0x00, state = on ? 0x20 : 0x10;
+
+	CHECK(fk.nout >= n + 2);
+	CHECK(is(&fk.out[n], 0x14, 0x6B, &wait, 1));
+	CHECK(is(&fk.out[n + 1], 0x14, 0x32, &state, 1));
 }
 
 static void test_hold(void)
@@ -1017,7 +1027,7 @@ static void test_hold(void)
 	poweroff_ran(n, 0x16);
 
 	/* S-07.051: a later report of 0x10 (by 0x31 or 0x32) drops a kept
-	 * power-off: the switch is on again. The release sends nothing. */
+	 * power-off: the switch is on again. The release sends none of it. */
 	for (unsigned id = 0x31; id <= 0x32; id++) {
 		setup();
 		answer(0x30, 0x31, s10, 1, 5 * MS);
@@ -1033,7 +1043,8 @@ static void test_hold(void)
 		no_poweroff_since(n);
 		n = fk.nout;
 		CHECK(fr_psoc_hold(&psoc, false) == FR_PSOC_OK);
-		CHECK(fk.nout == n);
+		off_wait_sent(n, false);
+		CHECK(fk.nout == n + 2);
 		no_poweroff_since(n);
 		CHECK(!psoc.off);
 	}
@@ -1082,6 +1093,65 @@ static void test_hold(void)
 	CHECK(fr_psoc_sleep(&psoc, 50 * MS) == FR_PSOC_OFF);
 	CHECK(fk.poweroffs == 1);
 	CHECK(fk.out[fk.nout - 1].id == 0x32);
+	no_bad_bytes();
+}
+
+/* S-07.092: a hold asks for the longer wait once, a switch back on asks
+ * again, and the release takes it back, but not after a kept power-off,
+ * whose sequence follows alone. A device without it sends nothing. */
+static void test_off_wait(void)
+{
+	static const uint8_t s10[1] = { 0x10 }, s14[1] = { 0x14 }, s20[1] = { 0x20 },
+			     s21[1] = { 0x21 };
+	size_t n;
+
+	setup();
+	answer(0x30, 0x31, s10, 1, 5 * MS);
+	CHECK(fr_psoc_power_requests(&psoc) == FR_PSOC_OK);
+	n = fk.nout;
+	CHECK(fr_psoc_hold(&psoc, false) == FR_PSOC_OK);
+	CHECK(fk.nout == n);
+	CHECK(fr_psoc_hold(&psoc, true) == FR_PSOC_OK);
+	off_wait_sent(n, true);
+	CHECK(fr_psoc_hold(&psoc, true) == FR_PSOC_OK);
+	CHECK(fk.nout == n + 2);
+	/* off and on again: asked anew; off again: nothing more to ask */
+	n = fk.nout;
+	psoc_at(fk.now + 5 * MS, 0x41, 0x31, s20, 1);
+	CHECK(fr_psoc_sleep(&psoc, 20 * MS) == FR_PSOC_OK);
+	CHECK(count(0x6B, 0x14, n) == 0);
+	n = fk.nout;
+	psoc_at(fk.now + 5 * MS, 0x41, 0x31, s21, 1);
+	CHECK(fr_psoc_sleep(&psoc, 20 * MS) == FR_PSOC_OK);
+	off_wait_sent(n, true);
+	CHECK(count(0x6B, 0x14, n) == 1);
+	n = fk.nout;
+	psoc_at(fk.now + 5 * MS, 0x41, 0x31, s20, 1);
+	CHECK(fr_psoc_sleep(&psoc, 20 * MS) == FR_PSOC_OK);
+	CHECK(count(0x6B, 0x14, n) == 0);
+	no_poweroff_since(0);
+	/* released in that wait: taken back, and the 0x14 it brings powers off */
+	n = fk.nout;
+	CHECK(fr_psoc_hold(&psoc, false) == FR_PSOC_OK);
+	off_wait_sent(n, false);
+	CHECK(fk.nout == n + 2);
+	n = fk.nout;
+	psoc_at(fk.now + 5 * MS, 0x41, 0x31, s14, 1);
+	CHECK(fr_psoc_sleep(&psoc, 20 * MS) == FR_PSOC_OFF);
+	poweroff_ran(n, 0x14);
+
+	/* 0x21 with no hold asks for nothing */
+	setup();
+	psoc_at(fk.now + 5 * MS, 0x41, 0x31, s21, 1);
+	CHECK(fr_psoc_sleep(&psoc, 20 * MS) == FR_PSOC_OK);
+	CHECK(count(0x6B, 0x14, 0) == 0 && count(0x32, 0x14, 0) == 0);
+
+	setup_dev(&fr_dev_op1f);
+	CHECK(fr_psoc_hold(&psoc, true) == FR_PSOC_OK);
+	psoc_at(fk.now + 5 * MS, 0x41, 0x31, s21, 1);
+	CHECK(fr_psoc_sleep(&psoc, 20 * MS) == FR_PSOC_OK);
+	CHECK(fr_psoc_hold(&psoc, false) == FR_PSOC_OK);
+	CHECK(count(0x6B, 0x14, 0) == 0 && count(0x32, 0x14, 0) == 0);
 	no_bad_bytes();
 }
 
@@ -1494,6 +1564,7 @@ int main(void)
 	RUN(test_charge_wait);
 	RUN(test_poweroff);
 	RUN(test_hold);
+	RUN(test_off_wait);
 	RUN(test_battery_request);
 	RUN(test_kept);
 	RUN(test_ping);

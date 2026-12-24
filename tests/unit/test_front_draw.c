@@ -1,17 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * The front's screens (src/front/display/draw.c): the logo screen, the logo
- * alone, against S-15.132's frame and digest; the text screen's bars,
- * rows and inks against held mode's drawing of the same parts
- * (s15_render_frame, s15_render_row); the painter's frame buffer against
- * the host's model pixel by pixel, for every screen here and every
- * recovery screen the tests build, and a repaint of the rows that changed
+ * alone, against S-15.132's frame and digest; the text screens in the boot
+ * menu's look: the front's faces against the boot menu's glyph by glyph,
+ * and every recovery screen built here against the same screen drawn by
+ * the boot menu's own drawing layer (src/core/ui/gfx.c), pixel by pixel;
+ * nothing cut, nothing over anything else; a repaint of what changed
  * against a whole paint; the window rows' order and black columns
- * (S-13c.023, S-13c.014); chips, key badges, the title font on a row and
- * the clip; the logo line (S-13c.025); the font copy; the text helpers;
+ * (S-13c.023, S-13c.014); the logo line (S-13c.025); the text helpers;
  * recovery's screen in each state against S-15.151's required information
  * (the tokens of S-15's info_tokens.json, where it names one).
  */
+#include <stdio.h>
 #include <string.h>
 
 #include "support/check.h"
@@ -21,6 +21,7 @@
 #include "vectors/s15_vectors.h"
 #include "s15_tokens.h"
 
+#include "../../src/core/ui/view_priv.h"
 #include "front/display/draw.h"
 #include "front/display/font.h"
 #include "front/display/panel.h"
@@ -29,12 +30,13 @@
 #include "waffle/display/display.h"
 #include "waffle/util/version.h"
 #include "waffle/ui/console.h"
+#include "waffle/ui/fonts.h"
+#include "waffle/ui/gfx.h"
 #include "waffle/ui/lines.h"
 
 static uint8_t fb[S13C_FRAME_BYTES], frame[S13C_FRAME_BYTES], inc[S13C_FRAME_BYTES];
-static struct wb_display disp;
 
-/* Held mode's pixel at screen (x, y) in a frame buffer. */
+/* The pixel at screen (x, y) in a frame buffer. */
 static uint16_t at(const uint8_t *f, unsigned x, unsigned y)
 {
 	const uint8_t *p = f + 2u * ((size_t)(479u - x) * S13C_FRAME_W + y);
@@ -49,13 +51,32 @@ static void rows_of(const struct fr_screen *s, uint8_t *out)
 	fr_paint(out, s);
 }
 
+/* The front's faces are the boot menu's at the Large size: the same glyphs,
+ * the same coverage. */
 static void test_font_copy(void)
 {
-	CHECK(FR_FONT_COUNT == WB_FONT_COUNT && FR_FONT_W == WB_FONT_W &&
-	      FR_FONT_H == WB_FONT_H && FR_TITLE_W == WB_TITLE_W &&
-	      FR_TITLE_H == WB_TITLE_H && FR_FONT_FIRST == WB_FONT_FIRST);
-	CHECK(memcmp(fr_font, wb_display_font, sizeof fr_font) == 0);
-	CHECK(memcmp(fr_title_font, wb_display_title_font, sizeof fr_title_font) == 0);
+	static const struct {
+		const struct fr_font *f;
+		const struct ui_gray_font *w;
+	} faces[] = {
+		{ &fr_font_body, &ui_inter_l_body }, { &fr_font_small, &ui_inter_body_bold },
+	};
+
+	for (unsigned i = 0; i < ARRAY_LEN(faces); i++) {
+		const struct fr_font *f = faces[i].f;
+		const struct ui_gray_font *w = faces[i].w;
+
+		CHECK(f->cap == w->cap && f->base == w->base && f->height == w->height);
+		for (unsigned k = 0; k < FR_GLYPH_COUNT; k++) {
+			const struct fr_glyph *a = &f->glyph[k];
+			const struct ui_glyph *b = &w->glyph[k];
+
+			CHECK(a->w == b->w && a->h == b->h && a->x == b->x && a->y == b->y &&
+			      a->adv == b->adv);
+			CHECK(memcmp(f->bits + a->off, w->bits + b->off,
+				     ((size_t)a->w * a->h + 1u) / 2u) == 0);
+		}
+	}
 }
 
 static void test_text_helpers(void)
@@ -80,7 +101,7 @@ static void test_text_helpers(void)
 
 /* S-15.132: the early logo is the step row alone, with no name and no
  * version: every pixel s15_logo_pixel()'s, the frame's digest the one
- * handover_frame.json gives, and nothing kept in the status texts. */
+ * handover_frame.json gives, and no text kept. */
 static void test_logo(void)
 {
 	struct fr_screen s;
@@ -91,8 +112,8 @@ static void test_logo(void)
 
 	memset(&s, 0x5A, sizeof s);
 	fr_screen_logo(&s);
-	CHECK(s.kind == FR_SCREEN_LOGO && s.status_right[0] == '\0' && s.status_left[0] == '\0');
-	CHECK(s.title[0] == '\0' && s.bar_line < 0);
+	CHECK(s.kind == FR_SCREEN_LOGO && s.nrows == 0u && s.sheet == 0u);
+	CHECK(s.head[0] == '\0' && s.bar_row == 0u && s.soft[0][0] == '\0');
 	rows_of(&s, frame);
 	fr_sha256_init(&sha);
 	fr_sha256_add(&sha, frame, sizeof frame);
@@ -115,304 +136,346 @@ static void test_logo(void)
 	CHECK(bad == 0u);
 	CHECK(white == S15V_HANDOVER_WHITE && faint == S15V_HANDOVER_FAINT);
 	/* a text screen before it leaves nothing behind */
-	fr_screen_text(&s, "Recovery");
-	fr_screen_line(&s, 8, FR_INK_TEXT, "waffle-boot v1.0.0");
-	fr_screen_status(&s, "USB", "waffle-boot v1.0.0");
+	fr_screen_text(&s, "RECOVERY");
+	(void)fr_screen_row(&s, 100, 21, FR_INK_TEXT, "waffle-boot v1.0.0");
+	fr_screen_soft(&s, 0, FR_INK_TEXT, "Back");
 	fr_screen_logo(&s);
 	rows_of(&s, fb);
 	CHECK(memcmp(fb, frame, sizeof fb) == 0);
 }
 
-/* Held mode's red title bar and its status bar, with the same title. */
-static void held_frame(const char *title)
-{
-	struct s15_frame f;
+/* ---- the same screen drawn by the boot menu's drawing layer ---- */
 
-	memset(&f, 0, sizeof f);
-	f.title = title;
-	f.fatal = true;
-	wb_display_init(&disp, fb);
-	s15_render_frame(&f, &wb_display_geometry, wb_display_draw(&disp));
+static uint16_t px[FR_SCREEN_H][FR_SCREEN_W];
+
+static void m_fill(void *ctx, uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t c)
+{
+	(void)ctx;
+	CHECK(x + w <= (int)FR_SCREEN_W && y + h <= (int)FR_SCREEN_H);
+	for (unsigned j = y; j < y + (unsigned)h && j < FR_SCREEN_H; j++)
+		for (unsigned i = x; i < x + (unsigned)w && i < FR_SCREEN_W; i++)
+			px[j][i] = c;
 }
 
-static void test_bars(void)
+static void m_blend(void *ctx, uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+		    const uint8_t *alpha, uint16_t c)
 {
-	static const char *const titles[] = { "Recovery", "waffle-boot", "Ig {Wq}~" };
-	const struct s15_geometry *g = &wb_display_geometry;
+	(void)ctx;
+	for (unsigned j = 0; j < h; j++)
+		for (unsigned i = 0; i < w; i++)
+			px[y + j][x + i] = ui_mix(px[y + j][x + i], c, alpha[j * w + i]);
+}
 
-	for (unsigned t = 0; t < ARRAY_LEN(titles); t++) {
-		struct fr_screen s;
-		unsigned bad = 0;
+static const struct s15_draw_ops m_base = { m_fill, NULL, NULL, NULL, NULL };
+static const struct ui_draw_ops m_ops = { &m_base, m_blend, NULL };
 
-		fr_screen_text(&s, titles[t]);
-		held_frame(titles[t]);
-		rows_of(&s, frame);
-		for (unsigned x = 0; x < 480u; x++) {
-			/* the title bar whole, and the rows under it */
-			for (unsigned y = 0; y < 33u; y++)
-				bad += at(frame, x, y) != at(fb, x, y);
-			/* the status bar where held mode draws no words */
-			for (unsigned y = 202; y < 222u; y++)
-				if (x >= 100u && x < 320u)
-					bad += at(frame, x, y) != at(fb, x, y);
+#define M_FULL 119		/* a cell's width that a hold fills */
+
+static uint16_t ink_of(const struct ui_palette *p, unsigned ink)
+{
+	const uint16_t c[FR_INK_COUNT] = { p->text, p->dim, p->acc, p->ok, p->danger };
+
+	return c[ink < FR_INK_COUNT ? ink : 0u];
+}
+
+/* A row's text and where its parts end up, read by draw.h's rules. */
+struct laid {
+	int left;		/* the end of what runs from the left */
+	int right;		/* the start of what ends at the right, or clear of it */
+	char plain[FR_ROW_MAX + 2u];
+};
+
+static size_t run_len(const char *t)
+{
+	size_t n = 0;
+
+	while ((unsigned char)t[n] >= FR_GLYPH_FIRST)
+		n++;
+	return n;
+}
+
+static void add_plain(struct laid *l, const char *t, size_t n)
+{
+	size_t k = strlen(l->plain);
+
+	for (size_t i = 0; i < n && k + 1u < sizeof l->plain; i++)
+		if (t[i] != ' ' || (k != 0u && l->plain[k - 1u] != ' '))
+			l->plain[k++] = t[i];
+	l->plain[k] = '\0';
+}
+
+/* g NULL: laid out only. */
+static void m_rich(struct ui_gfx *g, const struct ui_gfx *m, const struct ui_palette *p, int x,
+		   int cy, enum ui_face f, uint16_t c, const char *t, struct laid *l)
+{
+	bool right = false;
+
+	l->right = (int)FR_X_END + 6;
+	l->plain[0] = '\0';
+	while (*t != '\0') {
+		const char op[2] = { *t, '\0' };
+		const size_t n = run_len(t);
+
+		if (n != 0u) {
+			if (g != NULL)
+				(void)uv_text_at(g, x, cy, f, t, n, c);
+			x += ui_text_width(m, f, t, n);
+			add_plain(l, t, n);
+			t += n;
+			continue;
 		}
-		CHECK(bad == 0u);
+		t++;
+		if (strcmp(op, FR_C_INK) == 0) {
+			c = ink_of(p, (unsigned)*t++ - 1u);
+		} else if (strcmp(op, FR_C_SMALL) == 0) {
+			f = UI_FACE_SMALL_BOLD;
+		} else if (strcmp(op, FR_C_BODY) == 0) {
+			f = UI_FACE_BODY;
+		} else if (strcmp(op, FR_C_CHIP) == 0 || strcmp(op, FR_C_RING) == 0) {
+			const size_t k = run_len(t);
+			const int w = ui_text_width(m, UI_FACE_SMALL_BOLD, t, k) + 10;
+
+			if (g != NULL && strcmp(op, FR_C_CHIP) == 0)
+				ui_box(g, x, cy - 9, w, 18, 2, p->panel);
+			else if (g != NULL)
+				ui_frame(g, x, cy - 9, w, 18, 1, 2, c);
+			if (g != NULL)
+				(void)uv_text_at(g, x + 5, cy, UI_FACE_SMALL_BOLD, t, k, c);
+			add_plain(l, t, k);
+			t += k;
+			x += w;
+		} else if (strcmp(op, FR_C_ICON) == 0) {
+			const char i[2] = { *t++, '\0' };
+
+			if (g != NULL && strcmp(i, FR_I_DOT) == 0)
+				ui_box(g, x + 3, cy - 3, 6, 6, 1, c);
+			else if (g != NULL)
+				ui_icon(g, strcmp(i, FR_I_CHECK) == 0 ? UI_ICON_CHECK : UI_ICON_WARNING,
+					x, cy - 6, c);
+			x += 18;
+		} else if (strcmp(op, FR_C_TO) == 0) {
+			const int to = 4 * (unsigned char)*t++;
+
+			x += ui_text_width(m, f, " ", 1);
+			x = x > to ? x : to;
+			add_plain(l, " ", 1);
+		} else if (strcmp(op, FR_C_RIGHT) == 0) {
+			l->left = x;
+			right = true;
+			x = (int)FR_X_RIGHT - ui_text_width(m, f, t, run_len(t));
+			l->right = x;
+			add_plain(l, " ", 1);
+		}
 	}
-	/* The one style there is: solid red from side to side, the squares
-	 * in dark red over it, the first filled and the others outlined, and
-	 * the status bar flat from its first row to the bottom, edge to
-	 * edge. */
-	{
-		struct fr_screen s;
-		const unsigned mx = S15_MARK_X(g);
-		const unsigned my = (g->bar_h - S15_MARK_SIZE) / 2u;
-		const unsigned end = mx + S15_MARK_COUNT * S15_MARK_SIZE +
-				     (S15_MARK_COUNT - 1u) * S15_MARK_GAP;
-		unsigned bad = 0;
+	if (!right)
+		l->left = x;
+	if (l->plain[0] != '\0' && l->plain[strlen(l->plain) - 1u] == ' ')
+		l->plain[strlen(l->plain) - 1u] = '\0';
+}
 
-		fr_screen_text(&s, "");
-		CHECK(g->bar_h == 24u && S15_TEXT_W(g) == 383u && mx == 392u && my == 5u &&
-		      end == 480u - g->edge);
-		CHECK(S15_RED_DARK == 0xc1e6u);
-		for (unsigned x = 0; x < 480u; x++)
-			for (unsigned y = 0; y < g->bar_h; y++)
-				if (x < mx || x >= end || y < my || y >= my + S15_MARK_SIZE ||
-				    (x - mx) % (S15_MARK_SIZE + S15_MARK_GAP) >= S15_MARK_SIZE)
-					bad += fr_screen_pixel(&s, x, y) != S15_RED;
-		CHECK(bad == 0u);
-		for (unsigned i = 0; i < S15_MARK_COUNT; i++) {
-			const unsigned x = mx + i * (S15_MARK_SIZE + S15_MARK_GAP);
-			const uint16_t in = i == 0u ? S15_RED_DARK : S15_RED;
+static struct laid laid[FR_ROWS], laid_sheet[1u + FR_SHEET_ROWS];
 
-			CHECK(fr_screen_pixel(&s, x, my) == S15_RED_DARK);
-			CHECK(fr_screen_pixel(&s, x + 13u, my + 13u) == S15_RED_DARK);
-			CHECK(fr_screen_pixel(&s, x + 1u, my + 7u) == S15_RED_DARK);
-			CHECK(fr_screen_pixel(&s, x + 7u, my + 7u) == in);
-			CHECK(fr_screen_pixel(&s, x + 2u, my + 2u) == in);
-			CHECK(fr_screen_pixel(&s, x - 1u, my + 7u) == S15_RED);
+static int sheet_top(const struct fr_screen *s)
+{
+	return 198 - 6 - (s->sheet > 3u ? 149 : 128);
+}
+
+/* The screen into px, its texts laid out into laid and laid_sheet. */
+static void model(const struct fr_screen *s, bool draw)
+{
+	const struct ui_palette lit = *ui_palette(UI_SCHEME_AMBER);
+	struct ui_palette p = lit;
+	struct ui_gfx gg, *g = draw ? &gg : NULL;
+
+	ui_gfx_init(&gg, &m_ops, (int)FR_SCREEN_W, (int)FR_SCREEN_H);
+	ui_gfx_set_size(&gg, UI_SIZE_LARGE);
+	if (s->sheet != 0u) {
+		uv_fade(&p, 0x0000u, 150u);
+		p.bg = lit.bg;
+	}
+	if (draw) {
+		struct ui_palette h = p;
+
+		ui_fill(g, 0, 0, (int)FR_SCREEN_W, (int)FR_SCREEN_H, lit.bg);
+		h.dim = p.danger;	/* recovery's heading is in red */
+		uv_heading(g, &h, s->head, 0, (int)FR_HEAD_H);
+	}
+	for (unsigned i = 0; i < s->nrows; i++) {
+		const struct fr_row *r = &s->row[i];
+		const int cy = r->y + r->h / 2;
+		const bool shown = s->sheet == 0u || r->y + r->h <= sheet_top(s);
+
+		if (draw)
+			ui_clip(g, 0, r->y, (int)FR_X_END, r->h);
+		m_rich(shown ? g : NULL, &gg, &p, (int)FR_X_TEXT, cy, UI_FACE_BODY,
+		       ink_of(&p, r->ink), r->text, &laid[i]);
+		if (draw && shown && s->bar_row == i + 1u) {
+			ui_box(g, 200, cy - 4, 210, 8, 1, p.faint);
+			ui_box(g, 200, cy - 4, 210 * s->bar_pm / 1000, 8, 1, p.acc);
 		}
-		bad = 0;
-		for (unsigned x = 0; x < 480u; x++) {
-			bad += fr_screen_pixel(&s, x, 201) != S15_BLACK;
-			for (unsigned y = g->status_y; y < 222u; y++)
-				bad += fr_screen_pixel(&s, x, y) != S15_STATUS_BG;
+	}
+	if (draw) {
+		ui_clip_clear(g);
+		ui_fill(g, 0, 198, 480, 24, lit.panel);
+	}
+	for (int k = 0; k < 4 && draw; k++) {
+		const int full = s->sheet != 0u && s->hold_cell == k ? M_FULL * s->hold_pm / 1000 : 0;
+		const char *t = s->soft[k];
+
+		if (k != 0)
+			ui_fill(g, 120 * k, 203, 1, 14, lit.line);
+		ui_clip(g, 120 * k + 2, 198, 116, 24);
+		uv_text_center(g, 120 * k, 120 * k + 120, 211, UI_FACE_SMALL_BOLD, t, strlen(t),
+			       ink_of(&lit, s->soft_ink[k]));
+		if (full != 0) {
+			ui_clip(g, 120 * k + 1, 198, full, 24);
+			ui_fill(g, 120 * k + 1, 198, full, 24, lit.danger);
+			uv_text_center(g, 120 * k, 120 * k + 120, 211, UI_FACE_SMALL_BOLD, t, strlen(t),
+				       uv_ink_on(lit.danger));
 		}
-		CHECK(bad == 0u);
+		ui_clip_clear(g);
+	}
+	if (s->sheet != 0u) {
+		const int y = sheet_top(s), h = 192 - y;
+		const char keep[] = "Keep holding to confirm.";
+
+		if (draw) {
+			ui_box(g, 20, y, 440, h, 2, lit.bg);
+			ui_frame(g, 20, y, 440, h, 2, 2, lit.danger);
+			ui_icon(g, UI_ICON_WARNING, 40, y + 18, lit.danger);
+			ui_box(g, 40, 150, 400, 10, 2, lit.faint);
+			ui_box(g, 40, 150, 400 * s->hold_pm / 1000, 10, 2, lit.danger);
+			uv_text_center(g, 20, 460, 174, UI_FACE_SMALL_BOLD, keep, strlen(keep), lit.dim);
+		}
+		m_rich(g, &gg, &lit, 62, y + 24, UI_FACE_BODY, lit.text, s->sheet_title,
+		       &laid_sheet[0]);
+		for (unsigned i = 0; i + 1u < s->sheet; i++)
+			m_rich(g, &gg, &lit, 62, y + 47 + 21 * (int)i, UI_FACE_SMALL_BOLD,
+			       ink_of(&lit, s->sheet_ink[i]), s->sheet_text[i], &laid_sheet[1u + i]);
 	}
 }
 
-/* Body rows: the front's inks drawn as held mode's styles draw text, on
- * held mode's rows, 9 pixels below the title bar, with 56 glyphs a row. */
-static void test_rows(void)
-{
-	struct s15_geometry front_rows = wb_display_geometry;
-	static const struct {
-		enum fr_ink ink;
-		enum s15_style style;
-	} map[] = {
-		{ FR_INK_TEXT, S15_ST_TEXT }, { FR_INK_DIM, S15_ST_DIM },
-		{ FR_INK_HEAD, S15_ST_HEAD },
-	};
-	static const char text[] =
-		"Slot 1  waffle-boot v1.0.0  good  running, selected! 0123456789";
-	static const char longer[] =
-		"0123456789012345678901234567890123456789012345678901234567890123456789";
-	struct fr_screen s;
-	unsigned bad = 0;
-
-	CHECK(front_rows.top == 33u && front_rows.pitch == 19u);
-	fr_screen_text(&s, "Recovery");
-	for (unsigned i = 0; i < FR_LINES; i++) {
-		char cut[FR_COLS + 1];
-
-		memcpy(cut, text + i, FR_COLS);
-		cut[FR_COLS] = '\0';
-		fr_screen_line(&s, i, map[i % 3u].ink, cut);
-	}
-	wb_display_init(&disp, fb);
-	for (unsigned i = 0; i < FR_LINES; i++)
-		s15_render_row(&front_rows, wb_display_draw(&disp), i,
-			       map[i % 3u].style, text + i, strlen(text + i));
-	rows_of(&s, frame);
-	for (unsigned x = 0; x < 480u; x++)
-		for (unsigned y = 24; y < 202u; y++)
-			bad += at(frame, x, y) != at(fb, x, y);
-	CHECK(bad == 0u);
-	fr_screen_line(&s, 0, FR_INK_TEXT, longer);
-	CHECK(strlen(s.line[0]) == FR_LINE_MAX);	/* cut to 64 */
-
-	/* ok, warn and error: the glyph's strokes in green, amber, red. */
-	fr_screen_text(&s, "");
-	fr_screen_line(&s, 2, FR_INK_OK, "#");
-	fr_screen_line(&s, 3, FR_INK_WARN, "#");
-	fr_screen_line(&s, 4, FR_INK_ERROR, "#");
-	{
-		unsigned g = 0, a = 0, r = 0;
-
-		for (unsigned x = 16; x < 24u; x++)
-			for (unsigned y = 0; y < 16u; y++) {
-				g += fr_screen_pixel(&s, x, 33u + 2u * 19u + y) == S15_GREEN;
-				a += fr_screen_pixel(&s, x, 33u + 3u * 19u + y) == S15_AMBER;
-				r += fr_screen_pixel(&s, x, 33u + 4u * 19u + y) == S15_RED;
-			}
-		CHECK(g != 0u && g == a && a == r);
-	}
-}
-
-/* The window rows: screen column 479 - r top down, black past 222. */
-static void test_window(void)
-{
-	struct fr_screen s;
-	unsigned bad = 0;
-
-	fr_screen_text(&s, "Recovery");
-	fr_screen_line(&s, 0, FR_INK_TEXT, "Slot 1");
-	fr_screen_status(&s, "USB", "front 1");
-	rows_of(&s, frame);
-	for (unsigned r = 0; r < FR_PANEL_ROWS; r++)
-		for (unsigned c = 0; c < FR_PANEL_COLS; c++) {
-			const uint8_t *p = frame + (size_t)r * FR_PANEL_ROW_BYTES + 2u * c;
-			uint16_t want = c < FR_PANEL_VISIBLE ? fr_screen_pixel(&s, 479u - r, c) : 0u;
-
-			bad += (uint16_t)(p[0] << 8 | p[1]) != want;
-		}
-	CHECK(bad == 0u);
-	CHECK(fr_screen_pixel(&s, 480, 0) == 0u && fr_screen_pixel(&s, 0, 222) == 0u);
-}
-
-/* A whole painted frame against fr_screen_pixel(), pixel by pixel. */
-static unsigned row_misses(const struct fr_screen *s)
+/* A whole painted frame, left in frame, against the model's: how many
+ * pixels differ, and any past the visible columns that is not black. */
+static unsigned misses(const struct fr_screen *s)
 {
 	unsigned bad = 0;
 
 	rows_of(s, frame);
-	for (unsigned r = 0; r < FR_PANEL_ROWS; r++)
-		for (unsigned c = 0; c < FR_PANEL_COLS; c++) {
-			const uint8_t *p = frame + (size_t)r * FR_PANEL_ROW_BYTES + 2u * c;
-			uint16_t want = c < FR_PANEL_VISIBLE ? fr_screen_pixel(s, 479u - r, c) : 0u;
-
-			bad += (uint16_t)(p[0] << 8 | p[1]) != want;
-		}
+	model(s, true);
+	for (unsigned x = 0; x < FR_SCREEN_W; x++)
+		for (unsigned y = 0; y < FR_PANEL_COLS; y++)
+			bad += at(frame, x, y) != (y < FR_SCREEN_H ? px[y][x] : 0u);
 	return bad;
 }
 
-/* Every screen the front draws, row by row as the panel gets it, against
- * the pixel at a time: the logo, the text screen with full and empty texts,
- * texts with no end inside their fields, and the bar at its edges. */
-static void test_rows_match_pixels(void)
+/* Rows with every kind of part, at the edges and past them, a sheet with
+ * up to three rows, and the bars at their ends. */
+static void test_parts(void)
 {
-	static const char wide[] =
-		"Ig {Wq}~ 0123456789 abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOP";
-	static const struct {
-		uint8_t col, cols, pct;
-	} bars[] = {
-		{ 0, 40, 0 }, { 0, 40, 1 }, { 0, 40, 50 }, { 10, 20, 99 }, { 0, 56, 100 },
-		{ 50, 40, 150 }, { 55, 1, 70 }, { 56, 4, 50 }, { 3, 0, 50 },
+	static const char *const texts[] = {
+		"Slot 1" FR_C_SMALL FR_C_TO "\x13" FR_C_CHIP "WB" FR_C_END FR_C_TO "\x1e" "v0.9.36"
+		FR_C_TO "\x2f" FR_C_INK FR_A_OK FR_C_RING "checked" FR_C_END " " FR_C_INK FR_A_ACC
+		FR_C_RING "running" FR_C_END,
+		FR_C_ICON FR_I_WARNING "Ig {Wq}~ fi (\x7f) 0123456789",
+		FR_C_ICON FR_I_CHECK "Done" FR_C_SMALL FR_C_RIGHT "at the right",
+		FR_C_ICON FR_I_DOT "Writing Slot 2" FR_C_SMALL FR_C_RIGHT "42%",
+		"WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+		FR_C_SMALL "gjpqy|_ gjpqy|_ gjpqy|_",
+		"", " ",
+		FR_C_CHIP "no end",
 	};
-	struct fr_screen s;
+	static const uint16_t pms[] = { 0, 1, 5, 14, 333, 500, 987, 999, 1000 };
+	struct fr_screen s, t;
 
 	fr_screen_logo(&s);
-	CHECK(row_misses(&s) == 0u);
-
-	fr_screen_text(&s, wide);
-	for (unsigned i = 0; i < FR_LINES; i++)
-		fr_screen_line(&s, i, (enum fr_ink)(i % 7u), wide + i);
-	fr_screen_status(&s, wide, wide + 5);
-	CHECK(row_misses(&s) == 0u);
-
-	fr_screen_text(&s, "");
-	CHECK(row_misses(&s) == 0u);
-	fr_screen_text(&s, NULL);
-	fr_screen_line(&s, 8, FR_INK_ERROR, "\x01\x7f\xff");
-	fr_screen_status(&s, "USB", NULL);
-	CHECK(row_misses(&s) == 0u);
-
-	/* fields full to their last byte */
-	fr_screen_text(&s, "");
-	memset(s.title, 'W', sizeof s.title);
-	memset(s.line, 'M', sizeof s.line);
-	memset(s.status_left, 'L', sizeof s.status_left);
-	memset(s.status_right, 'R', sizeof s.status_right);
-	CHECK(row_misses(&s) == 0u);
-	s.kind = FR_SCREEN_LOGO;
-	CHECK(row_misses(&s) == 0u);
-
-	for (unsigned b = 0; b < ARRAY_LEN(bars); b++) {
-		fr_screen_text(&s, "Recovery");
-		fr_screen_line(&s, 5, FR_INK_TEXT, "Writing slot 2");
-		fr_screen_line(&s, 6, FR_INK_TEXT, wide);
-		fr_screen_status(&s, "USB", "v1.0.10 F16");
-		s.bar_line = b % 2u == 0u ? 6 : 8;
-		s.bar_col = bars[b].col;
-		s.bar_cols = bars[b].cols;
-		s.bar_pm = (uint16_t)(bars[b].pct * 10u);
-		CHECK(row_misses(&s) == 0u);
-		s.bar_pm = (uint16_t)(bars[b].pct * 10u + 7u);
-		CHECK(row_misses(&s) == 0u);
-	}
-}
-
-/* The status texts: the left from x 8 in amber, the right ending at
- * x 472 in gray, on the bar. */
-static void test_status(void)
-{
-	struct fr_screen s;
-	unsigned left = 0, right = 0, past = 0;
-
-	fr_screen_text(&s, "Recovery");
-	fr_screen_status(&s, "USB", "front 1");
-	for (unsigned y = 205; y < 221u; y++)
-		for (unsigned x = 0; x < 480u; x++) {
-			uint16_t p = fr_screen_pixel(&s, x, y);
-
-			if (x >= 8u && x < 32u)
-				left += p == S15_AMBER;
-			else if (x >= 472u - 7u * 8u && x < 472u)
-				right += p == S15_DIM;
-			else
-				past += p == S15_AMBER || p == S15_DIM;
+	rows_of(&s, frame);
+	for (unsigned i = 0; i < ARRAY_LEN(pms); i++) {
+		fr_screen_text(&s, i % 2u != 0u ? "RECOVERY" : "RECOVERY: BOOT SLOT");
+		for (unsigned k = 0; k < FR_ROWS; k++) {
+			CHECK(fr_screen_row(&s, 24u + 18u * k, 18u + (k & 1u), (enum fr_ink)(k % 5u),
+					    texts[(k + i) % ARRAY_LEN(texts)]) == true);
+			if ((k + i) % ARRAY_LEN(texts) == 3u)
+				fr_screen_bar(&s, pms[i]);
 		}
-	CHECK(left != 0u && right != 0u && past == 0u);
-	/* 'U' at x 8: its left stem from row 2 of the glyph */
-	CHECK(fr_screen_pixel(&s, 8, 207) == S15_AMBER);
+		CHECK(!fr_screen_row(&s, 200, 10, FR_INK_TEXT, "one too many"));
+		for (unsigned k = 0; k < 4u; k++)
+			fr_screen_soft(&s, k, (enum fr_ink)((k + i) % 5u),
+				       k == i % 5u ? "" : k == 0u ? "Set boot slot" : "WWWWWWWWWWWWWWW");
+		/* rows one pixel over the next one's band: painted in order, cut
+		 * to their own */
+		for (unsigned k = 0; k < FR_ROWS; k++)
+			s.row[k].h = 18;
+		CHECK(misses(&s) == 0u);
+		fr_screen_sheet(&s, i, pms[i], "Try Slot 2 once?");
+		CHECK(misses(&s) == 0u);
+		for (unsigned k = 0; k < FR_SHEET_ROWS + 1u; k++) {
+			fr_screen_sheet_row(&s, (enum fr_ink)((k + i) % 5u),
+					    "If it fails, switch off and on: Slot 1 boots.");
+			CHECK(s.sheet == (k < FR_SHEET_ROWS ? k + 2u : FR_SHEET_ROWS + 1u));
+			CHECK(misses(&s) == 0u);
+		}
+	}
+	/* a repaint over another screen gives the same frame, whatever
+	 * changed: nothing, a bar, a row, a label, a hold, the sheet */
+	fr_screen_text(&s, "RECOVERY");
+	(void)fr_screen_row(&s, 76, 21, FR_INK_TEXT, texts[3]);
+	fr_screen_bar(&s, 500);
+	(void)fr_screen_row(&s, 97, 21, FR_INK_DIM, "one");
+	fr_screen_soft(&s, 0, FR_INK_TEXT, "Back");
+	rows_of(&s, inc);
+	for (unsigned i = 0; i < 14u; i++) {
+		t = s;
+		switch (i) {
+		case 1: fr_screen_text(&s, "RECOVERY: BOOT SLOT"); break;
+		case 2: s.bar_pm = 504; break;
+		case 3: s.bar_row = 0; break;
+		case 4: memcpy(s.row[0].text, "two", 4); s.nrows = 1; break;
+		case 5: s.row[0].ink = FR_INK_ERROR; break;
+		case 6: fr_screen_soft(&s, 0, FR_INK_ACC, "Back"); break;
+		case 7: fr_screen_soft(&s, 3, FR_INK_TEXT, "Boot slot"); break;
+		case 8: fr_screen_sheet(&s, 1, 10, "Try Slot 2 once?"); break;
+		case 9: s.hold_pm = 520; break;
+		case 10: s.hold_pm = 500; break;
+		case 11: fr_screen_sheet_row(&s, FR_INK_ACC, "more"); break;
+		case 12: s.hold_cell = 2; break;
+		case 13: s.sheet = 0; break;
+		default: break;
+		}
+		fr_paint_rows(inc, &s, &t);
+		rows_of(&s, frame);
+		CHECK(memcmp(inc, frame, sizeof frame) == 0);
+	}
+	fr_screen_logo(&t);
+	rows_of(&t, inc);
+	fr_paint_rows(inc, &s, &t);
+	CHECK(memcmp(inc, frame, sizeof frame) == 0);
+	memset(inc, 0x5A, sizeof inc);
+	fr_paint_rows(inc, &s, NULL);
+	CHECK(memcmp(inc, frame, sizeof frame) == 0);
 }
 
-/* A progress bar on one row: outline and fill as the install screen's. */
-static void test_bar(void)
+/* A text longer than its field is cut to it, with its NUL. */
+static void test_fields(void)
 {
 	struct fr_screen s;
-	unsigned x0 = 16u + 4u * 8u, w = 20u * 8u, y = 33u + 6u * 19u;
-	unsigned fill = (w - 4u) * 50u / 100u;
+	char w[200];
 
-	fr_screen_text(&s, "Recovery");
-	fr_screen_line(&s, 6, FR_INK_TEXT, "Write ####");
-	s.bar_line = 6;
-	s.bar_col = 4;
-	s.bar_cols = 20;
-	s.bar_pm = 500;
-	CHECK(fr_screen_pixel(&s, x0, y + 3u) == S15_AMBER);
-	CHECK(fr_screen_pixel(&s, x0 + w - 1u, y + 8u) == S15_AMBER);
-	CHECK(fr_screen_pixel(&s, x0 + w, y + 8u) == 0u);	/* the line's end */
-	CHECK(fr_screen_pixel(&s, x0 + 1u, y + 8u) == 0u);
-	CHECK(fr_screen_pixel(&s, x0 + 2u, y + 8u) == S15_AMBER);
-	CHECK(fr_screen_pixel(&s, x0 + 2u + fill - 1u, y + 8u) == S15_AMBER);
-	CHECK(fr_screen_pixel(&s, x0 + 2u + fill, y + 8u) == 0u);
-	CHECK(fr_screen_pixel(&s, x0 + 5u, y + 2u) == 0u);
-	CHECK(fr_screen_pixel(&s, x0 + 5u, y + 12u) == S15_AMBER);
-	CHECK(fr_screen_pixel(&s, x0 + 5u, y + 13u) == 0u);
-	s.bar_pm = 1000;
-	CHECK(fr_screen_pixel(&s, x0 + w - 3u, y + 8u) == S15_AMBER);
-	s.bar_pm = 0;
-	CHECK(fr_screen_pixel(&s, x0 + 2u, y + 8u) == 0u);
-	/* the text left of the bar stays */
-	{
-		unsigned n = 0;
-
-		for (unsigned x = 16; x < x0; x++)
-			for (unsigned dy = 0; dy < 16u; dy++)
-				n += fr_screen_pixel(&s, x, y + dy) == S15_TEXT;
-		CHECK(n != 0u);
-	}
+	memset(w, 'W', sizeof w - 1u);
+	w[sizeof w - 1u] = '\0';
+	fr_screen_text(&s, w);
+	(void)fr_screen_row(&s, 30, 20, FR_INK_TEXT, w);
+	fr_screen_soft(&s, 2, FR_INK_TEXT, w);
+	fr_screen_sheet(&s, 2, 5000, w);
+	fr_screen_sheet_row(&s, FR_INK_TEXT, w);
+	CHECK(strlen(s.head) == FR_HEAD_MAX && strlen(s.row[0].text) == FR_ROW_MAX);
+	CHECK(strlen(s.soft[2]) == FR_SOFT_MAX && strlen(s.sheet_title) == FR_SHEET_MAX);
+	CHECK(strlen(s.sheet_text[0]) == FR_SHEET_MAX && s.hold_pm == 1000u);
+	/* drawn and cut at the edges */
+	rows_of(&s, frame);
+	for (unsigned y = 30; y < 50u; y++)
+		for (unsigned x = FR_X_END; x < FR_SCREEN_W; x++)
+			CHECK(at(frame, x, y) == 0u);
 }
 
 /* ---- Recovery's screen (src/front/recovery/screen.c, S-15.151) ---- */
@@ -421,12 +484,17 @@ static struct fr_rec_status rst;
 static struct fr_proto rp;
 static struct fr_screen rs;
 static const struct fr_ui *rui;		/* the screen with keys; NULL: the main one */
-static const char *rows[FR_LINES + 1u];
+
+/* The screen as it reads: its heading, its rows, its sheet's, and each soft
+ * key as "M2 Try once"; a sheet covers the rows it leaves out. */
+#define MAX_ROWS (1u + FR_ROWS + 2u + FR_SHEET_ROWS + 4u)
+static const char *rows[MAX_ROWS];
+static unsigned nrows;
+static char soft_text[4][3u + FR_SOFT_MAX + 1u];
 
 static const uint16_t v_a[4] = { 1, 2, 3, 0 }, v_b[4] = { 1, 3, 0, 0 };
-static const char *want_status = "v1.2.3 F24";	/* the running image's, v_a */
+static const char *want_foot = "v1.2.3 F25";	/* the running image's, v_a */
 static bool paint_check = true;		/* rec_draw() checks the painter */
-static bool clip_ok;			/* a slot line may lose parts at the clip */
 static struct fr_screen rs_prev;	/* the screen inc holds */
 static bool prev_ok;
 static unsigned sampled;
@@ -456,121 +524,23 @@ static void rec_base(void)
 	rp.st = &rst;
 	rp.phase = FR_PH_IDLE;
 	rp.w.target = FR_NO_SLOT;
-	want_status = "v1.2.3 F24";
+	want_foot = "v1.2.3 F25";
 }
 
-/* The x a body row's parts end at, as front/display/draw.c lays them out with no
- * clip; *drawn: what the painter draws of it, at most FR_CLIP_X. */
-static unsigned row_end(const char *t, unsigned *drawn)
-{
-	unsigned x = 16u;
-	bool title = false, clipped = false;
-	size_t i = 0;
-
-	*drawn = x;
-	while (t[i] != '\0') {
-		const unsigned char b = (unsigned char)t[i++];
-		unsigned w = 0, right;
-
-		if (b == 0x01u) {
-			i += t[i] != '\0';
-			continue;
-		}
-		if (b == 0x04u || b == 0x06u || b == 0x07u) {
-			title = b == 0x06u ? true : b == 0x07u ? false : title;
-			continue;
-		}
-		if (b == 0x02u) {
-			i += t[i] != '\0';
-			w = 8u;
-			right = x + 10u;
-		} else if (b == 0x03u || b == 0x05u) {
-			if (b == 0x05u)
-				i += t[i] != '\0';
-			w = 8u;
-			while (t[i] != '\0' && t[i] != '\x04') {
-				w += 8u;
-				i++;
-			}
-			i += t[i] != '\0';
-			right = x + w;
-		} else {
-			w = title ? 10u : 8u;
-			right = x + w;
-		}
-		if (right > FR_CLIP_X)
-			clipped = true;
-		if (!clipped)
-			*drawn = right;
-		x += w;
-	}
-	return x;
-}
-
-/* A body row as it reads on the screen: the control bytes out, and
- * nothing past the clip (front/display/draw.h). */
-static void plain(char *t)
-{
-	char out[FR_LINE_MAX + 1];
-	unsigned x = 16u;
-	bool title = false;
-	size_t i = 0, n = 0;
-
-	while (t[i] != '\0') {
-		const unsigned char b = (unsigned char)t[i++];
-
-		if (b == 0x01u) {
-			i += t[i] != '\0';
-			continue;
-		}
-		if (b == 0x04u || b == 0x06u || b == 0x07u) {
-			title = b == 0x06u ? true : b == 0x07u ? false : title;
-			continue;
-		}
-		if (b == 0x02u) {
-			if (t[i] == '\0' || x + 10u > FR_CLIP_X)
-				break;
-			out[n++] = t[i++];
-			x += 8u;
-		} else if (b == 0x03u || b == 0x05u) {
-			size_t j;
-
-			if (b == 0x05u)
-				i += t[i] != '\0';
-			j = i;
-			while (t[j] != '\0' && t[j] != '\x04')
-				j++;
-			if (x + 8u * (unsigned)(j - i) + 8u > FR_CLIP_X)
-				break;
-			memcpy(out + n, t + i, j - i);
-			n += j - i;
-			x += 8u * (unsigned)(j - i) + 8u;
-			i = j + (t[j] != '\0');
-		} else {
-			if (x + (title ? 10u : 8u) > FR_CLIP_X)
-				break;
-			out[n++] = (char)b;
-			x += title ? 10u : 8u;
-		}
-	}
-	out[n] = '\0';
-	strcpy(t, out);
-}
-
-/* The screen; rows[0] is the title, then the body rows. Every row whole:
- * shorter than FR_COLS, so that nothing was cut, and naming no tool or
- * command of the host. */
+/* The screen drawn, and what holds of every one: each text whole, no row
+ * over another or over the soft keys, a text at the right clear of what is
+ * left of it, no tool or command of the host named, and the running
+ * image's version and the front's at the bottom right. */
 static void rec_draw(bool usb)
 {
 	static const char *const never[] = { "wbrecover", "tool", "command", "python", ".py",
 					     "--", "run ", "type ", "enter " };
+	unsigned under = FR_HEAD_H;
 
 	fr_rec_screen(&rs, &rst, &rp, usb, rui);
 	CHECK(rs.kind == FR_SCREEN_TEXT);
-	/* the painter's frame against the model, and a repaint over the last
-	 * screen drawn against a whole paint */
 	if (paint_check || ++sampled % 31u == 0u) {
-		CHECK(row_misses(&rs) == 0u);
+		CHECK(misses(&rs) == 0u);
 		if (prev_ok) {
 			fr_paint_rows(inc, &rs, &rs_prev);
 			CHECK(memcmp(inc, frame, sizeof inc) == 0);
@@ -579,41 +549,69 @@ static void rec_draw(bool usb)
 		}
 		rs_prev = rs;
 		prev_ok = true;
+	} else {
+		model(&rs, false);
 	}
-	/* every row whole, nothing lost at the clip but a slot line's last
-	 * parts where allowed */
-	for (unsigned i = 0; i < FR_LINES; i++) {
-		unsigned drawn, end = row_end(rs.line[i], &drawn);
+	nrows = 0;
+	rows[nrows++] = rs.head;
+	CHECK(FR_X_TEXT + fr_text_width(&fr_font_small, rs.head) + 40u < FR_X_RIGHT);
+	CHECK(rs.nrows >= 3u && rs.nrows <= FR_ROWS);
+	for (unsigned i = 0; i < rs.nrows; i++) {
+		const struct fr_row *r = &rs.row[i];
 
-		CHECK(strlen(rs.line[i]) < FR_LINE_MAX);
-		CHECK(end <= FR_CLIP_X || (clip_ok && i < 2u));
-		CHECK(drawn <= FR_CLIP_X);
-		plain(rs.line[i]);
+		CHECK(strlen(r->text) < FR_ROW_MAX);
+		CHECK(r->y >= under && r->y + r->h <= FR_BAR_Y);
+		under = r->y + r->h;
+		CHECK(laid[i].left <= (int)FR_X_END && laid[i].left + 6 <= laid[i].right);
+		if (rs.bar_row == i + 1u)
+			CHECK(laid[i].left + 6 <= (int)FR_X_BAR &&
+			      laid[i].right >= (int)(FR_X_BAR + FR_BAR_W) + 4);
+		/* what a sheet leaves out reads on it, or is read before */
+		if (rs.sheet == 0u || r->y + r->h <= sheet_top(&rs))
+			rows[nrows++] = laid[i].plain;
 	}
-	rows[0] = rs.title;
-	for (unsigned i = 0; i < FR_LINES; i++)
-		rows[i + 1u] = rs.line[i];
-	for (unsigned i = 0; i <= FR_LINES; i++) {
-		CHECK(strlen(rows[i]) <= FR_COLS);
+	if (rs.sheet != 0u) {
+		for (unsigned i = 0; i < rs.sheet; i++) {
+			CHECK(laid_sheet[i].left <= 452);
+			rows[nrows++] = laid_sheet[i].plain;
+		}
+		CHECK(strlen(rs.sheet_title) < FR_SHEET_MAX);
+		for (unsigned i = 0; i + 1u < rs.sheet; i++)
+			CHECK(strlen(rs.sheet_text[i]) < FR_SHEET_MAX);
+		rows[nrows++] = "Keep holding to confirm.";
+	}
+	for (unsigned k = 0; k < 4u; k++) {
+		CHECK(strlen(rs.soft[k]) < FR_SOFT_MAX);
+		CHECK(fr_text_width(&fr_font_small, rs.soft[k]) <= 104u);
+		if (rs.soft[k][0] == '\0')
+			continue;
+		strcpy(soft_text[k], "M1 ");
+		soft_text[k][1] = (char)('1' + k);
+		strcat(soft_text[k], rs.soft[k]);
+		rows[nrows++] = soft_text[k];
+	}
+	for (unsigned i = 0; i < nrows; i++)
 		for (unsigned w = 0; w < ARRAY_LEN(never); w++)
 			CHECK(!s15t_word_in(rows[i], never[w], NULL));
+	{
+		const char *f = laid[rs.nrows - 1u].plain;
+		const char *want = rst.own_desc ? want_foot : "F25";
+
+		CHECK(rs.row[rs.nrows - 1u].y == 181u);
+		CHECK(strlen(f) >= strlen(want) && strcmp(f + strlen(f) - strlen(want), want) == 0);
+		CHECK((strstr(f, "USB ") != NULL) == usb);
 	}
-	/* the status bar: the running image's version and the front's, and
-	 * no key hint */
-	CHECK(strcmp(rs.status_right, rst.own_desc ? want_status : "F24") == 0);
-	CHECK(FR_FRONT_VERSION == 24u);
-	CHECK(strcmp(rs.status_left, usb ? "USB" : "") == 0);
 }
 
 static bool has(const char *token, const char *const *values)
 {
-	return s15t_match_named(token, rows, FR_LINES + 1u, values);
+	return s15t_match_named(token, rows, nrows, values);
 }
 
 /* A row with every one of the words (alternatives split by '|'). */
 static bool row_with(const char *const *words)
 {
-	for (unsigned i = 0; i <= FR_LINES; i++) {
+	for (unsigned i = 0; i < nrows; i++) {
 		bool all = true;
 
 		for (unsigned w = 0; words[w] != NULL && all; w++) {
@@ -639,7 +637,7 @@ static bool row_with(const char *const *words)
 
 static bool anywhere(const char *word)
 {
-	for (unsigned i = 0; i <= FR_LINES; i++)
+	for (unsigned i = 0; i < nrows; i++)
 		if (s15t_word_in(rows[i], word, NULL))
 			return true;
 	return false;
@@ -648,10 +646,46 @@ static bool anywhere(const char *word)
 /* A row holding this text as it stands. */
 static bool shows(const char *text)
 {
-	for (unsigned i = 0; i <= FR_LINES; i++)
+	for (unsigned i = 0; i < nrows; i++)
 		if (strstr(rows[i], text) != NULL)
 			return true;
 	return false;
+}
+
+/* A row that is this text and nothing more. */
+static bool line_is(const char *text)
+{
+	for (unsigned i = 0; i < nrows; i++)
+		if (strcmp(rows[i], text) == 0)
+			return true;
+	return false;
+}
+
+/* The soft keys, M1 to M4, as "Back|Try once||". */
+static bool soft_is(const char *want)
+{
+	char t[4u * (FR_SOFT_MAX + 1u) + 1u] = "";
+
+	for (unsigned k = 0; k < 4u; k++) {
+		strcat(t, rs.soft[k]);
+		if (k < 3u)
+			strcat(t, "|");
+	}
+	return strcmp(t, want) == 0;
+}
+
+/* The rows between the slots' and the bottom one, with '|' between. */
+static const char *body(void)
+{
+	static char t[512];
+
+	t[0] = '\0';
+	for (unsigned i = 2; i + 1u < rs.nrows; i++) {
+		if (t[0] != '\0')
+			strcat(t, "|");
+		strcat(t, laid[i].plain);
+	}
+	return t;
 }
 
 /* A failure, and that the unit starts as before. S-15.151's
@@ -673,15 +707,13 @@ static void test_rec_idle(void)
 
 	rec_base();
 	rec_draw(false);
-	CHECK(strcmp(rs.title, "Recovery") == 0);
+	CHECK(strcmp(rs.head, "RECOVERY") == 0);
 	CHECK(has("chord:recovery", NULL));
 	/* with no computer: how to write an image, and the way to the slot
 	 * menu; no target yet, as no write can come */
-	CHECK(rs.line[2][0] == '\0' && rs.line[4][0] == '\0');
-	CHECK(strcmp(rs.line[3], "Connect a computer to write") == 0);
-	CHECK(strcmp(rs.line[5], "1  Change the boot slot (optional)") == 0);
+	CHECK(strcmp(body(), "Connect a computer to write an image.") == 0);
+	CHECK(soft_is("|||Boot slot") && rs.soft_ink[3] == FR_INK_TEXT);
 	CHECK(has("recovery:menu", NULL) && has("recovery:computer", NULL));
-	CHECK(rs.status_left[0] == '\0');
 	CHECK(has("recovery:slot:good", s1) && has("recovery:slot:good", s2));
 	CHECK(!has("recovery:slot:bad", s1) && !has("recovery:slot:bad", s2));
 	CHECK(has("recovery:version", ver1) && has("recovery:version", ver2));
@@ -693,9 +725,8 @@ static void test_rec_idle(void)
 	/* connected: the slot a write replaces */
 	rec_draw(true);
 	CHECK(has("recovery:target", n2) && !has("recovery:target", n1));
-	CHECK(strcmp(rs.line[3], "Connected: the computer writes slot 2") == 0);
-	CHECK(strcmp(rs.line[5], "1  Change the boot slot (optional)") == 0);
-	CHECK(strcmp(rs.status_left, "USB") == 0);
+	CHECK(strcmp(body(), "Connected: the computer writes Slot 2.") == 0);
+	CHECK(soft_is("|||Boot slot"));
 
 	/* slot 2 selected and running */
 	rec_base();
@@ -717,28 +748,25 @@ static void test_rec_idle(void)
 	CHECK(!has("recovery:version", ver2));
 }
 
-/* The longest version S-10c.055 writes, in both slots: the slot lines
- * keep their name, kind, version and state, and lose what does not fit at
- * the clip, never wrapping. The longest version of a real build, with
- * every chip, fits whole. */
+/* The longest version of a real build, with every chip, fits whole; one no
+ * build has, the longest S-10c.055 writes, is left out where it would push
+ * a chip off the row, and never cut. */
 static void test_rec_long_version(void)
 {
 	static const uint16_t vmax[4] = { 65535, 65535, 65535, 65535 };
 	static const uint16_t vte[4] = { 1000, 0, 20, 3 };
-	static const char *const ver1[] = { "slot", "1", "version", "65535.65535.65535+65535", NULL };
 	static const char *const ver2[] = { "slot", "2", "version", "1000.0.20+3", NULL };
 
 	rec_base();
 	memcpy(rst.slot[0].desc.bl_version, vmax, sizeof vmax);
 	memcpy(rst.slot[1].desc.bl_version, vmax, sizeof vmax);
-	clip_ok = true;
-	rec_draw(false);
-	clip_ok = false;
-	CHECK(has("recovery:version", ver1));
+	memcpy(rst.desc.bl_version, vmax, sizeof vmax);
+	want_foot = "F25";
+	rec_draw(true);
 	CHECK(has("recovery:slot:good", s1) && has("recovery:slot:good", s2));
-	/* running did not fit: the space before it is all that shows */
-	CHECK(strcmp(rs.line[0], "Slot 1 WB v65535.65535.65535+65535 checked ") == 0);
-	/* a TE build's longest, running and the boot slot, every part drawn */
+	CHECK(line_is("Slot 1 WB checked running boot slot"));
+	CHECK(line_is("Slot 2 WB v65535.65535.65535+65535 checked"));
+	/* a TE build's longest, running and the boot slot */
 	rec_base();
 	rst.running.slot = 1;
 	rst.sel.index = 0x01;
@@ -746,20 +774,20 @@ static void test_rec_long_version(void)
 	memcpy(rst.slot[1].te_version, vte, sizeof vte);
 	fr_rec_target(&rst);
 	rec_draw(false);
-	CHECK(strcmp(rs.line[1], "Slot 2 TE v1000.0.20+3 checked running boot slot") == 0);
+	CHECK(line_is("Slot 2 TE v1000.0.20+3 checked running boot slot"));
 	CHECK(has("recovery:version", ver2) && has("recovery:foreign", s2));
 	CHECK(has("recovery:running", s2) && has("recovery:selected", s2));
 }
 
 /* The rows below the slot lines that name a slot as a write's target:
- * "slot N" with a word of writing, receiving or replacing. Their count, and
+ * "Slot N" with a word of writing, receiving or replacing. Their count, and
  * the last one's slot (1 or 2) in *slot. */
 static unsigned target_rows(unsigned *slot)
 {
-	static const char *const verbs[] = { "writ*", "receiv*", "replac*" };
+	static const char *const verbs[] = { "writ*", "kib", "replac*" };
 	unsigned n = 0;
 
-	for (unsigned i = 3; i <= FR_LINES; i++)
+	for (unsigned i = 3; i < nrows; i++)
 		for (unsigned k = 1; k <= 2u; k++) {
 			const char *const vals[] = { "n", k == 1u ? "1" : "2", NULL };
 			bool verb = false;
@@ -830,7 +858,7 @@ static void test_rec_one_target(void)
 
 /*
  * S-15.151 in the rescue state (a write of the running slot left it bad):
- * row 8 says what a start reaches (S-02.084): the other slot at the next
+ * a row says what a start reaches (S-02.084): the other slot at the next
  * restart (named), at the second (fallback), or that the slot must be
  * written again before a power-off (none, also with the selector
  * unreadable). No other row tells the user to restart.
@@ -871,25 +899,25 @@ static void test_rec_rescue_rows(void)
 			if (reach < 2u) {
 				CHECK(has("recovery:damaged:other", s1));
 				CHECK(!has("recovery:damaged:rewrite", s1));
-				CHECK(s15t_word_in(rs.line[8], reach == 0u ? "a restart" : "2nd restart",
-						   NULL));
+				CHECK(row_with((const char *const[]){ "slot 1", "damaged",
+					       reach == 0u ? "a restart" : "2nd restart", NULL }));
 			} else {
 				CHECK(has("recovery:damaged:rewrite", s1));
 				CHECK(!has("recovery:damaged:other", s1));
 			}
-			/* "restart" nowhere but row 8's line of what a restart boots */
-			for (unsigned i = 0; i <= FR_LINES; i++)
-				if (i != 9u || reach >= 2u)
+			/* "restart" nowhere but in the line of what a restart boots */
+			for (unsigned i = 0; i < nrows; i++)
+				if (!s15t_word_in(rows[i], "damaged", NULL) || reach >= 2u)
 					CHECK(!s15t_word_in(rows[i], "restart*", NULL));
 			CHECK(!anywhere("as before"));
 		}
 }
 
 /*
- * S-15.151 while the power-off is held (S-02.084): row 7 says the unit must
+ * S-15.151 while the power-off is held (S-02.084): a row says the unit must
  * stay powered until a write has finished (recovery:held), and only then;
  * where the running slot was written and read back good but the selector
- * is not settled on it, row 8 says it must be written again
+ * is not settled on it, a row says it must be written again
  * (recovery:unsettled). Checked by words until the vectors carry the
  * tokens. Not while a write runs.
  */
@@ -942,20 +970,13 @@ static void test_rec_held_rows(void)
 			rp.w.target = 0;
 			rec_draw(false);
 			if (phases[ph] == FR_PH_WRITING) {
-				CHECK(!s15t_word_in(rs.line[7], "finish*", NULL));
+				CHECK(!anywhere("finish*"));
 				continue;
 			}
-			/* row 7, while held */
-			CHECK((s15t_word_in(rs.line[7], "keep", NULL) &&
-			       s15t_word_in(rs.line[7], "power", NULL) &&
-			       s15t_word_in(rs.line[7], "finished", NULL)) == held);
+			CHECK(has("recovery:held", NULL) == held);
 			CHECK(row_with(held_words) == held);
-			/* row 8, written but not the boot slot, while held */
+			/* written but not the boot slot, while held */
 			if (held && unsettled) {
-				CHECK(s15t_word_in(rs.line[8], "written", NULL) &&
-				      s15t_word_in(rs.line[8], "boot slot", NULL) &&
-				      s15t_word_in(rs.line[8], "again", NULL));
-				CHECK(s15t_word_in(rs.line[8], "1", NULL));
 				CHECK(has("recovery:unsettled", s1));
 				CHECK(!has("recovery:damaged:rewrite", s1));
 			} else {
@@ -1011,7 +1032,7 @@ static void test_rec_selector_survey(void)
 {
 	/* The running slot 2 written and read back good, slot 1 bad with a
 	 * record sure to fail, the settling left {00 02}: the first stage
-	 * falls back to slot 2. Not held; rows 6 and 7 say so. */
+	 * falls back to slot 2. Not held; a row says so. */
 	rec_base();
 	rst.running.slot = 1;
 	rst.home.spoiled = true;
@@ -1029,7 +1050,7 @@ static void test_rec_selector_survey(void)
 	rp.result = FR_WR_SELECTOR;
 	rec_draw(false);
 	CHECK(!anywhere("both slots"));
-	CHECK(rs.line[7][0] == '\0');
+	CHECK(!has("recovery:held", NULL));
 	CHECK(row_with((const char *const[]){ "slot 2", "written", "2nd restart", NULL }));
 	CHECK(!anywhere("as before"));
 
@@ -1097,7 +1118,7 @@ static void test_rec_failed_selector(void)
 		rec_draw(true);
 		CHECK(failed_shown());
 		CHECK(!has("recovery:failed:selector", NULL));
-		CHECK(rs.line[6][0] != '\0' && s15t_word_in(rs.line[6], "failed", NULL));
+		CHECK(anywhere("failed"));
 		CHECK(has("recovery:target", n2));
 	}
 	/* a start refused because the running slot, good, holds no front */
@@ -1144,7 +1165,7 @@ static void test_rec_refusals(void)
 	rec_draw(true);
 	CHECK(row_with((const char *const[]){ "no write", "boot slot", "fails", "change", NULL }));
 	CHECK(has("recovery:refused:selected_bad", NULL));
-	CHECK(strcmp(rs.line[5], "1  Change the boot slot first") == 0);
+	CHECK(soft_is("|||Boot slot") && rs.soft_ink[3] == FR_INK_ACC);
 	CHECK(has("recovery:slot:bad", s1));
 	CHECK(!has("recovery:target", n2));
 	/* bad with its front intact: a write goes (S-02.084) */
@@ -1169,9 +1190,9 @@ static void test_rec_transfer(void)
 	rp.plan_target = 1;
 	rec_draw(true);
 	CHECK(row_with((const char *const[]){ "72", "slot 2", NULL }));
-	CHECK(strcmp(rs.line[6], "Receiving 72 of 141 KiB for slot 2") == 0);
-	/* its bar under it, filled got of len */
-	CHECK(rs.bar_line == 7 && rs.bar_pm == (unsigned)(0x12000u * 1000u / 0x23456u));
+	CHECK(strcmp(body(), "Receiving 51%|72 of 141 KiB for Slot 2") == 0);
+	/* its bar, filled got of len */
+	CHECK(rs.bar_row == 3u && rs.bar_pm == (unsigned)(0x12000u * 1000u / 0x23456u));
 	CHECK(has("recovery:slot:good", s2));
 	(void)got;
 	rp.flags = FR_BEGIN_F_RUNNING;
@@ -1191,7 +1212,7 @@ static void test_rec_transfer(void)
 	rec_draw(true);
 	CHECK(has("recovery:writing", s2));
 	CHECK(row_with((const char *const[]){ "writing", "slot 2", NULL }));
-	CHECK(rs.bar_line >= 0 && rs.bar_cols != 0u);
+	CHECK(rs.bar_row != 0u);
 	CHECK(rs.bar_pm == fr_writer_progress(&rp.w) && rs.bar_pm > 0u);
 	CHECK(shows("Slot 2 being written") && !has("recovery:slot:good", s2));
 	/* select first: the same */
@@ -1216,7 +1237,7 @@ static void test_rec_transfer(void)
 	CHECK(has("recovery:writing", s1));
 	CHECK(row_with((const char *const[]){ "writing", "slot 1", NULL }));
 	CHECK(row_with((const char *const[]){ "cut|power cut|power-off", "start*", NULL }));
-	CHECK(rs.bar_line < 0);
+	CHECK(rs.bar_row == 0u);
 	CHECK(!anywhere("%") && !anywhere("0%"));
 
 	/* done: the slot written and that a restart boots it */
@@ -1337,7 +1358,7 @@ static void test_rec_trial(void)
 	rec_draw(true);
 	CHECK(has("recovery:writing", s2));
 	CHECK(target_rows(&slot) == 1u && slot == 2u);
-	CHECK(rs.bar_line >= 0);
+	CHECK(rs.bar_row != 0u);
 	/* done: the selector {FF FF}, slot 2 tried */
 	rst.sel.index = 0xFF;
 	rst.sel.verified = 0xFF;
@@ -1375,7 +1396,7 @@ static void test_rec_trial(void)
 	fr_rec_target(&rst);
 	CHECK(rst.refusal == FR_WR_NOT_SELECTED && rst.select_target == 1u);
 	rec_draw(true);
-	CHECK(strcmp(rs.line[6], "Trial start of slot 2: to keep it, 1 then 3") == 0);
+	CHECK(line_is("Trial start of Slot 2: to keep it, M4 then M2."));
 	CHECK(!anywhere("no write"));
 	CHECK(shows("Slot 2 WB v1.3.0 tried running"));
 	CHECK(has("recovery:running", s2) && has("recovery:selected", s1));
@@ -1420,7 +1441,7 @@ static void test_rec_trial(void)
 	rp.w.state = FR_WS_DONE;
 	rp.w.result = FR_WR_OK;
 	rec_draw(false);
-	CHECK(shows("Done: slot 2 kept as the boot slot"));
+	CHECK(shows("Done: Slot 2 kept as the boot slot"));
 	CHECK(shows("Restart to start it"));
 	CHECK(!shows("which was tried"));
 
@@ -1471,6 +1492,7 @@ static void tier_b(unsigned tier)
 		b->good = false;
 		b->has_front = false;
 		b->has_desc = false;
+		b->kind = FR_KIND_NONE;
 		b->bootable = true;	/* switched to all the same, forced */
 		break;
 	default:
@@ -1486,8 +1508,8 @@ static void ui_base(void)
 	fr_rec_target(&rst);
 }
 
-/* The main screen's slot lines, each state the words for it; the status
- * bar's right text with and without the running image's descriptor. */
+/* The main screen's slot lines, each state the words for it; the bottom
+ * row with and without the running image's descriptor. */
 static void test_rec_main(void)
 {
 	static const uint16_t vte[4] = { 1000, 0, 20, 0 };
@@ -1495,170 +1517,64 @@ static void test_rec_main(void)
 	ui_base();
 	memcpy(rst.desc.bl_version, v_real, sizeof v_real);
 	memcpy(rst.slot[0].desc.bl_version, v_real, sizeof v_real);
-	want_status = "v1.0.10 F24";
+	want_foot = "USB v1.0.10 F25";
 	rec_draw(true);
-	CHECK(strcmp(rs.line[0], "Slot 1 WB v1.0.10 checked running boot slot") == 0);
-	CHECK(strcmp(rs.line[1], "Slot 2 WB v1.3.0 checked") == 0);
-	CHECK(rs.ink[0] == FR_INK_TEXT && rs.ink[1] == FR_INK_TEXT);
-	CHECK(strcmp(rs.status_right, "v1.0.10 F24") == 0 && strcmp(rs.status_left, "USB") == 0);
-	/* no key hint in the status bar, with or without USB */
-	CHECK(!s15t_word_in(rs.status_left, "1", NULL) && !s15t_word_in(rs.status_right, "key", NULL));
+	CHECK(line_is("Slot 1 WB v1.0.10 checked running boot slot"));
+	CHECK(line_is("Slot 2 WB v1.3.0 checked"));
+	CHECK(line_is("USB v1.0.10 F25"));
+	want_foot = "v1.0.10 F25";
 	rec_draw(false);
-	CHECK(rs.status_left[0] == '\0');
-	CHECK(strcmp(rs.line[5], "1  Change the boot slot (optional)") == 0);
+	CHECK(line_is("v1.0.10 F25"));
 	/* tried, tried and started, failed its check, and each kind */
 	rst.slot[1].good = false;
 	rst.slot[1].tried = true;
 	rec_draw(false);
-	CHECK(strcmp(rs.line[1], "Slot 2 WB v1.3.0 tried") == 0);
+	CHECK(line_is("Slot 2 WB v1.3.0 tried"));
 	rst.slot[1].started = true;
 	rec_draw(false);
-	CHECK(strcmp(rs.line[1], "Slot 2 WB v1.3.0 tried, started") == 0);
+	CHECK(line_is("Slot 2 WB v1.3.0 tried, started"));
 	rst.slot[1].tried = rst.slot[1].started = false;
 	rst.slot[1].kind = FR_KIND_NONE;
 	rec_draw(false);
-	CHECK(strcmp(rs.line[1], "Slot 2 check failed") == 0);
+	CHECK(line_is("Slot 2 check failed"));
 	rst.slot[1].good = true;
 	rst.slot[1].has_desc = rst.slot[1].has_front = false;
 	rst.slot[1].kind = FR_KIND_TE_BUILD;
 	memcpy(rst.slot[1].te_version, vte, sizeof vte);
 	rec_draw(false);
-	CHECK(strcmp(rs.line[1], "Slot 2 TE v1000.0.20 checked") == 0);
+	CHECK(line_is("Slot 2 TE v1000.0.20 checked"));
 	rst.slot[1].kind = FR_KIND_TE;
 	rec_draw(false);
-	CHECK(strcmp(rs.line[1], "Slot 2 TE checked") == 0);
+	CHECK(line_is("Slot 2 TE checked"));
 	rst.slot[1].kind = FR_KIND_UNKNOWN;
 	rec_draw(false);
-	CHECK(strcmp(rs.line[1], "Slot 2 ?? checked") == 0);
+	CHECK(line_is("Slot 2 ?? checked"));
 	rst.slot[1].good = false;
 	rst.slot[1].tried = true;
 	rec_draw(false);
-	CHECK(strcmp(rs.line[1], "Slot 2 ?? tried") == 0);
+	CHECK(line_is("Slot 2 ?? tried"));
 	/* the running image's descriptor did not parse: the front's alone */
 	ui_base();
 	rst.own_desc = false;
 	rec_draw(false);
-	CHECK(strcmp(rs.status_right, "F24") == 0);
+	CHECK(line_is("F25"));
 	/* the running slot not known: neither line says running */
 	ui_base();
 	rst.running.established = false;
 	fr_rec_target(&rst);
 	rec_draw(false);
-	CHECK(strcmp(rs.line[0], "Slot 1 WB v1.2.3 checked boot slot") == 0);
-	CHECK(strcmp(rs.line[1], "Slot 2 WB v1.3.0 checked") == 0);
+	CHECK(line_is("Slot 1 WB v1.2.3 checked boot slot"));
+	CHECK(line_is("Slot 2 WB v1.3.0 checked"));
 }
 
-/* A slot line's parts: the name and the version in the title bar's font,
- * the kind in a filled chip, each state in an outlined chip of its ink. */
-static void test_rec_chips(void)
-{
-	const unsigned y0 = 33u;
-	unsigned x;
-
-	ui_base();
-	fr_rec_screen(&rs, &rst, &rp, true, NULL);
-	/* the control bytes of front/display/draw.h, spelled out */
-	CHECK(strcmp(rs.line[0], "\x06" "Slot 1 \x03" "WB\x04 v1.2.3\x07 \x05\x04" "checked\x04 "
-			     "\x05\x05" "running\x04 \x05\x01" "boot slot\x04") == 0);
-	CHECK(row_misses(&rs) == 0u);
-	/* "Slot 1" from x 16 in the title font, white-gray, one pixel above
-	 * the row's top */
-	{
-		unsigned n = 0, above = 0;
-
-		for (x = 16; x < 76u; x++)
-			for (unsigned y = y0 - 1u; y < y0 + 16u; y++)
-				n += fr_screen_pixel(&rs, x, y) == S15_TEXT;
-		for (x = 16; x < 76u; x++)
-			above += fr_screen_pixel(&rs, x, y0 - 2u) != 0u;
-		CHECK(n != 0u && above == 0u);
-	}
-	/* the WB chip after a title-font space: x 86 to 109, filled, its
-	 * corners left out */
-	x = 16u + 60u + 10u;
-	CHECK(fr_screen_pixel(&rs, x, y0) == 0u && fr_screen_pixel(&rs, x + 1u, y0) == S15_STATUS_BG);
-	CHECK(fr_screen_pixel(&rs, x, y0 + 1u) == S15_STATUS_BG);
-	CHECK(fr_screen_pixel(&rs, x + 23u, y0 + 15u) == 0u &&
-	      fr_screen_pixel(&rs, x + 22u, y0 + 15u) == S15_STATUS_BG);
-	CHECK(fr_screen_pixel(&rs, x + 24u, y0 + 8u) == 0u);
-	/* the checked chip: a green outline after the version */
-	x = 16u + 60u + 10u + 24u + 10u + 60u + 8u;
-	CHECK(fr_screen_pixel(&rs, x, y0 + 8u) == S15_GREEN);
-	CHECK(fr_screen_pixel(&rs, x + 1u, y0 + 8u) == 0u);
-	CHECK(fr_screen_pixel(&rs, x, y0) == 0u && fr_screen_pixel(&rs, x + 1u, y0) == S15_GREEN);
-	CHECK(fr_screen_pixel(&rs, x + 63u, y0 + 8u) == S15_GREEN);
-	x += 64u + 8u;		/* running, amber */
-	CHECK(fr_screen_pixel(&rs, x, y0 + 8u) == S15_AMBER);
-	x += 64u + 8u;		/* boot slot, white-gray */
-	CHECK(fr_screen_pixel(&rs, x, y0 + 8u) == S15_TEXT && fr_screen_pixel(&rs, x + 79u, y0 + 8u) == S15_TEXT);
-	/* a failed slot's chip in red */
-	rst.slot[1].good = false;
-	rst.slot[1].kind = FR_KIND_NONE;
-	fr_rec_screen(&rs, &rst, &rp, true, NULL);
-	x = 16u + 60u + 8u;
-	CHECK(fr_screen_pixel(&rs, x, y0 + 19u + 8u) == S15_RED);
-	CHECK(row_misses(&rs) == 0u);
-}
-
-/* Every key digit on recovery's screens is a key badge (ui/console.c's):
- * an amber cell 16 x 16 centered on the digit's column, from 4 pixels left
- * of it and a pixel above the row's top, its corner pixels left out, the
- * digit in bold black. */
-static void test_rec_badges(void)
-{
-	static struct fr_ui ui;
-	const unsigned y5 = 33u + 5u * 19u, y8 = 33u + 8u * 19u;
-
-	ui_base();
-	fr_rec_screen(&rs, &rst, &rp, true, NULL);
-	CHECK(row_misses(&rs) == 0u);
-	/* "1  Change ...": the badge at column 0 */
-	CHECK(fr_screen_pixel(&rs, 12, y5) == S15_AMBER && fr_screen_pixel(&rs, 12, y5 - 1u) == 0u);
-	CHECK(fr_screen_pixel(&rs, 13, y5 - 1u) == S15_AMBER && fr_screen_pixel(&rs, 27, y5) == S15_AMBER);
-	CHECK(fr_screen_pixel(&rs, 27, y5 - 1u) == 0u && fr_screen_pixel(&rs, 27, y5 + 14u) == 0u);
-	CHECK(fr_screen_pixel(&rs, 12, y5 + 14u) == 0u && fr_screen_pixel(&rs, 13, y5 + 14u) == S15_AMBER);
-	CHECK(fr_screen_pixel(&rs, 11, y5) == 0u && fr_screen_pixel(&rs, 28, y5) == 0u);
-	CHECK(fr_screen_pixel(&rs, 16, y5 + 15u) == 0u);
-	{
-		unsigned black = 0;
-
-		for (unsigned x = 16; x < 25u; x++)
-			for (unsigned y = y5; y < y5 + 14u; y++)
-				black += fr_screen_pixel(&rs, x, y) == 0u;
-		CHECK(black > 8u);	/* the digit */
-	}
-	/* "8  Back" and "Hold 1 for 5 s to confirm" */
-	memset(&ui, 0, sizeof ui);
-	ui.screen = FR_UI_CONFIRM;
-	ui.act = FR_ACT_TRY;
-	fr_rec_screen(&rs, &rst, &rp, true, &ui);
-	CHECK(row_misses(&rs) == 0u);
-	CHECK(fr_screen_pixel(&rs, 16, y8 + 7u) == S15_AMBER || fr_screen_pixel(&rs, 17, y8 + 7u) == 0u);
-	CHECK(fr_screen_pixel(&rs, 12, y8 + 1u) == S15_AMBER);
-	CHECK(fr_screen_pixel(&rs, 16u + 5u * 8u - 1u, 33u + 6u * 19u + 1u) == S15_AMBER);
-}
-
-/* The menu's rows 3 to 6, in order, as one string with '|' between. */
-static void menu_items(char *out, size_t max)
-{
-	size_t used = 0;
-
-	out[0] = '\0';
-	for (unsigned i = 3; i <= 6u; i++)
-		if (rs.line[i][0] != '\0' && used + strlen(rs.line[i]) + 2u < max) {
-			if (used != 0u)
-				out[used++] = '|';
-			strcpy(out + used, rs.line[i]);
-			used += strlen(rs.line[i]);
-		}
-}
-
-/* The slot menu: an item for each action that would start, confirmed, and
- * only those; key 8's way back; the line of what holds. */
+/* The slot menu: a row and a soft key for each action that would start,
+ * and only those, M2 on in the order of enum fr_act; the warning of an
+ * action under its row, before any hold; M1's way back; how a key acts. */
 static void test_rec_menu(void)
 {
 	static struct fr_ui ui;
-	char items[256];
+	static const char off_on[] = "If it does not start, switch off and on: Slot 1 boots.";
+	char want[256];
 
 	memset(&ui, 0, sizeof ui);
 	ui.screen = FR_UI_SLOTS;
@@ -1666,16 +1582,18 @@ static void test_rec_menu(void)
 	ui_base();
 	rui = &ui;
 	rec_draw(true);
-	CHECK(strcmp(rs.title, "Recovery: slots") == 0);
-	menu_items(items, sizeof items);
-	CHECK(strcmp(items, "1  Try slot 2 once (suggested)|2  Make slot 2 the boot slot") == 0);
+	CHECK(strcmp(rs.head, "RECOVERY: BOOT SLOT") == 0);
+	CHECK(strcmp(body(), "M2 Try Slot 2 once (suggested)|"
+			     "If it does not start, switch off and on: Slot 1 boots.|"
+			     "M3 Make Slot 2 the boot slot|A trial first is safer.") == 0);
+	CHECK(soft_is("Back|Try once|Set boot slot|"));
 	CHECK(has("recovery:action:try", n2) && has("recovery:action:switch", n2) &&
-	      has("recovery:back", NULL));
-	CHECK(strcmp(rs.line[8], "8  Back") == 0);
-	CHECK(rs.line[2][0] == '\0' && rs.line[7][0] == '\0');
-	CHECK(strstr(rs.line[0], "Slot 1") == rs.line[0] && strstr(rs.line[1], "Slot 2") == rs.line[1]);
+	      has("recovery:back", NULL) && has("recovery:hold", NULL));
+	CHECK(line_is("Hold a key for 5 s to confirm. USB v1.2.3 F25"));
+	for (unsigned k = 0; k < 4u; k++)
+		CHECK(rs.soft_ink[k] == FR_INK_TEXT);
 	/* slot 2 tried and started: keep it, which makes it the boot slot, so
-	 * no switch row */
+	 * no switch */
 	rst.slot[1].good = false;
 	rst.slot[1].tried = true;
 	rst.slot[1].started = true;
@@ -1683,19 +1601,26 @@ static void test_rec_menu(void)
 	rst.slot[1].log0 = 0xFCu;
 	fr_rec_target(&rst);
 	rec_draw(true);
-	menu_items(items, sizeof items);
-	CHECK(strcmp(items, "1  Try slot 2 once (suggested)|3  Keep slot 2|"
-			    "4  Put slot 2's record back") == 0);
-	/* tried, not started: no keep, and the switch row */
+	snprintf(want, sizeof want, "M2 Try Slot 2 once (suggested)|%s|M3 Keep Slot 2|"
+		 "M4 Put Slot 2's record back", off_on);
+	CHECK(strcmp(body(), want) == 0);
+	CHECK(soft_is("Back|Try once|Keep|Put back"));
+	CHECK(has("recovery:action:keep", s2) && has("recovery:action:put_back", n2));
+	/* tried, not started: no keep, and the switch */
 	rst.slot[1].started = false;
 	rst.slot[1].log0 = 0xFDu;
 	rec_draw(true);
-	menu_items(items, sizeof items);
-	CHECK(strcmp(items, "1  Try slot 2 once (suggested)|2  Make slot 2 the boot slot|"
-			    "4  Put slot 2's record back") == 0);
-	/* the switch row is left out exactly where the keep row shows, over
-	 * slot 2's states */
+	snprintf(want, sizeof want, "M2 Try Slot 2 once (suggested)|%s|"
+		 "M3 Make Slot 2 the boot slot|A trial first is safer.|"
+		 "M4 Put Slot 2's record back", off_on);
+	CHECK(strcmp(body(), want) == 0);
+	CHECK(soft_is("Back|Try once|Set boot slot|Put back"));
+	/* the rows and the soft keys are what the keys stand for, over slot
+	 * 2's states; the switch is left out exactly where the keep shows */
 	for (unsigned v = 0; v < 16u; v++) {
+		struct fr_act_plan sw;
+		bool keep;
+
 		ui_base();
 		rst.slot[1].good = (v & 1u) != 0u;
 		rst.slot[1].tried = !rst.slot[1].good && (v & 2u) != 0u;
@@ -1705,18 +1630,22 @@ static void test_rec_menu(void)
 		rst.sel.index = (v & 8u) ? 0x01u : 0x00u;
 		fr_rec_target(&rst);
 		rec_draw(true);
-		menu_items(items, sizeof items);
-		{
-			struct fr_act_plan sw;
-			const bool keep = strstr(items, "3  Keep slot 2") != NULL;
+		for (unsigned k = 1; k < 4u; k++) {
+			static const char *const word[] = { "", "Try", "Make", "Keep", "Put" };
+			const uint8_t act = fr_ui_act(&rst, k);
+			char row[24];
 
-			fr_rec_act(&rst, FR_ACT_SWITCH, true, &sw);
-			CHECK(keep == fr_ui_offers(&rst, FR_ACT_KEEP));
-			CHECK((strstr(items, "2  Make slot 2") != NULL) ==
-			      (sw.status == FR_WR_OK && !keep));
+			snprintf(row, sizeof row, "M%u %s Slot", k + 1u, word[act]);
+			CHECK((rs.soft[k][0] != '\0') == (act != FR_ACT_NONE));
+			CHECK(act == FR_ACT_NONE || shows(row));
 		}
+		keep = shows(" Keep Slot 2");
+		fr_rec_act(&rst, FR_ACT_SWITCH, true, &sw);
+		CHECK(keep == fr_ui_offers(&rst, FR_ACT_KEEP));
+		CHECK(shows(" Make Slot 2") == (sw.status == FR_WR_OK && !keep));
 	}
-	/* slot 2 runs, slot 1 bad and holding no stream: nothing offered */
+	/* slot 2 runs, slot 1 bad and holding no stream: a try alone, and why
+	 * no more, with room for both notes */
 	ui_base();
 	rst.running.slot = 1;
 	rst.sel.index = 0x01;
@@ -1725,9 +1654,9 @@ static void test_rec_menu(void)
 	rst.slot[0].has_desc = rst.slot[0].has_front = false;
 	fr_rec_target(&rst);
 	rec_draw(true);
-	menu_items(items, sizeof items);
-	CHECK(strncmp(items, "1  Try slot 1 once", 18) == 0 && strstr(items, "Make") == NULL);
-	CHECK(strcmp(rs.line[7], "Slot 1 holds nothing that starts") == 0);
+	CHECK(shows("M2 Try Slot 1 once") && !shows("Make"));
+	CHECK(line_is("Slot 1 holds nothing that starts."));
+	CHECK(has("recovery:hold", NULL));
 	/* a trial start: slot 2 tried and runs, slot 1 trusted: keep slot 2,
 	 * the running slot; no try or switch, slot 1 already starts */
 	ui_base();
@@ -1738,10 +1667,10 @@ static void test_rec_menu(void)
 	rst.slot[1].log0 = 0xFDu;
 	fr_rec_target(&rst);
 	rec_draw(true);
-	menu_items(items, sizeof items);
-	CHECK(strcmp(items, "3  Keep slot 2, the running slot") == 0);
-	CHECK(strcmp(rs.line[7], "Slot 1 is the boot slot already") == 0);
-	/* a try written, not started: slot 2 named once */
+	CHECK(strcmp(body(), "M2 Keep Slot 2, the running slot|Slot 1 is the boot slot already.") == 0);
+	CHECK(soft_is("Back|Keep||"));
+	/* a try written, not started: slot 2 named once; no room for both
+	 * notes, and the slot's wins */
 	ui_base();
 	rst.sel.index = 0xFF;
 	rst.sel.verified = 0xFF;
@@ -1750,29 +1679,30 @@ static void test_rec_menu(void)
 	rst.home.trial = true;
 	fr_rec_target(&rst);
 	rec_draw(true);
-	CHECK(strcmp(rs.line[7], "Slot 2 starts once at the next start") == 0);
-	menu_items(items, sizeof items);
-	CHECK(strstr(items, "4  Put slot 2's record back") != NULL);
+	CHECK(shows("Slot 2 starts once at the next start."));
+	CHECK(shows("Put Slot 2's record back"));
 	/* the running slot not known */
 	ui_base();
 	rst.running.established = false;
 	fr_rec_target(&rst);
 	rec_draw(true);
-	CHECK(strcmp(rs.line[3], "No write: running slot unknown") == 0);
-	CHECK(strcmp(rs.line[8], "8  Back") == 0);
-	/* an action that did not start: why, on row 7 */
+	CHECK(strcmp(body(), "No write: running slot unknown.") == 0);
+	CHECK(soft_is("Back|||") && !has("recovery:hold", NULL));
+	/* an action that did not start: why, on the main screen it leads to */
 	ui_base();
+	ui.screen = FR_UI_MAIN;
 	ui.refusal = FR_WR_FLASH;
 	rec_draw(true);
-	CHECK(strcmp(rs.line[7], "Failed: flash write; write again") == 0);
-	CHECK(rs.ink[7] == FR_INK_ERROR);
+	CHECK(line_is("Failed: flash write; write again.") && rs.row[2].ink == FR_INK_ERROR);
+	ui.screen = FR_UI_SLOTS;
 	ui.refusal = FR_WR_OK;
 	/* nothing at all to choose: the selector could not be read */
 	ui_base();
 	rst.read_error = true;
 	fr_rec_target(&rst);
 	rec_draw(true);
-	CHECK(strcmp(rs.line[3], "Nothing to choose") == 0);
+	CHECK(shows("Nothing to choose for Slot 2.") && soft_is("Back|||"));
+	CHECK(!has("recovery:hold", NULL));
 	/* while a write runs, the main screen whatever the keys' screen */
 	ui_base();
 	rp.phase = FR_PH_WRITING;
@@ -1781,65 +1711,111 @@ static void test_rec_menu(void)
 	rp.w.state = FR_WS_SLOT;
 	rp.w.n = 0x4000u;
 	rec_draw(true);
-	CHECK(strcmp(rs.title, "Recovery") == 0 && !anywhere("Back"));
+	CHECK(strcmp(rs.head, "RECOVERY") == 0 && soft_is("|||"));
 	rui = NULL;
 }
 
-/* The confirm screen of each action and each tier: what will be done, the
- * warning, the hold and its bar, the way back. */
+/* The key whose cell stands for act, as the menu has it now. */
+static uint8_t cell_of(uint8_t act)
+{
+	for (uint8_t k = 1; k < 4u; k++)
+		if (fr_ui_act(&rst, k) == act)
+			return k;
+	return 0;
+}
+
+/* Each action at each tier: what its row warns of before the hold, and its
+ * sheet: the question, what will be done, the warnings, the hold's bar and
+ * its fill of the key's cell, M1's Cancel. */
 static void test_rec_confirm(void)
 {
 	static struct fr_ui ui;
 	static const struct {
 		uint8_t act, tier;
-		const char *r2, *r3, *r4;
+		const char *note, *word;
+		bool red;
+		const char *title, *t[3];
 	} cs[] = {
-		{ FR_ACT_TRY, FR_TIER_SAME, "Slot 2 (v1.3.0) starts once, as a trial", "",
-		  "If it does not start, switch off and on: slot 1 boots" },
-		{ FR_ACT_TRY, FR_TIER_FRONT, "Slot 2 (v1.3.0) starts once, as a trial",
-		  "Another front: recovery may not open",
-		  "If it does not start, switch off and on: slot 1 boots" },
-		{ FR_ACT_TRY, FR_TIER_FOREIGN, "Slot 2 (v1.3.0) starts once, as a trial",
-		  "Not waffle-boot: no recovery from it",
-		  "If it does not start, switch off and on: slot 1 boots" },
-		{ FR_ACT_TRY, FR_TIER_BAD, "Slot 2 (an image) starts once, as a trial",
-		  "Its check failed: it may not start",
-		  "If it does not start, switch off and on: slot 1 boots" },
-		{ FR_ACT_SWITCH, FR_TIER_SAME, "Slot 2 (v1.3.0) will be the boot slot",
-		  "A trial first is safer", "" },
-		{ FR_ACT_SWITCH, FR_TIER_FRONT, "Slot 2 (v1.3.0) will be the boot slot",
-		  "Another front: recovery may not open", "Try it once first: 8 then 1" },
-		{ FR_ACT_SWITCH, FR_TIER_FOREIGN, "Slot 2 (v1.3.0) will be the boot slot",
-		  "Not waffle-boot: no recovery from it",
-		  "Try it once first: 8 then 1" },
-		{ FR_ACT_SWITCH, FR_TIER_BAD, "Slot 2 (an image) will be the boot slot",
-		  "Its check failed: nothing will check it again",
-		  "There may be no way back without a flash programmer" },
+#define TRY_NOTE "If it does not start, switch off and on: Slot 1 boots."
+#define TRY_WARN "If it fails, switch off and on: Slot 1 boots."
+		{ FR_ACT_TRY, FR_TIER_SAME, TRY_NOTE, "", false, "Try Slot 2 once?",
+		  { "Slot 2 (v1.3.0) starts once, as a trial.", TRY_WARN, NULL } },
+		{ FR_ACT_TRY, FR_TIER_FRONT, TRY_NOTE, "another front", false, "Try Slot 2 once?",
+		  { "Slot 2 (v1.3.0) starts once, as a trial.",
+		    "Another front: recovery may not open.", TRY_WARN } },
+		{ FR_ACT_TRY, FR_TIER_FOREIGN, TRY_NOTE, "not waffle-boot", false, "Try Slot 2 once?",
+		  { "Slot 2 (v1.3.0) starts once, as a trial.",
+		    "Not waffle-boot: no recovery from it.", TRY_WARN } },
+		{ FR_ACT_TRY, FR_TIER_BAD, TRY_NOTE, "check failed", false, "Try Slot 2 once?",
+		  { "Slot 2 starts once, as a trial.",
+		    "Its check failed: it may not start.", TRY_WARN } },
+		{ FR_ACT_SWITCH, FR_TIER_SAME, "A trial first is safer.", "", false,
+		  "Make Slot 2 the boot slot?",
+		  { "Slot 2 (v1.3.0) will be the boot slot.", "A trial first is safer.", NULL } },
+		{ FR_ACT_SWITCH, FR_TIER_FRONT, "Try it once first: recovery may not open from it.",
+		  "another front", false, "Make Slot 2 the boot slot?",
+		  { "Slot 2 (v1.3.0) will be the boot slot.",
+		    "Another front: recovery may not open.", "Try it once first." } },
+		{ FR_ACT_SWITCH, FR_TIER_FOREIGN, "Try it once first: no recovery from it.",
+		  "not waffle-boot", true, "Make Slot 2 the boot slot?",
+		  { "Slot 2 (v1.3.0) will be the boot slot.",
+		    "Not waffle-boot: no recovery from it.", "Try it once first." } },
+		{ FR_ACT_SWITCH, FR_TIER_BAD, "Maybe no way back without a flash programmer.",
+		  "check failed", true, "Make Slot 2 the boot slot?",
+		  { "Slot 2 will be the boot slot.",
+		    "Its check failed: nothing will check it again.",
+		    "Maybe no way back without a flash programmer." } },
 	};
 
 	memset(&ui, 0, sizeof ui);
-	ui.screen = FR_UI_CONFIRM;
+	rui = &ui;
 	for (unsigned i = 0; i < ARRAY_LEN(cs); i++) {
 		struct fr_act_plan plan;
+		char row[64];
+		unsigned n = 1;
 
 		ui_base();
 		tier_b(cs[i].tier);
 		fr_rec_target(&rst);
 		fr_rec_act(&rst, cs[i].act, true, &plan);
 		CHECK(plan.status == FR_WR_OK && plan.tier == cs[i].tier);
-		ui.act = cs[i].act;
-		ui.hold_pct = (uint8_t)(i * 12u);
-		rui = &ui;
+		ui.cell = cell_of(cs[i].act);
+		CHECK(ui.cell != 0u);
+		/* before the hold: its row and the warning right under it */
+		ui.screen = FR_UI_SLOTS;
 		rec_draw(true);
-		CHECK(strcmp(rs.title, "Recovery: confirm") == 0);
-		CHECK(strcmp(rs.line[2], cs[i].r2) == 0);
-		CHECK(strcmp(rs.line[3], cs[i].r3) == 0);
-		CHECK(strcmp(rs.line[4], cs[i].r4) == 0);
-		CHECK(rs.line[5][0] == '\0');
-		CHECK(strcmp(rs.line[6], "Hold 1 for 5 s to confirm") == 0);
-		CHECK(rs.bar_line == 7 && rs.bar_pm == ui.hold_pct * 10u && rs.bar_cols != 0u);
-		CHECK(has("recovery:confirm", NULL));
-		CHECK(strcmp(rs.line[8], "8  Back") == 0);
+		snprintf(row, sizeof row, "M%u ", ui.cell + 1u);
+		for (unsigned k = 2; k + 1u < rs.nrows; k++)
+			if (strncmp(laid[k].plain, row, 3) == 0) {
+				const size_t w = strlen(cs[i].word), l = strlen(laid[k].plain);
+
+				CHECK(l > w && strcmp(laid[k].plain + l - w, cs[i].word) == 0);
+				CHECK(strcmp(laid[k + 1u].plain, cs[i].note) == 0);
+				CHECK((rs.row[k + 1u].ink == FR_INK_ERROR) == cs[i].red);
+				n = 0;
+			}
+		CHECK(n == 0u);
+		CHECK(rs.soft_ink[ui.cell] == (cs[i].red ? FR_INK_ERROR : FR_INK_TEXT));
+		/* the hold */
+		ui.screen = FR_UI_HOLD;
+		ui.act = cs[i].act;
+		ui.hold_pm = (uint16_t)(i * 120u);
+		rec_draw(true);
+		CHECK(rs.sheet != 0u && strcmp(laid_sheet[0].plain, cs[i].title) == 0);
+		for (n = 0; n < 3u && cs[i].t[n] != NULL; n++)
+			CHECK(rs.sheet > n + 1u && strcmp(laid_sheet[1u + n].plain, cs[i].t[n]) == 0);
+		CHECK(rs.sheet == n + 1u);
+		CHECK(rs.hold_cell == ui.cell && rs.hold_pm == ui.hold_pm);
+		CHECK(strcmp(rs.soft[0], "Cancel") == 0 && strcmp(rs.soft[ui.cell], "Keep holding") == 0);
+		for (unsigned k = 1; k < 4u; k++)
+			CHECK(k == ui.cell || rs.soft[k][0] == '\0');
+		CHECK(rs.soft_ink[0] == FR_INK_TEXT && rs.soft_ink[ui.cell] == FR_INK_ERROR);
+		CHECK(has("recovery:confirm", NULL) && has("recovery:back", NULL));
+		CHECK(cs[i].act != FR_ACT_TRY || has("recovery:will:try", n2));
+		CHECK(cs[i].act != FR_ACT_SWITCH || has("recovery:will:switch", n2));
+		CHECK((cs[i].tier == FR_TIER_FRONT) == has("recovery:tier:front", NULL));
+		CHECK((cs[i].tier == FR_TIER_FOREIGN) == has("recovery:tier:foreign", NULL));
+		CHECK((cs[i].tier == FR_TIER_BAD) == has("recovery:tier:bad", NULL));
 	}
 	/* keep and put back of a tried slot 2; keep of the running slot 2 in
 	 * its trial start */
@@ -1849,39 +1825,42 @@ static void test_rec_confirm(void)
 	rst.slot[1].started = true;
 	fr_rec_target(&rst);
 	ui.act = FR_ACT_KEEP;
-	ui.hold_pct = 100;
+	ui.cell = cell_of(FR_ACT_KEEP);
+	ui.hold_pm = 990;
 	rec_draw(true);
-	CHECK(strcmp(rs.line[2], "Slot 2 will be kept as the boot slot") == 0);
-	CHECK(rs.line[3][0] == '\0');
-	CHECK(rs.bar_pm == 1000u);
+	CHECK(line_is("Keep Slot 2?") && line_is("Slot 2 will be kept as the boot slot."));
+	CHECK(rs.sheet == 2u && ui.cell == 2u && has("recovery:will:keep", s2));
 	ui.act = FR_ACT_PUT_BACK;
-	ui.hold_pct = 0;
+	ui.cell = cell_of(FR_ACT_PUT_BACK);
+	ui.hold_pm = 0;
 	rec_draw(true);
-	CHECK(strcmp(rs.line[2], "Slot 2's record goes back: checked again") == 0);
-	CHECK(strcmp(rs.line[3], "Starts are unchanged") == 0);
-	CHECK(rs.bar_line == 7 && rs.bar_pm == 0u);
+	CHECK(line_is("Put Slot 2's record back?"));
+	CHECK(line_is("Slot 2's record goes back: checked again.") && line_is("Starts are unchanged."));
+	CHECK(rs.hold_pm == 0u && ui.cell == 3u && has("recovery:will:put_back", n2));
 	ui_base();
 	rst.running.slot = 1;
 	rst.slot[1].good = false;
 	rst.slot[1].tried = true;
 	fr_rec_target(&rst);
 	ui.act = FR_ACT_KEEP;
+	ui.cell = cell_of(FR_ACT_KEEP);
 	rec_draw(true);
-	CHECK(strcmp(rs.line[2], "Slot 2 will be kept as the boot slot") == 0);
+	CHECK(line_is("Slot 2 will be kept as the boot slot."));
 	/* slot 2 runs: a try of slot 1 falls back to slot 2 */
 	ui_base();
 	rst.running.slot = 1;
 	rst.sel.index = 0x01;
 	fr_rec_target(&rst);
 	ui.act = FR_ACT_TRY;
+	ui.cell = cell_of(FR_ACT_TRY);
 	rec_draw(true);
-	CHECK(strcmp(rs.line[2], "Slot 1 (v1.2.3) starts once, as a trial") == 0);
-	CHECK(strcmp(rs.line[4], "If it does not start, switch off and on: slot 2 boots") == 0);
+	CHECK(line_is("Slot 1 (v1.2.3) starts once, as a trial."));
+	CHECK(line_is("If it fails, switch off and on: Slot 2 boots."));
 	rui = NULL;
 }
 
 /* S-02.084: the countdown before a host's write or action: what will be
- * written, how to stop it, the bar filling as the seconds go. */
+ * written, how to stop it, the bar filling as the time goes. */
 static void test_rec_countdown(void)
 {
 	static struct fr_ui ui;
@@ -1893,106 +1872,97 @@ static void test_rec_countdown(void)
 	rp.has_version = true;
 	memcpy(rp.version, v_real, sizeof v_real);
 	for (unsigned left = 15; left >= 1u; left--) {
-		rp.count_left = (uint8_t)left;
-		rec_draw(true);
-		CHECK(strcmp(rs.title, "Recovery") == 0);
-		CHECK(strcmp(rs.line[2], "Slot 2: erased, then written with v1.0.10") == 0);
-		CHECK(strcmp(rs.line[3], "then made the boot slot") == 0);
-		CHECK(rs.line[4][0] == '\0' && rs.line[5][0] == '\0');
-		{
-			char want[FR_COLS + 1];
+		char sec[12], want[160];
+		const char *const vals[] = { "seconds", sec, NULL };
 
-			strcpy(want, "Switch off within ");
-			want[strlen(want) + (left >= 10u ? 2u : 1u)] = '\0';
-			if (left >= 10u) {
-				want[strlen("Switch off within ")] = (char)('0' + left / 10u);
-				want[strlen("Switch off within ") + 1u] = (char)('0' + left % 10u);
-			} else {
-				want[strlen("Switch off within ")] = (char)('0' + left);
-			}
-			strcat(want, " s to stop");
-			CHECK(strcmp(rs.line[6], want) == 0);
-		}
-		CHECK(rs.bar_line == 7 && rs.bar_pm == 1000u - left * 1000u / 15u);
-		CHECK(!anywhere("change") && !anywhere("Back"));
+		snprintf(sec, sizeof sec, "%u", left);
+		rp.count_left = (uint8_t)left;
+		rp.count_pm = (uint16_t)(1000u - left * 1000u / 15u);
+		rec_draw(true);
+		CHECK(strcmp(rs.head, "RECOVERY") == 0);
+		snprintf(want, sizeof want, "Slot 2: erased, then written with v1.0.10.|"
+			 "Then it becomes the boot slot.|Starts in %u s|"
+			 "Cancel, or switch the unit off, to stop it.", left);
+		CHECK(strcmp(body(), want) == 0);
+		CHECK(has("recovery:countdown", vals));
+		CHECK(rs.bar_row == 5u && rs.bar_pm == rp.count_pm);
+		CHECK(soft_is("Cancel|||") && rs.soft_ink[0] == FR_INK_TEXT);
 	}
 	/* the keys' screens give way to it */
 	memset(&ui, 0, sizeof ui);
-	ui.screen = FR_UI_CONFIRM;
+	ui.screen = FR_UI_HOLD;
 	ui.act = FR_ACT_TRY;
+	ui.cell = 1;
 	rui = &ui;
 	rec_draw(true);
-	CHECK(strcmp(rs.title, "Recovery") == 0 && !anywhere("Hold 1"));
+	CHECK(strcmp(rs.head, "RECOVERY") == 0 && rs.sheet == 0u && soft_is("Cancel|||"));
 	rui = NULL;
 	/* forced */
 	rp.flags = FR_BEGIN_F_FORCE;
 	rec_draw(true);
-	CHECK(strcmp(rs.line[4], "Forced: refusals are off") == 0);
+	CHECK(line_is("Forced: refusals are off."));
 	/* in place, with no version known */
 	rp.flags = FR_BEGIN_F_RUNNING;
 	rp.w.way = FR_WAY_IN_PLACE;
 	rp.w.target = 0;
 	rp.has_version = false;
 	rec_draw(true);
-	CHECK(strcmp(rs.line[2], "Slot 1 (running) will be written in place") == 0);
-	CHECK(strcmp(rs.line[3], "with an image: no fallback") == 0);
+	CHECK(line_is("Slot 1 (running) will be written in place."));
+	CHECK(line_is("It is written with an image: no fallback."));
 	/* a trial write */
 	rp.flags = FR_BEGIN_F_TRIAL;
 	rp.w.way = FR_WAY_TRIAL;
 	rp.w.target = 1;
 	rec_draw(true);
-	CHECK(strcmp(rs.line[3], "and tried once at the next start") == 0);
-	CHECK(strcmp(rs.line[4], "If it does not start, switch off and on: slot 1 boots") == 0);
+	CHECK(line_is("It is tried once at the next start."));
+	CHECK(line_is("If it does not start, switch off and on: Slot 1 boots."));
 	/* a select first */
 	rp.flags = FR_BEGIN_F_RUNNING;
 	rp.w.way = FR_WAY_SELECT_FIRST;
 	rp.w.target = 0;
 	rec_draw(true);
-	CHECK(strcmp(rs.line[3], "Running: slot 2 becomes the boot slot first") == 0);
+	CHECK(line_is("Running: Slot 2 becomes the boot slot first."));
 	rp.w.way = FR_WAY_PLAIN;
 	rec_draw(true);
-	CHECK(strcmp(rs.line[3], "Running: slot 2 stays the boot slot") == 0);
+	CHECK(line_is("Running: Slot 2 stays the boot slot."));
 	/* an action from the host: a try, its tier's warning */
 	rp.flags = 0;
 	rp.w.way = FR_WAY_TRY;
 	rp.w.target = 1;
 	rp.tier = FR_TIER_FRONT;
 	rp.count_left = 15;
+	rp.count_pm = 0;
 	rp.has_version = true;
 	memcpy(rp.version, v_b, sizeof v_b);
 	rec_draw(true);
-	CHECK(strcmp(rs.line[2], "Slot 2 (v1.3.0) starts once, as a trial") == 0);
-	CHECK(strcmp(rs.line[3], "Another front: recovery may not open") == 0);
-	CHECK(strcmp(rs.line[6], "Switch off within 15 s to stop") == 0);
+	CHECK(line_is("Slot 2 (v1.3.0) starts once, as a trial."));
+	CHECK(line_is("Another front: recovery may not open."));
+	CHECK(line_is("Starts in 15 s"));
 }
 
 /* The done screen: what was done, how to start it, never a refusal of the
- * start's state on row 2; a request refused since the write, as what to
- * do, on row 4. */
+ * start's state; a request refused since the write, as what to do, first. */
 static void test_rec_done(void)
 {
 	static const struct {
 		uint8_t way, target;
-		const char *r5, *r6;
+		const char *did, *next;
 	} ds[] = {
-		{ FR_WAY_PLAIN, 1, "Done: slot 2 written, now the boot slot",
-		  "Restart to start it" },
-		{ FR_WAY_SELECT_FIRST, 0, "Done: slot 1 written, now the boot slot",
-		  "Restart to start it" },
-		{ FR_WAY_TRIAL, 1, "Done: slot 2 written for one trial",
-		  "Restart to try it" },
-		{ FR_WAY_TRY, 1, "Done: slot 2 starts once, as a trial",
-		  "Restart to try it" },
-		{ FR_WAY_SWITCH, 1, "Done: slot 2 is the boot slot",
-		  "Restart to start it" },
-		{ FR_WAY_KEEP, 1, "Done: slot 2 kept as the boot slot",
-		  "Restart to start it" },
-		{ FR_WAY_SELECT, 1, "Done: slot 2 kept as the boot slot",
-		  "Restart to start it" },
-		{ FR_WAY_PUT_BACK, 1, "Done: slot 2's record is back: checked", "" },
+		{ FR_WAY_PLAIN, 1, "Done: Slot 2 written, now the boot slot.", "Restart to start it." },
+		{ FR_WAY_SELECT_FIRST, 0, "Done: Slot 1 written, now the boot slot.",
+		  "Restart to start it." },
+		{ FR_WAY_TRIAL, 1, "Done: Slot 2 written for one trial.", "Restart to try it." },
+		{ FR_WAY_TRY, 1, "Done: Slot 2 starts once, as a trial.", "Restart to try it." },
+		{ FR_WAY_SWITCH, 1, "Done: Slot 2 is the boot slot.", "Restart to start it." },
+		{ FR_WAY_KEEP, 1, "Done: Slot 2 kept as the boot slot.", "Restart to start it." },
+		{ FR_WAY_SELECT, 1, "Done: Slot 2 kept as the boot slot.", "Restart to start it." },
+		{ FR_WAY_PUT_BACK, 1, "Done: Slot 2's record is back: checked.", "" },
 	};
 
 	for (unsigned i = 0; i < ARRAY_LEN(ds); i++) {
+		const bool trial = ds[i].way == FR_WAY_TRIAL || ds[i].way == FR_WAY_TRY;
+		char want[256];
+
 		ui_base();
 		/* the selector after a write names the slot written */
 		rst.sel.index = ds[i].target;
@@ -2006,21 +1976,19 @@ static void test_rec_done(void)
 		rp.w.state = FR_WS_DONE;
 		rp.w.result = FR_WR_OK;
 		rec_draw(true);
-		CHECK(strcmp(rs.line[6], ds[i].r5) == 0 && rs.ink[6] == FR_INK_OK);
-		CHECK(strcmp(rs.line[7], ds[i].r6) == 0);
-		CHECK(rs.line[2][0] == '\0' && rs.line[3][0] == '\0' && rs.line[4][0] == '\0');
-		CHECK(!anywhere("no write") && !shows("not the selected one"));
-		CHECK(strcmp(rs.line[5], "1  Change the boot slot (optional)") == 0);
-		if (ds[i].way == FR_WAY_TRIAL || ds[i].way == FR_WAY_TRY)
-			CHECK(strcmp(rs.line[8], "If it does not start, switch off and on: slot 1 boots") == 0);
-		/* a request refused since: what to do first, on row 4 */
+		snprintf(want, sizeof want, "%s%s%s%s", ds[i].did, ds[i].next[0] != '\0' ? "|" : "",
+			 ds[i].next,
+			 trial ? "|If it does not start, switch off and on: Slot 1 boots." : "");
+		CHECK(strcmp(body(), want) == 0 && rs.row[2].ink == FR_INK_OK);
+		CHECK(soft_is("|||Boot slot"));
 		rp.refused = FR_WR_NOT_SELECTED;
 		rec_draw(true);
-		CHECK(strcmp(rs.line[4], "Restart before another write") == 0 && rs.ink[4] == FR_INK_WARN);
-		CHECK(strcmp(rs.line[6], ds[i].r5) == 0);
+		CHECK(strcmp(laid[2].plain, "Restart before another write.") == 0 &&
+		      rs.row[2].ink == FR_INK_ACC);
+		CHECK(strcmp(laid[3].plain, ds[i].did) == 0);
 		rp.refused = FR_WR_ALREADY;
 		rec_draw(true);
-		CHECK(strcmp(rs.line[4], "Already the boot slot") == 0);
+		CHECK(strcmp(laid[2].plain, "Already the boot slot.") == 0);
 		rp.refused = FR_WR_OK;
 	}
 	/* not shown in another phase */
@@ -2030,18 +1998,41 @@ static void test_rec_done(void)
 	rp.refused = FR_WR_NOT_SELECTED;
 	rec_draw(true);
 	CHECK(!shows("Restart before another write"));
+	/* a countdown stopped on the unit, and one its host left */
+	rp.refused = FR_WR_OK;
+	rp.result = FR_WR_CANCELED;
+	rec_draw(true);
+	CHECK(line_is("Canceled: nothing written.") && line_is("The unit starts as before."));
+	rp.result = FR_WR_STOPPED;
+	rec_draw(true);
+	CHECK(line_is("Stopped: computer left; nothing written."));
+}
+
+/* S-18.004 with the most a screen says: the row of a device not identified
+ * is there whenever one is left, and always on the idle screen. */
+static void test_rec_unknown(void)
+{
+	for (unsigned why = 0; why < 2u; why++) {
+		ui_base();
+		rst.why = why != 0u ? FR_WHY_COUNT : FR_WHY_KEYS;
+		rst.dev_how = FR_HO_HOW_UNKNOWN;
+		rst.fs_n = 0xFFFFFFFFu;
+		rst.fs_c = 0x49267EB8u;
+		rec_draw(true);
+		CHECK(line_is("Device not identified: n 4294967295, c 49267EB8"));
+	}
 }
 
 /*
  * Every line a screen can show fits a row whole, with the version a real
  * build carries (v1.0.10) in both slots, the running image and an image
  * written: each refusal, as a failed write's result, an action's on the
- * menu and a refused request's after a write; each way's lines while
+ * main screen and a refused request's after a write; each way's lines while
  * counted down to, received, written and done, for either slot as the
  * target and either as running, forced or not, with and without a version;
- * each action's confirm screen at each tier; the menu in each state.
- * rec_draw() checks that no row is cut or clipped and names no tool, and
- * the painter on every 31st screen.
+ * each action's sheet at each tier; the menu in each state.
+ * rec_draw() checks that no text is cut or over another and names no tool,
+ * and the painter on every 31st screen.
  */
 static void test_rec_fits(void)
 {
@@ -2055,7 +2046,7 @@ static void test_rec_fits(void)
 
 		/* refusals and results */
 		for (unsigned rc = 0; rc <= FR_ST_DAMAGED; rc++) {
-			if (rc > FR_WR_STOPPED && rc < FR_ST_BAD_REQUEST)
+			if (rc > FR_WR_CANCELED && rc < FR_ST_BAD_REQUEST)
 				continue;
 			for (unsigned v = 0; v < 4u; v++) {
 				ui_base();
@@ -2064,7 +2055,7 @@ static void test_rec_fits(void)
 				memcpy(rst.slot[0].desc.bl_version, v_real, sizeof v_real);
 				memcpy(rst.slot[1].desc.bl_version, v_real, sizeof v_real);
 				memcpy(rst.desc.bl_version, v_real, sizeof v_real);
-				want_status = "v1.0.10 F24";
+				want_foot = "v1.0.10 F25";
 				fr_rec_target(&rst);
 				rp.made = (v & 1u) != 0u;
 				rp.flags = (v & 2u) ? FR_BEGIN_F_SELECT : 0u;
@@ -2078,7 +2069,7 @@ static void test_rec_fits(void)
 				rec_draw(true);
 				rp.phase = FR_PH_IDLE;
 				memset(&ui, 0, sizeof ui);
-				ui.screen = FR_UI_SLOTS;
+				ui.screen = FR_UI_MAIN;
 				ui.refusal = (uint8_t)rc;
 				rui = &ui;
 				rec_draw(true);
@@ -2119,7 +2110,7 @@ static void test_rec_fits(void)
 							n++;
 						}
 					}
-		/* every action's confirm screen at every tier, and the menu */
+		/* every action's sheet at every tier, and the menu */
 		for (unsigned act = FR_ACT_TRY; act <= FR_ACT_PUT_BACK; act++)
 			for (unsigned tier = FR_TIER_SAME; tier <= FR_TIER_BAD; tier++)
 				for (unsigned tried = 0; tried < 3u; tried++) {
@@ -2135,9 +2126,10 @@ static void test_rec_fits(void)
 					}
 					fr_rec_target(&rst);
 					memset(&ui, 0, sizeof ui);
-					ui.screen = FR_UI_CONFIRM;
+					ui.screen = FR_UI_HOLD;
+					ui.cell = (uint8_t)(1u + act % 3u);
 					ui.act = (uint8_t)act;
-					ui.hold_pct = 50;
+					ui.hold_pm = 500;
 					rui = &ui;
 					rec_draw(true);
 					ui.screen = FR_UI_SLOTS;
@@ -2150,111 +2142,40 @@ static void test_rec_fits(void)
 	paint_check = true;
 }
 
-/* The painter against the model on rows with every kind of part: inks,
- * title glyphs, chips and rings of each ink, badges, parts at the clip and
- * past it, a chip with no end, arguments cut off, a bar over parts; and a
- * repaint of the rows that changed against a whole paint. */
-static void test_parts(void)
-{
-	/* front/display/draw.h's control bytes spelled out: \x01 ink, \x02 badge, \x03
-	 * chip, \x04 end, \x05 ring, \x06 title font, \x07 body font; an
-	 * ink's argument 1 + enum fr_ink */
-	static const char *const lines[] = {
-		"\x06" "Slot 1 " "\x03" "WB" "\x04" " v0.9.36" "\x07" " " "\x05" "\x04"
-		"checked" "\x04" " " "\x05" "\x05" "running" "\x04" " " "\x05" "\x01"
-		"boot slot" "\x04",
-		"\x06" "Slot 2 " "\x03" "TE" "\x04" " v1000.0.20+3" "\x07" " " "\x05"
-		"\x05" "tried, started" "\x04" " " "\x05" "\x05" "running" "\x04" " "
-		"\x05" "\x01" "boot slot" "\x04",
-		"\x02" "1" "  Change the boot slot (optional)",
-		"Hold " "\x02" "1" " for 5 s to " "\x01" "\x06" "confirm" "\x01" "\x04" "!",
-		"Try it once first (" "\x02" "8" ", then " "\x02" "1" ")",
-		"\x05" "\x06" "check failed" "\x04" "\x03" "??" "\x04" "\x05" "\x7f"
-		"odd ink" "\x04" "\x01" "\x09" "x",
-		"WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" "\x02" "9" "\x02" "8",
-		"\x06" "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM",
-		"\x03" "no end, and on to the row's end" "\x05",
-	};
-	struct fr_screen s, t;
-
-	fr_screen_text(&s, "Recovery: confirm");
-	for (unsigned i = 0; i < FR_LINES; i++)
-		fr_screen_line(&s, i, (enum fr_ink)(i % 6u), lines[i]);
-	fr_screen_status(&s, "USB", "v0.9.36 F24");
-	CHECK(row_misses(&s) == 0u);
-	/* the cut ends: an argument, a badge's digit, a chip's text */
-	fr_screen_text(&t, "Recovery");
-	fr_screen_line(&t, 0, FR_INK_TEXT, "a" "\x01");
-	fr_screen_line(&t, 1, FR_INK_TEXT, "b" "\x02");
-	fr_screen_line(&t, 2, FR_INK_TEXT, "c" "\x05");
-	fr_screen_line(&t, 3, FR_INK_TEXT, "\x04" "\x07" "d" "\x06");
-	fr_screen_line(&t, 8, FR_INK_HEAD, "\x06" "gyp|" "\x02" "0");
-	t.bar_line = 2;
-	t.bar_col = 0;
-	t.bar_cols = 10;
-	t.bar_pm = 333;
-	CHECK(row_misses(&t) == 0u);
-	/* a whole row's 64 bytes, every one a glyph, no NUL in its field */
-	memset(t.line[4], 'g', sizeof t.line[4]);
-	memset(t.line[5], '\x06', sizeof t.line[5]);
-	t.line[5][3] = 'Q';
-	CHECK(row_misses(&t) == 0u);
-	/* a repaint over another screen: only what changed, the same frame */
-	rows_of(&s, inc);
-	fr_paint_rows(inc, &t, &s);
-	rows_of(&t, frame);
-	CHECK(memcmp(inc, frame, sizeof frame) == 0);
-	fr_paint_rows(inc, &s, &t);
-	rows_of(&s, frame);
-	CHECK(memcmp(inc, frame, sizeof frame) == 0);
-	/* a bar's fill moved by a pixel, then the bar off */
-	s.bar_line = 6;
-	s.bar_cols = 40;
-	s.bar_pm = 500;
-	rows_of(&s, inc);
-	t = s;
-	t.bar_pm = 504;
-	fr_paint_rows(inc, &t, &s);
-	rows_of(&t, frame);
-	CHECK(memcmp(inc, frame, sizeof frame) == 0);
-	s = t;
-	t.bar_line = -1;
-	fr_paint_rows(inc, &t, &s);
-	rows_of(&t, frame);
-	CHECK(memcmp(inc, frame, sizeof frame) == 0);
-	/* from the logo, or with no screen before, the whole screen */
-	fr_screen_logo(&s);
-	rows_of(&s, inc);
-	fr_paint_rows(inc, &t, &s);
-	CHECK(memcmp(inc, frame, sizeof frame) == 0);
-	fr_paint_rows(inc, &t, NULL);
-	CHECK(memcmp(inc, frame, sizeof frame) == 0);
-}
-
-/* S-13c.025: the logo line's band, window row by window row, 16 pixels
- * each, the text centered in dim gray on black; against the model. */
+/* S-13c.025: the logo line's band, window row by window row, 18 pixels
+ * each, the text centered in dim gray on black, in the boot menu's body
+ * face with its baseline on row 14. */
 static void test_line(void)
 {
 	static const char text[] = "Loading recovery menu...";
 	static uint8_t band[FR_LINE_BYTES];
+	const struct ui_palette *p = ui_palette(UI_SCHEME_AMBER);
+	struct ui_gfx g;
 	unsigned bad = 0, dim = 0;
+	int w;
 
-	CHECK(FR_LINE_BYTES == FR_PANEL_LINE_BYTES && FR_LINE_BYTES == 15360u);
+	CHECK(FR_LINE_BYTES == FR_PANEL_LINE_BYTES && FR_LINE_BYTES == 17280u);
 	memset(band, 0x5A, sizeof band);
 	fr_paint_line(band, text);
+	ui_gfx_init(&g, &m_ops, (int)FR_SCREEN_W, (int)FR_SCREEN_H);
+	ui_gfx_set_size(&g, UI_SIZE_LARGE);
+	ui_fill(&g, 0, 0, (int)FR_SCREEN_W, (int)FR_SCREEN_H, 0x0000u);
+	w = ui_text_width(&g, UI_FACE_BODY, text, strlen(text));
+	(void)ui_text(&g, (480 - w) / 2, 140 + 14 - ui_face_base(&g, UI_FACE_BODY), UI_FACE_BODY, text,
+		      strlen(text), p->dim);
 	for (unsigned r = 0; r < 480u; r++)
-		for (unsigned dy = 0; dy < 16u; dy++) {
-			const uint8_t *p = band + 2u * (r * 16u + dy);
-			const uint16_t got = (uint16_t)(p[0] << 8 | p[1]);
+		for (unsigned dy = 0; dy < FR_LINE_H; dy++) {
+			const uint8_t *q = band + 2u * (r * FR_LINE_H + dy);
+			const uint16_t got = (uint16_t)(q[0] << 8 | q[1]);
 
-			bad += got != fr_line_pixel(text, 479u - r, dy);
+			bad += got != px[140u + dy][479u - r];
 			dim += got == S15_DIM;
-			/* centered: 24 glyphs from x 144 */
-			if (r <= 479u - 336u || r >= 480u - 144u)
-				bad += got != 0u;
 		}
 	CHECK(bad == 0u && dim != 0u);
-	CHECK(S15_DIM == 0x8C71u && FR_LINE_Y == 140u && FR_PANEL_LINE_COL == 49u + 140u);
+	/* nothing of the text above or below the band */
+	for (unsigned x = 0; x < 480u; x++)
+		CHECK(px[139][x] == 0u && px[140u + FR_LINE_H][x] == 0u);
+	CHECK(p->dim == S15_DIM && FR_LINE_Y == 140u && FR_PANEL_LINE_COL == 49u + 140u);
 }
 
 /* ---- the panel's sends (src/front/display/panel.c, S-13c.016 - S-13c.025) ----
@@ -2561,11 +2482,11 @@ static void test_panel_off(void)
 }
 
 /* S-13c.025: the logo line, paced: CASET 189-204, RASET 0-479, RAMWR, its
- * 15,360 bytes by one DMA, then the frame window's CASET at its end; by
+ * 17,280 bytes by one DMA, then the frame window's CASET at its end; by
  * the CPU, rows of 32 bytes. Not before the display is on. */
 static void test_panel_line(void)
 {
-	static const uint8_t caset_line[4] = { 0x00, 0xBD, 0x00, 0xCC };
+	static const uint8_t caset_line[4] = { 0x00, 0xBD, 0x00, 0xCE };
 	static const uint8_t caset_frame[4] = { 0x00, 0x31, 0x01, 0x10 };
 	static const uint8_t raset[4] = { 0x00, 0x00, 0x01, 0xDF };
 	unsigned i;
@@ -2579,7 +2500,7 @@ static void test_panel_line(void)
 	CHECK(pb.ev[0].cmd == 0x2Au && pb.ev[1].kind == PE_DATA && memcmp(pb.ev[1].p, caset_line, 4) == 0);
 	CHECK(on_edge(pb.ev[0].t));
 	CHECK(pb.ev[2].cmd == 0x2Bu && memcmp(pb.ev[3].p, raset, 4) == 0);
-	CHECK(pb.ev[4].cmd == 0x2Cu && pb.ev[5].kind == PE_DMA && pb.ev[5].n == 15360u && pb.ev[5].p == fb);
+	CHECK(pb.ev[4].cmd == 0x2Cu && pb.ev[5].kind == PE_DMA && pb.ev[5].n == 17280u && pb.ev[5].p == fb);
 	CHECK(pb.n == 6u && fr_panel_busy(&pp));
 	fr_panel_idle(&pp);
 	i = p_next(6, PE_STOP);
@@ -2588,7 +2509,7 @@ static void test_panel_line(void)
 	pp.cpu = true;
 	pb.n = 0;
 	fr_panel_line(&pp, fb);
-	CHECK(pb.ev[4].cmd == 0x2Cu && p_cpu_rows(5, fb, 32u));
+	CHECK(pb.ev[4].cmd == 0x2Cu && p_cpu_rows(5, fb, 36u));
 	CHECK(pb.ev[485].cmd == 0x2Au && memcmp(pb.ev[486].p, caset_frame, 4) == 0 && pb.n == 487u);
 }
 
@@ -2614,37 +2535,31 @@ static void test_panel_end(void)
 
 int main(void)
 {
+	RUN(test_font_copy);
+	RUN(test_text_helpers);
+	RUN(test_logo);
+	RUN(test_parts);
+	RUN(test_fields);
 	RUN(test_rec_idle);
 	RUN(test_rec_long_version);
+	RUN(test_rec_one_target);
+	RUN(test_rec_rescue_rows);
+	RUN(test_rec_held_rows);
+	RUN(test_rec_new_results);
+	RUN(test_rec_selector_survey);
+	RUN(test_rec_failed_selector);
 	RUN(test_rec_refusals);
 	RUN(test_rec_transfer);
 	RUN(test_rec_damaged);
 	RUN(test_rec_why);
-	RUN(test_rec_failed_selector);
-	RUN(test_rec_selector_survey);
-	RUN(test_rec_one_target);
-	RUN(test_rec_new_results);
-	RUN(test_rec_rescue_rows);
-	RUN(test_rec_held_rows);
 	RUN(test_rec_trial);
 	RUN(test_rec_main);
-	RUN(test_rec_chips);
-	RUN(test_rec_badges);
 	RUN(test_rec_menu);
 	RUN(test_rec_confirm);
 	RUN(test_rec_countdown);
 	RUN(test_rec_done);
+	RUN(test_rec_unknown);
 	RUN(test_rec_fits);
-	RUN(test_font_copy);
-	RUN(test_text_helpers);
-	RUN(test_logo);
-	RUN(test_bars);
-	RUN(test_rows);
-	RUN(test_window);
-	RUN(test_rows_match_pixels);
-	RUN(test_status);
-	RUN(test_bar);
-	RUN(test_parts);
 	RUN(test_line);
 	RUN(test_panel_paced);
 	RUN(test_panel_te_miss);

@@ -513,7 +513,7 @@ static void test_hello(void)
 	start(0, 1, true);
 	CHECK(ask(FR_T_HELLO, NULL, 0, r) == (int)FR_HELLO_LEN);
 	CHECK(r[FR_HELLO_O_PROTO] == FR_PROTO_VERSION);
-	CHECK(fr_le16(r + FR_HELLO_O_FRONT) == FR_FRONT_VERSION && FR_FRONT_VERSION == 24u);
+	CHECK(fr_le16(r + FR_HELLO_O_FRONT) == FR_FRONT_VERSION && FR_FRONT_VERSION == 25u);
 	CHECK(r[FR_HELLO_O_PROTO] == 2u);
 	CHECK(fr_le16(r + FR_HELLO_O_MAX_DATA) == FR_PROTO_MAX_DATA);
 	CHECK(r[FR_HELLO_O_WHY] == FR_WHY_KEYS);
@@ -3681,6 +3681,66 @@ static void test_countdown_drop(void)
 	CHECK(n_fops == 0u);
 }
 
+/* S-02.084: a key on the unit stops a countdown (fr_proto_cancel()) as a
+ * host that leaves does, with status 25: a refusal to every tool, 24 being
+ * the last one older tools know. It does nothing in any other phase. */
+static void test_countdown_cancel(void)
+{
+	uint8_t r[300] = { 0 }, h[FR_SHA256_LEN], rc_img, ar[4];
+	unsigned last = 0;
+	size_t n;
+
+	start(0, 1, true);
+	n = make_image(img_b, 0x2400, 9, true);
+	sha(img_b, n, h);
+	fr_proto_cancel(&proto);
+	CHECK(proto.phase == FR_PH_IDLE);
+	CHECK(begin_f((uint32_t)n, h, 0) == FR_WR_OK);
+	fr_proto_cancel(&proto);	/* not a transfer */
+	CHECK(proto.phase == FR_PH_RECEIVING);
+	CHECK(send_all(img_b, n));
+	CHECK(end_rc(&rc_img) == FR_WR_OK);
+	CHECK(proto.phase == FR_PH_COUNTDOWN);
+	/* its bar moves in steps under a hundredth */
+	last = proto.count_pm;
+	g_tick = 100000u;
+	for (unsigned i = 0; i < 100u; i++) {
+		poll_n(1);
+		CHECK(proto.count_pm >= last && proto.count_pm < last + 10u);
+		CHECK(proto.count_left != 0u);
+		last = proto.count_pm;
+	}
+	g_tick = 1000000u;
+	CHECK(last >= 600u);
+	CHECK(proto.phase == FR_PH_COUNTDOWN);
+	fr_proto_cancel(&proto);
+	CHECK(proto.phase == FR_PH_FAILED && proto.result == FR_WR_CANCELED);
+	poll_n(30);
+	CHECK(n_fops == 0u && !st.home.moved && !st.home.spoiled && !st.home.trial);
+	info(r);
+	/* as a number: the tools read this value */
+	CHECK(r[FR_INFO_O_PHASE] == FR_PH_FAILED && r[FR_INFO_O_RESULT] == 25u);
+	CHECK(r[FR_INFO_O_WRITTEN] == FR_NO_SLOT);
+	/* the next one runs, and a cancel does not touch a write under way */
+	CHECK(begin_f((uint32_t)n, h, 0) == FR_WR_OK);
+	CHECK(send_all(img_b, n));
+	CHECK(end_rc(&rc_img) == FR_WR_OK);
+	while (proto.phase == FR_PH_COUNTDOWN)
+		poll_n(1);
+	CHECK(proto.phase == FR_PH_WRITING);
+	fr_proto_cancel(&proto);
+	CHECK(proto.phase == FR_PH_WRITING);
+	run_to_end(r);
+	CHECK(r[FR_INFO_O_PHASE] == FR_PH_DONE && r[FR_INFO_O_WRITTEN] == 1u);
+	/* after that write, its state stays and 25 is the request's refusal */
+	n_fops = 0;
+	CHECK(act_st(FR_ACT_TRY, FR_BEGIN_F_FORCE, ar) == FR_WR_OK);
+	CHECK(proto.phase == FR_PH_COUNTDOWN);
+	fr_proto_cancel(&proto);
+	poll_n(30);
+	CHECK(n_fops == 0u && proto.phase == FR_PH_DONE && proto.refused == FR_WR_CANCELED);
+}
+
 /* INFO byte 231: the status of a request refused, or of a countdown
  * stopped, since this recovery's last write, with that write's phase, way
  * and action kept; cleared when a write or an action is accepted. */
@@ -4366,6 +4426,7 @@ int main(void)
 	RUN(test_trial_settle_back);
 	RUN(test_countdown);
 	RUN(test_countdown_drop);
+	RUN(test_countdown_cancel);
 	RUN(test_countdown_kinds);
 	RUN(test_info_refused);
 	RUN(test_restart_force);

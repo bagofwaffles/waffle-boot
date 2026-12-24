@@ -16,7 +16,7 @@ build=${BUILD:-build}
 make -s BUILD="$build" "$build/host/libwaffle.a" "$build/host/libcrc.a" "$build/host/libzlib.a"
 raw="$build/ui-shots"
 rm -rf "$raw"
-mkdir -p "$raw" "$out"
+mkdir -p "$raw/mono" "$out"
 # The pictures show this tree's version (tools/bump_version.py), and each PNG
 # carries it, so that `tools/ui_shots.py --check` finds pictures left behind.
 ver=$(python3 -I -B tools/bump_version.py --show)
@@ -30,4 +30,5 @@ ${CC:-cc} -std=c11 -O2 -DSHOT_MAJOR="$major" -DSHOT_MINOR="$minor" -DSHOT_PATCH=
 	src/front/slots/image.c src/front/start/util.c src/front/start/device.c \
 	"$build/host/libwaffle.a" "$build/host/libcrc.a" "$build/host/libzlib.a" -o "$raw/ui-shots"
 "$raw/ui-shots" "$raw"
+"$raw/ui-shots" "$raw/mono" mono	# tour.gif's frames
 python3 -I -B tools/ui_shots.py "$raw" "$out" "$ver"

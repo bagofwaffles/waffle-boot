@@ -593,6 +593,9 @@ void s15_menu_os_once(struct s15_menu *m);
  * key event is timed by the last call.
  */
 void s15_menu_tick(struct s15_menu *m, uint32_t now_ms);
+/* A dropped boot logo's pixels over the whole screen, as the front will
+ * draw them (S-02.112). */
+void s15_logo_pixels(const uint16_t *px, const struct s15_draw_ops *d);
 /* Draw a frame of held mode (S-15.002, S-15.062); also the
  * fatal-error frame. */
 void s15_menu_render(struct s15_menu *m, const struct s15_geometry *g,

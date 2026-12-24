@@ -34,6 +34,8 @@
 /* Power states (S-07.050). */
 #define FR_POWER_ON     0x10u
 #define FR_POWER_OFF    0x14u
+#define FR_POWER_ENDING 0x20u	/* sent: shutting down, so the PSoC waits */
+#define FR_POWER_BACK   0x21u	/* the switch on again during that wait */
 #define FR_POWER_CHARGE 0x16u	/* the switch off on external power */
 
 /* Results: a power-off ran (S-07.051) and nothing more may be sent. Every
@@ -159,7 +161,9 @@ int fr_psoc_battery(struct fr_psoc *p);
 /* S-07.051 during recovery's in-place write (S-02.084): while held, a
  * power-off message is kept and nothing of its sequence is sent; a later
  * report of state FR_POWER_ON drops it. Releasing the hold runs a kept one
- * and returns FR_PSOC_OFF. */
+ * and returns FR_PSOC_OFF. S-07.092: a hold also asks the PSoC, before the
+ * switch can go off, to wait 25.5 s before it powers down, where the device
+ * has FR_DEV_F_OFF_WAIT; the release takes that back. */
 int fr_psoc_hold(struct fr_psoc *p, bool on);
 /* Waits until every byte written is on the wire, at most us. */
 void fr_psoc_drain(struct fr_psoc *p, uint32_t us);

@@ -3,7 +3,7 @@
 """Turns the raw frames of tools/ui_shots.c into PNG files: screen positions (S-13c.023: screen (x, y) is window
 row 479 - x, column y), the visible 480 x 222 area, each pixel doubled so that an image shown 480 wide
 is sharp on a high-density screen. It also writes tour.gif, a few
-of the screens in turn, for the README. Each PNG carries the version it was drawn at, in a tEXt chunk;
+of the screens in turn, in Mono, for the README. Each PNG carries the version it was drawn at, in a tEXt chunk;
 --check fails when a picture in the directory carries another version than the tree's
 (tools/bump_version.py), or none. Standard library only.
 
@@ -95,7 +95,7 @@ def frame_rows(fb):
     return rows
 
 
-# The README's tour: each screen and how long it stays, in hundredths of a second.
+# The README's tour, from the frames under mono/: each screen and how long it stays, in hundredths of a second.
 TOUR = (('handover', 150), ('view-boot', 300), ('view-settings', 250), ('view-developer', 250),
         ('view-system', 250), ('view-info', 250), ('view-upgrade-run', 250), ('recovery-loading', 150),
         ('recovery', 300))
@@ -173,7 +173,7 @@ def main(argv):
             convert(os.path.join(src, name), os.path.join(out, name[:-4] + '.png'), version)
     frames = []
     for name, delay in TOUR:
-        with open(os.path.join(src, name + '.raw'), 'rb') as f:
+        with open(os.path.join(src, 'mono', name + '.raw'), 'rb') as f:
             frames.append((frame_rows(f.read()), delay))
     gif(os.path.join(out, 'tour.gif'), frames)
     return 0

@@ -4,7 +4,16 @@ How the installer works. To install, follow [How to Install](How-to-Install).
 > unit that only an external flash programmer brings back.
 
 The installer, `waffle-install.ldr`, runs as the unit's OS. It is built on the [Test OS](Test-OS). It checks the hardware, and only when every check passes does it write the
-waffle-boot image it carries. Every write is started on the unit, by holding the step's key (`Hold to select`) until its bar is full.
+waffle-boot image it carries. Every write is started on the unit, by holding the step's soft key for 5 s:
+
+| Key | What | Number key |
+| --- | --- | --- |
+| M4 | the main action: `Write trial`, `Install`, or `Try again` after a failed write | 1 |
+| M2 | `Trial again`, on the commit screen | 2 |
+| M1 | `Old OS`: back to the old OS, nothing installed | 8 |
+
+The press opens a sheet that says what happens and starts the hold at once; letting go or any other key
+cancels. The knobs do nothing.
 
 One image serves both devices (S-05.043): it is laid out like the OP-1F's OS (see
 [The image's layout](#the-images-layout)), which the OP-XY's own bootloader takes as well, and it decides
@@ -26,8 +35,9 @@ On a first stage it does not know it goes on as the OP-XY (S-18.004) and writes 
 ## The checks
 
 It tests the clocks and DDR, the SPI flash, the PSoC, the second processor and the bridge, the eMMC, the
-display, the clock and the Nordic chip. Then it asks for one guided step, the key check: press com, then M4 (4 under the display), to continue.
-Where it found an OS to go back to, every screen from the key check on offers `8 Return to the old OS (hold to select)`:
+display, the clock and the Nordic chip. Then it asks for one guided step, the key check: press com, then M4, to continue.
+Where it found an OS to go back to, the screens from the key check on have `Old OS` on M1, held for 5 s (none while it writes,
+nor once the trial is written):
 it makes that OS active again and installs nothing (`Not installed`, then switch off and on).
 A test of a part the device does not have reads `n/a` ("not on this device") and counts as passed.
 Reading the screen shows the panel works. USB is shown by the page connecting at all.
@@ -57,7 +67,7 @@ key).
 - **The commit:** only after both marks: the record with the right CRC, read back with the slot's bytes,
   then the selector `{slot, 0x00}`.
   Then the active byte of the two boot partitions' headers, your OS's first.
-- **The trial again:** the commit screen offers it too, on 2 held. It is the trial above, written
+- **The trial again:** the commit screen offers it too, on M2 (or 2) held. It is the trial above, written
   the same way with the same checks over the same slot, never the slot the selector names (on the OP-1F
   never the last slot of the unit's own bootloader). So one trial start can go to the recovery menu (Power
   + M4; on the OP-1F Power and the recovery key) and another to the boot menu before you keep it. The

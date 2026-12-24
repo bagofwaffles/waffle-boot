@@ -1,4 +1,4 @@
-Reference for recovery in front version 24: every write, refusal and result. Step-by-step guides are in
+Reference for recovery in front version 25: every write, refusal and result. Step-by-step guides are in
 [How to Recover](How-to-Recover); the safety rules are in [The Front](The-Front#the-failsafes). This page is
 also the reference for the recovery round on a unit that a changed front needs before it is committed to a
 slot ([The Front](The-Front#changing-it)).
@@ -23,8 +23,10 @@ Switching off or restarting leaves the unit as it was.
 
 - A write goes to the slot the unit is not running from, unless you ask for the running one.
 - Every image is checked before anything is erased, and read back before the unit is told to start it.
-- A write or action from a computer waits 15 s first; switching off then stops it with nothing written.
-- On the unit, every action needs key 1 held for 5 s, after a screen that warns of the risk.
+- A write or action from a computer waits 15 s first; `Cancel` (M1) on the unit, or switching off, then stops
+  it with nothing written.
+- On the unit, every action needs its own key held for 5 s, that key alone and read down the whole time. The
+  risk stands on the action's row before the hold, and on the sheet during it.
 - From a computer, anything that could leave the unit worse off is refused unless forced, and forcing asks
   for a typed phrase.
 
@@ -36,9 +38,12 @@ Some failures leave a unit that only an external SPI flash programmer brings bac
 <img src="../docs/ui/recovery.png" width="480" alt="The recovery menu">
 
 It shows each slot's bootloader type and state (`checked`, `check failed`, `tried`, `tried, started`),
-which slot runs (`running`) and which the selector names (`boot slot`), and what a write would replace. The status bar shows `USB` and the image and front
-versions (`v1.0.10 F24`). No key acts until every key has been released once; an unreadable key counts as
-not pressed.
+which slot runs (`running`) and which the selector names (`boot slot`), and what a write would replace. The last
+row, small and dim, shows `USB` when connected and the image and front versions (`v1.0.10 F25`).
+
+The bar at the bottom names what M1 to M4 do; an empty cell does nothing. The sound key 8 does what M1 does
+wherever that is `Back` or `Cancel`. The knobs are not read. No key acts until a reading has shown every key up,
+on entry and again after each change of screen. An unreadable key never acts, and ends a hold.
 
 ### Bootloader type
 
@@ -69,20 +74,28 @@ an unknown TE build shows `??`.
 | <img src="../docs/ui/recovery-te.png" width="480" alt="Slot 2: TE v1000.0.20, checked"> | <img src="../docs/ui/recovery-unknown.png" width="480" alt="Slot 2: ??, checked"> |
 | Slot 2 holds a TE build of the table | Slot 2 holds a bootloader of no known type |
 
-### The slot menu (key 1, `Change the boot slot (optional)`)
+### The slot menu (M4, `Boot slot`)
 
-N is the slot the unit does not run from. Only items that apply are shown, and where `3` keeps slot N,
-`2` is left out: the keep makes it the boot slot. Key 8 goes back.
+<img src="../docs/ui/recovery-slots.png" width="480" alt="The slot menu">
 
-| Item | Does |
-| --- | --- |
-| `1  Try slot N once (suggested)` | The next start runs slot N once, then the current slot again. Writes only N's record |
-| `2  Make slot N the boot slot` | The unit starts slot N from now on. Not shown while `3` is |
-| `3  Keep slot N` | For a tried slot that came up: start it from now on. In a trial start, the tried slot's own recovery offers this for itself |
-| `4  Put slot N's record back` | A tried, unkept slot reads `checked` again; also cancels a try not yet started |
+N is the slot the unit does not run from. Only actions that apply are shown, in this order, on M2, M3 and M4;
+there are never more than three. M1 goes back. Where Slot N can be kept, `Set boot slot` is left out: the keep
+makes it the boot slot.
 
-**Hold key 1 for 5 s to confirm**; releasing early writes nothing. The confirm screen warns, but does not
-refuse:
+| Row | Bar | Does |
+| --- | --- | --- |
+| `Try Slot N once (suggested)` | `Try once` | The next start runs Slot N once, then the current slot again. Writes only N's record |
+| `Make Slot N the boot slot` | `Set boot slot` | The unit starts Slot N from now on |
+| `Keep Slot N` | `Keep` | For a tried slot that came up: start it from now on. In a trial start, the tried slot's own recovery offers this for itself |
+| `Put Slot N's record back` | `Put back` | A tried, unkept slot reads `checked` again; also cancels a try not yet started |
+
+**Hold the action's own key for 5 s to confirm.** Its press opens a sheet with the question, what happens and the
+warning, and the bar fills while it is held. Letting go early, any other key or a reading that fails closes the
+sheet with nothing written.
+
+<img src="../docs/ui/recovery-confirm.png" width="480" alt="A try, its key held">
+
+A switch warns, but does not refuse. Where the warning is a red one, its label in the bar is red too:
 
 | Slot N | Warning |
 | --- | --- |
@@ -155,8 +168,9 @@ before sending.
 ### The countdown
 
 After accepting `write`, `try`, `switch`, `keep`, `select` or `put-back`, the unit shows
-`Switch off within 15 s to stop`. **Switching off or unplugging USB then leaves the flash
-untouched.** Stopping the tool does not stop it. `info`, `restart` and repair writes after a failed write
+what it is about to do and `Starts in 15 s`. **`Cancel` (M1, or sound key 8), switching off or unplugging USB then
+leaves the flash untouched.** A cancel ends the request with status 25, and the computer says so. Before front 25 no
+key stops it. Stopping the tool does not stop it. `info`, `restart` and repair writes after a failed write
 of the running slot have no countdown.
 
 ### Warnings
@@ -165,17 +179,18 @@ of the running slot have no countdown.
   refused until a plain `write` of the other slot has failed in this recovery (or `--force`). A power cut, a
   pulled cable with a flat battery, or the power switch during it leaves a unit only a flash programmer can
   repair. The tool shows the battery; the unit holds off the power switch and answers only status requests
-  until the write ends. Keep the cable in until it ends.
+  until the write ends. On the OP-XY it asks for 25.5 s more power after a switch-off, which a write normally
+  fits in; this has not been tried on a unit. Keep the cable in and leave the switch on until it ends.
 - `write --running` with the other slot checked: an interruption starts the other slot. If it is not
   waffle-boot, the unit is then without this recovery.
 - **After a failed write of the running slot**, the unit re-reads the flash before every answer and `info`
   says which write each command would make. Writes start without a countdown and settle the selector on the
   slot written. Until a start would reach a checked slot, the screen says
-  `Keep the power on until a write has finished`, the power switch is held off and `restart` is refused
+  `Keep the power on until a write has finished.`, the power switch is held off and `restart` is refused
   (unless forced). Keep the cable in.
 - **A new front**: the next start runs the other slot once and the selector returns to the running slot. A
   waffle-boot image there shows its boot menu for a moment, then restarts, and that start runs the running
-  slot again (hold com at power-on to keep that boot menu open). If it does not come up, switch off and on. To keep it after its trial start: key 1 then `3`, `keep`, or
+  slot again (hold com at power-on to keep that boot menu open). If it does not come up, switch off and on. To keep it after its trial start: M4, then `Keep` held, `keep`, or
   `select IMAGE.ldr`, or hold M4 (4 under the display) through the trial start and keep it from its own
   recovery. Not covered: a front that starts once and fails later, and, with the other slot as Slot 2, a
   power cut in the selector erase at the end of the write or the first instant of the trial start. The same
@@ -236,7 +251,8 @@ results (as `wbrecover.py` lists them), and `0x40` malformed or unknown request,
 DATA not at the next offset, `0x43` END before every byte came or DATA past the end, `0x44` restart
 refused. While a write runs, only HELLO and INFO are served; the rest are answered busy. An image is 1 to
 `0x76000` bytes, sent in order; BEGIN refuses a longer one with status 6. After an accepted END or ACT the unit counts down 15 s before its first
-erase; the host leaving the port in that time, or during a transfer, stops it with nothing written. Poll
+erase; the host leaving the port in that time, or during a transfer, stops it with nothing written (status 24), and
+so does `Cancel` on the unit in the countdown (status 25, from front 25). Poll
 INFO to follow a write to its end.
 
 ## When recovery will not write
@@ -244,7 +260,7 @@ INFO to follow a write to its end.
 | Reason | What to do |
 | --- | --- |
 | The running slot is not the boot slot, or the selector is not settled | Restart once without a key, then Power + M4 (4 under the display); or `--force`, except after a write of Slot 1 in the same recovery |
-| The boot slot's check failed and its front is not intact | Key 1, `Change the boot slot first`; or `try` / `switch` |
+| The boot slot's check failed and its front is not intact | M4, `Boot slot`; or `try` / `switch` |
 | Not a slot image with a front, or over `0x76000` bytes | Use the image from `make cross` |
 | `--running` in place before a plain `write` failed | Run a plain `write` first |
 | A read failed, the unit's state changed, or the file arrived damaged | `info`, then try again |

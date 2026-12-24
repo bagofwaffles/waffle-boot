@@ -26,6 +26,8 @@ enum {
 /* ---- a menu, its view and its fake environment ---------------------- */
 
 struct rec {
+	const uint16_t *logo_px;	/* a dropped picture, or none */
+	unsigned logo_saves;
 	unsigned usb[32], n_usb;
 	unsigned format, osw, clears, option_on, option_off, removes, os_file, saves, volcal;
 	unsigned leds;
@@ -116,9 +118,17 @@ static inline void e_logo_state(void *c, struct s15_logo *out)
 
 static inline void e_logo_load(void *c, struct s15_logo_pic *out)
 {
-	(void)c;
 	memset(out, 0, sizeof *out);
-	out->result = S15_LOGO_NONE;
+	out->result = R(c)->logo_px != NULL ? S15_LOGO_READY : S15_LOGO_NONE;
+	out->px = R(c)->logo_px;
+	out->size = 4096u;
+	out->room = 8192u;
+}
+
+static inline enum s15_store_save e_logo_save(void *c)
+{
+	R(c)->logo_saves++;
+	return S15_STORE_SAVED;
 }
 
 static inline enum s15_store_save e_saved(void *c) { (void)c; return S15_STORE_SAVED; }
@@ -187,7 +197,7 @@ static inline void setup(struct unit *u, unsigned npacks)
 		.system_info = e_none, .scan_now = e_none, .option = e_option,
 		.settings_save = e_settings, .slave_lost = e_false, .continue_os = e_none,
 		.settings_clear = e_clear, .logo_state = e_logo_state, .logo_disk = e_none,
-		.logo_load = e_logo_load, .logo_save = e_saved, .logo_remove = e_saved,
+		.logo_load = e_logo_load, .logo_save = e_logo_save, .logo_remove = e_saved,
 		.os_files = e_os_files, .os_file = e_os_file, .key_save = e_key_save,
 		.power_set = e_power, .power_ready = e_true,
 	};

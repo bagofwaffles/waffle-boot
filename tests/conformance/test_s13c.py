@@ -174,7 +174,7 @@ class Held(Base):
     @requirement('S-13c.025')
     def test_logo_line(self):
         """S-13c.025: the line under the logo at held mode's entry, over the early logo frame (held) or the
-        hand-over frame (fail): one band of 16 panel columns under the logo, its text in dim gray, then held
+        hand-over frame (fail): one band of 18 panel columns under the logo, its text in dim gray, then held
         mode's frames in S-13c.014's window."""
         for path in ('held', 'fail'):
             with self.subTest(path=path):
@@ -183,7 +183,7 @@ class Held(Base):
                 self.assertEqual(frames, 4)
                 self.assertEqual(len(c.lines), 1)
                 x, window = c.lines[0]
-                self.assertEqual(window, (49 + 140, 49 + 155, 0, 479))
+                self.assertEqual(window, (49 + 140, 49 + 157, 0, 479))
                 self.assertIn(b'\x8c\x71', bytes(x.params))
                 self.assertTrue(all(f.t > x.t_end for f, _ in c.frames[-4:]))
 
@@ -289,7 +289,7 @@ def t_of(line):
 
 def line_block(lines):
     """The indexes [i, j) of the line under the logo: its CASET to the frame window's CASET after it."""
-    i = next(k for k, x in enumerate(lines) if '\tCMD\t2A' in x and '\tDATA\t00BD00CC' in lines[k + 1])
+    i = next(k for k, x in enumerate(lines) if '\tCMD\t2A' in x and '\tDATA\t00BD00CE' in lines[k + 1])
     j = next(k for k in range(i + 2, len(lines)) if '\tCMD\t2A' in lines[k])
     return i, j + 2
 
@@ -299,7 +299,7 @@ class Front(Base):
     fr_recovery_run() whole, over h_s13cf's bus, PSoC, flash and image models; check_trace --expect
     recovery."""
 
-    LINE_WINDOW = (189, 204, 0, 479)
+    LINE_WINDOW = (189, 206, 0, 479)
 
     def front(self, name, way='chord', expect=('recovery',), **keys):
         lines, sends, stops, misses = front_trace(name, way, **keys)

@@ -92,8 +92,6 @@ const NAMES = [
 	[/--force/g, 'Force'],
 	[/Power \+ 4/g, 'Power + M4'],
 	// where to find M4, as the installer's key screen says it
-	[/\bkey 4 \(M4\)/g, 'M4'],
-	[/\bkey 4\b/g, 'M4'],
 	[/\bM4\b(?! \(4 under)/g, 'M4 (4 under the display)'],
 ];
 const named = (text) => NAMES.reduce((t, [re, to]) => t.replace(re, to), text);

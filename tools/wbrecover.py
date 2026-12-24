@@ -42,9 +42,10 @@ check    only the file checks of write; no unit needed
 could go wrong and asks for a typed phrase. Without it the unit refuses as before. After a write of
 Slot 1 in the same recovery the tool refuses --force and asks for a restart first. From front 11
 the unit counts down 15 s after a write or an action is confirmed, before its first erase:
-switching it off or unplugging USB in that time stops it with nothing written. These commands also
+switching it off, unplugging USB or, from front 25, pressing M1 (Cancel) in that time stops it with
+nothing written. These commands also
 let a unit whose keys do not work be recovered from the host alone; on the unit the same actions are
-in the recovery menu (key 1, "Change the boot slot").
+in the recovery menu (M4, "Boot slot"; key 1 before front 25).
 
 The port is found by its USB product string, "OP-XY Recovery" (vendor 0x2367, product 0x0021) or,
 on an OP-1F, "OP-1 Recovery" (product 0x0102), through ioreg on macOS and sysfs on Linux; elsewhere
@@ -134,7 +135,9 @@ TRIAL_FRONT = 7                # the first front that takes another front, by tr
 KEEPS_WRITE = 8                # the first whose refusals leave INFO showing an earlier write
 ACTS_FRONT = 11                 # the first with the slot actions, the force flag and the countdown
 SAME_FRONT = 14                 # the first that writes an image the kept slot already holds
+CANCEL_FRONT = 25              # the first whose countdown M1 (Cancel) on the unit stops
 COUNTDOWN = 15                 # FR_COUNTDOWN_US: seconds from an accepted END or ACT to its first erase
+STOPPED = (24, 25)             # a countdown stopped: the host left, or a key on the unit
 ACT_NAMES = {ACT_TRY: 'try', ACT_SWITCH: 'switch', ACT_KEEP: 'keep', ACT_PUT_BACK: 'put-back'}
 ACT_WAYS = {ACT_TRY: WAY_TRY, ACT_SWITCH: WAY_SWITCH, ACT_KEEP: WAY_KEEP, ACT_PUT_BACK: WAY_PUT_BACK}
 WHY = {1: 'Power + M4 was held', 2: "the image check failed: the running slot's image is not intact",
@@ -162,11 +165,11 @@ FRONT_HINT = ('Another front goes in only as a trial: write --new-front IMAGE, o
               'version 7 or later; from an older front, the test OS installer (wiki/Test-OS.md).')
 OTHER_HINT = ('Start the other slot if it is checked and holds a stream the boot ROM can start '
               '(S-02.091): wbrecover.py try starts it once, wbrecover.py switch makes it the boot slot; or '
-              'key 1, "Change the boot slot", in the recovery menu.')
-SLOT_MENU = 'or key 1, "Change the boot slot", in the recovery menu'
+              'M4, "Boot slot", in the recovery menu (key 1 before front 25).')
+SLOT_MENU = 'or M4, "Boot slot", in the recovery menu (key 1 before front 25)'
 NOT_STARTED_HINT = ('Write it again with --new-front and restart with no key held, so that it starts '
                     'once; then switch off and on and select. Or select from its own recovery in the '
-                    'trial start (try holding key 4 through the restart). A front older than version '
+                    'trial start (try holding M4 through the restart). A front older than version '
                     '7 never leaves that mark: put it on with the test OS installer (wiki/Test-OS.md).')
 OLD_FRONT_RISK = ('A front without the trial mark (any front older than version 7) can never be '
                   'selected: %s\'s image is then lost for nothing.')
@@ -224,6 +227,8 @@ STATUS = {
     24: ('the write was stopped before its first erase: the unit was switched off or USB was '
          'unplugged, and nothing was written', 'Run info, then start the command again if it is '
          'still wanted.'),
+    25: ('the write was canceled on the unit before its first erase, and nothing was written',
+         'Run info, then start the command again if it is still wanted.'),
     0x40: ('the unit did not understand the request',
            'Run info: the unit\'s front may be older or newer than this tool knows.'),
     0x41: ('not now: no transfer is open, or a write is under way', 'Run info, then start the command '
@@ -1016,8 +1021,9 @@ def countdown_note(i):
     if i['held']:
         return ['The unit begins at once, with no countdown: it holds the power-off while a write of '
                 'this recovery has left no checked slot to start.']
-    return ['Once confirmed, the unit counts down %d s before its first erase: switching it off or '
-            'unplugging USB in that time stops it, with the flash untouched.' % COUNTDOWN]
+    return ['Once confirmed, the unit counts down %d s before its first erase: %sswitching it off or '
+            'unplugging USB in that time stops it, with the flash untouched.'
+            % (COUNTDOWN, 'pressing M1 (Cancel) on it, ' if i.get('front', 0) >= CANCEL_FRONT else '')]
 
 
 def describe(i):
@@ -1082,8 +1088,9 @@ def describe(i):
     if ph == RECEIVING:
         state += ', %d of %d bytes' % (i['got'], i['len'])
     elif ph == COUNTING:
-        state += ': %d s left before the first erase of %s. Switching the unit off or unplugging ' \
-            'USB now stops it, with nothing written' % (i['count'], under_way(i))
+        state += ': %d s left before the first erase of %s. %s or unplugging USB now stops it, with ' \
+            'nothing written' % (i['count'], under_way(i), 'Pressing M1 (Cancel) on it, switching it off'
+                                 if i.get('front', 0) >= CANCEL_FRONT else 'Switching the unit off')
     elif ph == WRITING:
         state += '%s, %.1f%%' % ({WAY_IN_PLACE: ' in place', WAY_TRIAL: ' for one trial start',
                                   WAY_SELECT: ' a select', WAY_TRY: ': a try',
@@ -1102,7 +1109,7 @@ def describe(i):
                                       hint=plain_hint(i), i=i)
     out.append('State:    ' + state)
     if i['refused']:        # front 11: the state above is the write made last
-        out.append('Since:    %s: %s' % ('the next write or action' if i['refused'] == 24
+        out.append('Since:    %s: %s' % ('the next write or action' if i['refused'] in STOPPED
                                          else 'the last request after it was refused',
                                          status_text(i['refused'], i=i)))
     # a trial write that ran and failed (not a refusal before it)
@@ -1689,6 +1696,9 @@ def made_words(i):
 COUNTDOWN_LINE = ('The unit counts down %d s before its first erase. Switching the unit off or '
                   'unplugging USB in that time stops it, with the flash untouched; stopping this tool '
                   'does not.' % COUNTDOWN)
+CANCEL_LINE = ('The unit counts down %d s before its first erase. Pressing M1 (Cancel) on it, switching '
+               'it off or unplugging USB in that time stops it, with the flash untouched; stopping '
+               'this tool does not.' % COUNTDOWN)
 
 
 def follow(link, way, out, poll, deadline, before=None):
@@ -1706,7 +1716,7 @@ def follow(link, way, out, poll, deadline, before=None):
                     'of this recovery has left no checked slot to start.')
             if ph == COUNTING:
                 if seen != COUNTING:
-                    out(COUNTDOWN_LINE)
+                    out(CANCEL_LINE if i.get('front', 0) >= CANCEL_FRONT else COUNTDOWN_LINE)
                 if i['count'] != left:
                     left = i['count']
                     out('\rCountdown: %2d s left' % left, end='')
@@ -1738,13 +1748,13 @@ def follow(link, way, out, poll, deadline, before=None):
                           'or pull the cable; wait, then run info' % e)
         raise
     counted = left is not None
-    if counted and ph == FAILED and i['result'] == 24:
-        out('Stopped: %s' % status_text(24, i=i))
+    if counted and ph == FAILED and i['result'] in STOPPED:
+        out('Stopped: %s' % status_text(i['result'], i=i))
         return 1, None, counted
-    if counted and i['refused'] == 24:
+    if counted and i['refused'] in STOPPED:
         # S-02.093: a stop leaves the write this recovery made before in INFO, and says so
         out('Stopped: %s The unit still reports the write it made earlier in this recovery (%s); '
-            'nothing of this one was written.' % (status_text(24, i=i), made_words(i)))
+            'nothing of this one was written.' % (status_text(i['refused'], i=i), made_words(i)))
         return 1, None, counted
     return None, i, counted
 
@@ -1860,7 +1870,7 @@ def trial_done(out, i, data, sha, crc):
         'on: %s boots again.' % (m, m, a))
     sel = 'keep (or select IMAGE)' if v11(i) else 'select IMAGE'
     out("To keep the new front, select it: after that start, switch the unit off and on and run "
-        "wbrecover.py %s from %s's recovery (Power + M4). Or try holding key 4 (M4) "
+        "wbrecover.py %s from %s's recovery (Power + M4). Or try holding M4 "
         "through the restart (not yet proven on a unit): if the new front's recovery opens, run "
         'wbrecover.py %s there. A trial start into recovery that is not selected there '
         'records nothing: the trial write must then be repeated.' % (sel, a, sel))
@@ -2166,7 +2176,7 @@ def cmd_select(link, data, out=print, poll=0.2, deadline=900.0, ask=ask_tty, for
         sel = sel_known(i)
         if sel is not None and sel[0] == k and sel[1] != 1:
             lines.append('Restart the unit first, with no key held, for that trial start; then switch '
-                         'off and on and select here. Or try holding key 4 through the restart and '
+                         'off and on and select here. Or try holding M4 through the restart and '
                          'select in its recovery.')
         out('Refused before sending: %s Nothing was sent.' % ' '.join(lines))
         return 1

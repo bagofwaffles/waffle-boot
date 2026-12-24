@@ -20,7 +20,7 @@
 
 /* S-07.021: the longest wait for a PSoC that did not answer the greetings. */
 #define FR_GREET_WAIT_US 1500000u
-/* S-02.084: how long key 1 is held to confirm an action on the unit. */
+/* S-02.084: how long an action's key is held to start it on the unit. */
 #define FR_HOLD_US       5000000u
 /* Recovery reads the keys this often; after a reading that did not come,
  * this often. */
@@ -61,17 +61,23 @@ enum fr_next {
 };
 
 /* Recovery's screens with keys (recovery/ui.c). */
-enum fr_ui_screen { FR_UI_MAIN, FR_UI_SLOTS, FR_UI_CONFIRM };
+enum fr_ui_screen {
+	FR_UI_MAIN, FR_UI_SLOTS,
+	FR_UI_HOLD,		/* the slot menu under a hold's sheet */
+	FR_UI_COUNT		/* a host's countdown, which M1 stops */
+};
 
 struct fr_ui {
 	const struct fr_dev *dev;	/* its keys; NULL: the default device's.
 					 * fr_ui_reset() keeps it */
 	uint8_t screen;		/* enum fr_ui_screen */
-	uint8_t act;		/* enum fr_act, on the confirm screen */
 	bool armed;		/* every key was read up since this screen came */
-	bool holding;		/* key 1 is held on the confirm screen */
+	uint8_t offered;	/* the slot menu's actions at the last reading */
+	/* the hold */
+	uint8_t act;		/* enum fr_act */
+	uint8_t key, cell;	/* the key held, and its cell: M2 to M4, 1 to 3 */
 	uint64_t hold_from;
-	uint8_t hold_pct;	/* 0..100 of FR_HOLD_US */
+	uint16_t hold_pm;	/* 0..1000 of FR_HOLD_US */
 	uint8_t refusal;	/* enum fr_write_rc of an action that did not start */
 };
 
@@ -131,14 +137,19 @@ enum fr_next fr_recovery_run(struct fr_start *s);
 void fr_rec_screen(struct fr_screen *scr, const struct fr_rec_status *st,
 		   const struct fr_proto *p, bool usb, const struct fr_ui *ui);
 
-/* The main screen, nothing held. */
+/* The main screen, nothing held; the countdown's, nothing read yet. */
 void fr_ui_reset(struct fr_ui *u);
-/* One key reading at now_us: true when an action was confirmed, *act the
- * enum fr_act; the caller starts it (fr_proto_local()). */
+void fr_ui_count(struct fr_ui *u);
+/* One key reading at now_us: true when an action was held to its end, *act
+ * the enum fr_act, which the caller starts (fr_proto_local()), or when the
+ * countdown was stopped, *act FR_ACT_NONE (fr_proto_cancel()). */
 bool fr_ui_key(struct fr_ui *u, const struct fr_rec_status *st, unsigned key, uint64_t now_us,
 	       uint8_t *act);
 /* The slot menu offers the action: it would start, confirmed. The switch
  * is left out where the keep of its slot is offered. */
 bool fr_ui_offers(const struct fr_rec_status *st, uint8_t act);
+/* The action on M2, M3 or M4 (cell 1 to 3), in enum fr_act's order, or
+ * FR_ACT_NONE. */
+uint8_t fr_ui_act(const struct fr_rec_status *st, unsigned cell);
 
 #endif /* FRONT_START_START_H */

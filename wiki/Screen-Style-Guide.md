@@ -17,9 +17,11 @@ used. The number keys go to the menu unchanged.
 The sections from here to [Keys and knobs](#keys-and-knobs) describe the default navigation style, Tabs;
 [Navigation styles](#navigation-styles) has the other four.
 
-Three things keep the console's look of earlier versions, drawn by the menu alone: the key test, the boot
-logo's picture before its save, and the black frame after the key test. Recovery (`src/front/`), the
-installer image's screens and the fatal-error screen keep it too (see [The console look](#the-console-look)).
+In Buttons the menu draws every screen itself, in the console's look of earlier versions
+([The console look](#the-console-look)); in Pages it draws the key test, and in every style but Tabs the
+boot logo's picture before its save. [Recovery](#recovery) has the view's look, drawn by the front's own
+code (`src/front/`). The installer and the boot prompt (`make image BOOT_PROMPT=1`) use the view's parts
+outside the menu (see [The installer](#the-installer)).
 
 ## The frame
 
@@ -94,6 +96,26 @@ page, a knob's click anywhere) kept down for 5 s confirms it: the bar fills in t
 key pressed (M1 is `Cancel`) or a knob turned, the sheet closes and nothing is done.
 
 <img src="../docs/ui/view-system-sheet.png" width="480" alt="The factory reset's sheet as the click goes down"> <img src="../docs/ui/view-system-held.png" width="480" alt="The click held for half the time">
+
+The boot logo's picture before its save keeps the whole screen: no sheet covers it, and the hold fills M4's
+cell alone.
+
+<img src="../docs/ui/view-logo.png" width="480" alt="A picture before its save"> <img src="../docs/ui/view-logo-held.png" width="480" alt="Its save held">
+
+### The installer
+
+`ui_form_render()` (`waffle/ui/form.h`) draws a screen of console lines outside the menu: a heading with the
+version at its right, the lines as text rows, one dim line over the soft keys, the soft keys and a hold's
+sheet. It is always in Large and Compact, in the device's default scheme.
+
+- M1 is the way out (`Old OS`) and M4 the main action (`Write trial`, `Install`, `Try again`); the commit
+  screen has `Trial again` on M2. Each is held for 5 s: its press opens the sheet and starts the hold, the
+  other end of the bar is `Cancel`, and letting go or any other key cancels. The number keys 1, 2 and 8 do the same.
+- `Hold a key for 5 s to confirm.` stands over the soft keys on a screen where one has to be held.
+- On the key check M4 is the key under test, so its cell is empty.
+- The knobs do nothing: no row is selected.
+
+<img src="../docs/ui/installer-commit.png" width="480" alt="The installer: the trial booted"> <img src="../docs/ui/installer-commit-held.png" width="480" alt="The installer: Install held">
 
 ## Keys and knobs
 
@@ -272,8 +294,8 @@ color at least 60 apart from the accent in RGB.
 
 Mono is gray: every pixel is drawn in the gray of its color's luma,
 `Y = (77 R + 150 G + 29 B + 128) / 256` on the 8-bit components, the console look's screens too. Lines,
-layout and keys do not change. The installer, which reads no saved setting, draws as the device's
-default: in gray on the OP-XY, in color on the OP-1F; its display check's strip of colors, which tests
+layout and keys do not change. The installer, which reads no saved setting, draws in the device's
+default scheme, Mono on the OP-XY and Amber on the OP-1F; its display check's strip of colors, which tests
 that the panel shows them, is in color on both.
 
 ## Type
@@ -306,6 +328,11 @@ Every other picture here shows the defaults, Large and Compact.
 | <img src="../docs/ui/view-boot-rows-normal.png" width="480" alt="Boot at Large, the Normal row spacing"> | <img src="../docs/ui/view-info-rows-normal.png" width="480" alt="Device Info at Large, the Normal row spacing"> |
 | Large, the Normal row spacing | Device Info at Large, the Normal row spacing |
 
+The line under the logo while the boot menu starts (`Loading boot menu...`, S-13c.025), and the test OS's and
+the installer's stage lines there, are Medium 18 px, dim and centered, at y 140 to 157.
+
+<img src="../docs/ui/loading.png" width="480" alt="Loading boot menu... under the logo">
+
 `tools/ttf2gray.py` rasterized
 the glyph files and `tools/gray2c.py` turns them into `src/core/display/font_inter.c`. The console look
 keeps Spleen.
@@ -322,19 +349,10 @@ screen ends in the right chevron; a run's step shows a dot, a check, a dash or a
 
 ## The console look
 
-The menu's own drawing, kept for the key test, the boot logo's picture, recovery, the installer and the
-fatal-error screen. Its frame has a title bar (y 0–23) with the name in title case at x 8 and the four
+The menu's own drawing, kept for the Buttons style and in part for Pages. Its frame has a title bar (y 0–23) with the name in title case at x 8 and the four
 squares, nine body rows of 56 columns (y 33 + 19 × row, from x 16), and a status bar (y 202–221) with the
 status words and `waffle-boot v<version>`; it is drawn in Spleen 8 × 16 alone. A key digit is a key
 badge: an amber cell of 16 × 16, its corners left out, the digit in bold black.
-
-Recovery's screens are drawn by the front (`src/front/`), which holds its own copy of the red title bar
-and the status bar; a unit test keeps the copy equal to the menu's, pixel for pixel. A slot line is drawn
-in parts: the slot's name and, for `WB` and a known `TE` build, its version in the title bar's font; the
-bootloader type (`WB`, `TE`, `??`) as a chip filled dark gray with light text; then the state chips,
-outlined in the color of their meaning (`checked` green, `check failed` red, `tried`, `running` and
-`being written` amber, `boot slot` gray). On every way into recovery, `Loading recovery menu...` shows
-under the logo until its first frame.
 
 ### Line styles
 
@@ -358,6 +376,30 @@ line, an item's hint and a step's label.
 
 A tab means something only in the styles with parts; elsewhere it shows as `?`. The log gets the text with
 the backquotes removed and each separating tab written as two spaces.
+
+## Recovery
+
+Recovery is drawn by the front (`src/front/display/draw.c`), from its own copies of the view's drawing and of
+two of its faces: Inter Medium 18 px and Bold 16 px, the labels and the small bold of the size Large. It reads no
+settings, so its colors are always the Amber scheme's. Unit tests hold its glyphs, rules, soft keys and sheet
+equal to the view's, pixel for pixel (`tests/unit/test_front_draw.c`, `tests/unit/test_front_view.c`).
+
+- **Heading.** The first row is `RECOVERY` (`RECOVERY: BOOT SLOT` on the slot menu) as a section's heading, in
+  the danger color: that is what tells it from the boot menu. There is no title bar.
+- **Slot rows** stand under it: the slot's name; the bootloader type (`WB`, `TE`, `??`) as a filled chip; for `WB`
+  and a known `TE` build the version; then the state chips, outlined in the color of their meaning (`checked`
+  green, `check failed` red, `tried`, `running` and `being written` amber, `boot slot` in the text color). A chip's corners are
+  square but for the corner pixel, never a pill.
+- **Text rows** are sentences and end with a full stop. Rows that name an action, labels and headings do not.
+  A slot is `Slot 1` or `Slot 2`, with a capital, everywhere.
+- **Last row** over the bar, small and dim: what the keys do at the left, `USB` and the versions at the right.
+- **Bar.** The view's soft keys: four cells over M1 to M4. A label is in the text color, and red only for an action
+  whose warning is a red one.
+- **Hold.** The view's sheet, outlined in the danger color: the question, what happens, the warning, the bar and
+  `Keep holding to confirm.` It opens at the key's press and closes at its release, so an action's warning also
+  stands on its row of the slot menu, before the hold.
+- **Progress** is the row of a run's step: what is being done, a bar that moves by the pixel, and the percentage.
+- **Under the logo**, `Loading recovery menu...` in the labels' face, dim, until recovery's first frame.
 
 ## Writing
 
@@ -439,7 +481,7 @@ number keys; the view shows them on request (shift or tempo).
 | Host Link | 1 Allow (hold to select), 8 Cancel; 60 s with no key cancels; the unit's own keys alone |
 | Backplane Link, Backplane Reset | A computer's PSoC request: 8 Cancel during its 15 s countdown, the unit's own key alone, no hold (the keys come from the PSoC); then, for the link, a screen with no key while the computer has it |
 | Key Test | Shift + 8 leaves it |
-| Recovery's slot menu (its main screen's 1) | 1 Try slot N once, 2 Make slot N the boot slot, 3 Keep slot N, 4 Put slot N's record back, each only where it applies and each confirmed by key 1 held for 5 s on the screen after it; while 3 is shown, 2 is not; 8 goes back |
+| Recovery's slot menu (its main screen's M4) | M1 Back; on M2, M3 and M4 in this order, each only where it applies: Try Slot N once, Make Slot N the boot slot, Keep Slot N, Put Slot N's record back, each confirmed by its own key held for 5 s; while a keep of Slot N is offered, the switch is not, so there are at most three; the sound key 8 goes back too |
 
 ## Behavior
 
@@ -482,8 +524,10 @@ number keys; the view shows them on request (shift or tempo).
 One box per key on a grid of the device's front (17 columns, 6 rows, the four knob clicks 2 × 2), with
 faint outlines where the speaker, the volume knob and the display are. A box is dark gray (`4A49`
 outline, `1082` inside) until its key is confirmed, amber while the key is held (`FE06` outline, `ED04`
-inside), and light gray once confirmed (`EF5D` outline, `BDD7` inside). It keeps the console look in
-every scheme.
+inside), and light gray once confirmed (`EF5D` outline, `BDD7` inside), each mapped to the color scheme.
+Tabs, One knob and Unfold draw it under the view's heading; Buttons and Pages keep the console look.
+
+<img src="../docs/ui/view-keytest.png" width="480" alt="Key test in Tabs">
 
 ## The hand-over frame
 
@@ -496,7 +540,8 @@ name and version show only in the boot menu's and the recovery menu's bars.
 
 A boot logo stored on the unit ([Boot Logo](Boot-Logo)) takes the frame's place, as the front drew it at
 that start: the picture centered on its background, nothing over it. Its view on the unit, before a save,
-is the same picture with one line over its last rows: the sizes and the keys, or the hold's time left.
+is the same picture with the soft keys and the sizes over its foot in Tabs, and in the other styles with one
+line over its last rows: the sizes and the keys, or the hold's time left.
 
 A build can show its own picture instead: `make image LOGO=<file>.png`, with a PNG of exactly 480 × 222
 pixels, shown alone with nothing drawn over it. Translucent pixels blend onto black. The picture is
@@ -506,8 +551,9 @@ stored as runs of one color, so flat areas cost little, while gradients, photos 
 ## The screens
 
 Rendered by `tools/ui-shots.sh` from `tools/ui_shots.c`, at twice the panel's size. `tour.gif` shows a
-few of them in turn, for the README. They show the tree's version, and each PNG carries it: after
-`make bump-version`, redraw them, or `make check` fails (`tools/ui_shots.py --check`).
+few of them in turn, for the README: the boot menu's in Mono, recovery's in its own colors. They show the
+tree's version, and each PNG carries it: after `make bump-version`, redraw them, or `make check` fails
+(`tools/ui_shots.py --check`).
 
 ### The boot menu
 
@@ -542,24 +588,44 @@ few of them in turn, for the README. They show the tree's version, and each PNG 
 | <img src="../docs/ui/view-starting.png" width="480" alt="Starting the OS"> | |
 | restarting into the OS: no key acts | |
 
+### The installer
+
+| | |
+| --- | --- |
+| <img src="../docs/ui/installer-checks.png" width="480" alt="The checks"> | <img src="../docs/ui/installer-keys.png" width="480" alt="The key check"> |
+| the checks under way | the key check |
+| <img src="../docs/ui/installer-ready.png" width="480" alt="Every check passed"> | <img src="../docs/ui/installer-ready-held.png" width="480" alt="Write trial held"> |
+| every check passed | the trial's write, M4 held |
+| <img src="../docs/ui/installer-trial.png" width="480" alt="The trial written"> | <img src="../docs/ui/installer-return-held.png" width="480" alt="Old OS held"> |
+| the trial written | the way back to the old OS, M1 held |
+| <img src="../docs/ui/installer-done.png" width="480" alt="Installed"> | <img src="../docs/ui/installer-locked.png" width="480" alt="A check failed"> |
+| installed | a check failed: no install is offered |
+| <img src="../docs/ui/installer-keys-op1f.png" width="480" alt="The key check on an OP-1F"> | |
+| the key check on an OP-1F, in Amber | |
+
 ### The console look
 
 | | |
 | --- | --- |
-| <img src="../docs/ui/keytest.png" width="480" alt="Key Test"> | <img src="../docs/ui/logo-view.png" width="480" alt="A picture before its save"> |
-| Key Test, one key down, one tested | a picture dropped on the disk, as the start will show it |
+| <img src="../docs/ui/keytest.png" width="480" alt="Key Test"> | <img src="../docs/ui/logo-view.png" width="480" alt="A picture before its save, in Buttons"> |
+| Key Test in Buttons and Pages, one key down, one tested | a picture dropped on the disk, in every style but Tabs |
+
+### Recovery
+
+| | |
+| --- | --- |
 | <img src="../docs/ui/recovery-loading.png" width="480" alt="Loading recovery menu..."> | <img src="../docs/ui/recovery.png" width="480" alt="Recovery"> |
-| the line under the logo on the way into recovery | Recovery, connected |
-| <img src="../docs/ui/recovery-slots.png" width="480" alt="Recovery: slots"> | <img src="../docs/ui/recovery-confirm.png" width="480" alt="Recovery: confirm"> |
-| the slot menu (1, `Change the boot slot (optional)`) | a try confirmed with 1 held for 3 of the 5 s |
+| the line under the logo on the way into recovery | recovery, connected |
+| <img src="../docs/ui/recovery-slots.png" width="480" alt="Recovery: slots"> | <img src="../docs/ui/recovery-confirm.png" width="480" alt="Recovery: a hold"> |
+| the slot menu (M4, `Boot slot`) | a try, its key held for 3 of the 5 s |
+| <img src="../docs/ui/recovery-keep.png" width="480" alt="Recovery: slots after a trial"> | <img src="../docs/ui/recovery-switch.png" width="480" alt="Recovery: a switch held"> |
+| the slot menu after Slot 2's trial start came up: `Keep`, no `Set boot slot` | a switch to a slot that is not waffle-boot, its key held |
 | <img src="../docs/ui/recovery-countdown.png" width="480" alt="The countdown"> | <img src="../docs/ui/recovery-receiving.png" width="480" alt="Receiving"> |
-| the countdown before a write from a computer | an image for slot 2 arriving |
-| <img src="../docs/ui/recovery-writing.png" width="480" alt="Writing"> | <img src="../docs/ui/recovery-keep.png" width="480" alt="Recovery: slots after a trial"> |
-| slot 2 being written | the slot menu after slot 2's trial start came up: 3 keeps it, no 2 |
-| <img src="../docs/ui/recovery-te.png" width="480" alt="A TE slot"> | <img src="../docs/ui/recovery-unknown.png" width="480" alt="An unknown slot"> |
-| slot 2 holds `TE v1000.0.20` | slot 2 holds `??` |
-| <img src="../docs/ui/installer-ready.png" width="480" alt="The installer"> | <img src="../docs/ui/installer-checks.png" width="480" alt="The installer's checks"> |
-| the installer image | its checks |
+| the countdown before a write from a computer | an image for Slot 2 arriving |
+| <img src="../docs/ui/recovery-writing.png" width="480" alt="Writing"> | <img src="../docs/ui/recovery-te.png" width="480" alt="A TE slot"> |
+| Slot 2 being written | Slot 2 holds `TE v1000.0.20` |
+| <img src="../docs/ui/recovery-unknown.png" width="480" alt="An unknown slot"> | |
+| Slot 2 holds `??` | |
 
 ## Adding a screen
 

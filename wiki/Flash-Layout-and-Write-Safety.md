@@ -150,7 +150,7 @@ These leave a unit that only an **external SPI flash programmer** brings back:
 
 - A power cut during an **in-place write** of the running slot, which is taken only when the other slot's
   check failed. Recovery refuses it until a plain write has failed, asks for a typed phrase, and holds the power-off,
-  but the hold may not close the window.
+  but the hold may not close the window: on the OP-XY it asks the PSoC for 25.5 s, untried on a unit.
 - A **front that fails before it reads the keys**, in a slot that is trusted. Recovery lives in the front.
 - Two short windows in a **trial of another front** to Slot 2: a cut during the selector erase at the end
   of the trial write, or in the first instant of the trial start, can leave the tried slot trusted before
