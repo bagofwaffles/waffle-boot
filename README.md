@@ -1,43 +1,40 @@
 # Waffle Boot
 
-An open-source bootloader for the Teenage Engineering OP-XY and OP-1 Field. It brings up the device's
-processors, loads the OS from the eMMC, and adds its own menus for installs, settings and recovery. Support
-for the OP-1 Field is initial.
-
-## Status
-
-This project is still in heavy development. While it is working on the maintainer's units, there is still much to do to make the overall experience more friendly. See
-[Status and Roadmap](https://github.com/bagofwaffles/waffle-boot/wiki/Status-and-Roadmap) for what has
-been run on each device, open work and what is out of scope.
+waffle-boot is an open-source bootloader for the Teenage Engineering OP-XY and OP-1 Field. It starts the
+unit's processors and loads the OS from the eMMC. It also adds menus for installs, settings and recovery.
+Support for the OP-1 Field is at an early stage.
 
 ## Why use waffle-boot?
 
-- **Upgrade or downgrade.** Install the firmware version you choose, older or newer, or a
+- **Upgrade or downgrade.** Install the firmware version you choose, older or newer. You can also install a
   [package with your own OS image](https://github.com/bagofwaffles/waffle-boot/wiki/Building-Custom-OS-Updates).
-- **Multiple OS images.** An easy way to load other images from the boot menu's
-  [OS files](https://github.com/bagofwaffles/waffle-boot/wiki/Boot-Menu#os-files): boot one once, or make it
-  permanent. Not full featured; it is meant for quick swaps during development.
-- **For developers.** A [host link](https://github.com/bagofwaffles/waffle-boot/wiki/Developer-Host-Link)
-  lets you script file transfer, screen navigation, logging and more.
-- **Boot OS from RAM.** Load a test image over the host link that never has to be written to disk. See
+- **Multiple OS images.** Load other images from
+  [OS files](https://github.com/bagofwaffles/waffle-boot/wiki/Boot-Menu#os-files) in the boot menu. Boot an
+  image one time, or make it permanent. This feature is basic. It is for quick changes during development.
+- **Developer tools.** Use the
+  [host link](https://github.com/bagofwaffles/waffle-boot/wiki/Developer-Host-Link) to script file
+  transfer, screen navigation, logs and more.
+- **OS boot from RAM.** Load a test image over the host link and boot it. You do not have to write the image
+  to the eMMC. See
   [An OS image from RAM](https://github.com/bagofwaffles/waffle-boot/wiki/Developer-Host-Link#an-os-image-from-ram).
-- **Your own boot logo.** Drop a PNG onto the unit from the boot menu and it shows at every start. See
+- **Your own boot logo.** Copy a PNG to the unit from the boot menu. The unit shows it at every start. See
   [Boot Logo](https://github.com/bagofwaffles/waffle-boot/wiki/Boot-Logo).
-- **Power-on confirm.** Enable to require a secondary key press to turn on, prevents accidental turn on in
-  your bag.
-- **Recovery options.** Several [failsafes](https://github.com/bagofwaffles/waffle-boot/wiki/How-to-Recover) bring a unit back
-  over USB, and they run apart from the rest of the code.
-- **Open source.** The code is here to read, build and change.
+- **Power-on confirm.** Turn on this setting to require a second key press at power-on. It prevents an
+  accidental start in your bag.
+- **Recovery options.** Several
+  [failsafes](https://github.com/bagofwaffles/waffle-boot/wiki/How-to-Recover) can recover a unit over USB.
+  They run apart from the rest of the code.
+- **Open source.** You can read, build and change the code.
 
-waffle-boot is a clean-room implementation, not a decompilation. Its code is written from scratch, from
-public documentation and the project's own functional specification, and the repository holds no
-code or data from the device's firmware. It is an independent project, not affiliated with or endorsed by
-Teenage Engineering.
+waffle-boot is a clean-room implementation, not a decompilation. Its code is written from scratch. The
+sources are public documentation and the project's own functional specification. The repository holds no
+code or data from the device's firmware. This is an independent project. Teenage Engineering is not
+affiliated with it and does not endorse it.
 
 > [!WARNING]
-> Under development. Use it with caution. The installer has been tested
-> on real hardware, but not widely. A broken bootloader can leave a unit that only an external flash
-> programmer brings back.
+> waffle-boot is under development. Use it with caution. The installer has been tested on real hardware,
+> but not widely. If the bootloader breaks, it is possible that only an external flash programmer can
+> recover the unit.
 
 **Install with Waffle Iron: https://bagofwaffles.github.io/waffle-iron/**
 
@@ -45,12 +42,13 @@ Teenage Engineering.
 
 ## Where things are stored
 
-Everything the unit needs to start is in a 1 MiB SPI flash: the first stage, a few sectors of tables, and
-the two slots that hold the bootloader. The first stage is fitted at manufacture and is not part of
-waffle-boot. The OS and everything it stores are on the eMMC.
+A 1 MiB SPI flash holds everything the unit needs to start: the first stage, a few sectors of tables, and
+the two slots for the bootloader. The first stage is fitted at manufacture and is not part of waffle-boot.
+The eMMC holds the OS and everything the OS stores.
 
-[What is written to the SPI flash](https://github.com/bagofwaffles/waffle-boot/wiki/Flash-Layout-and-Write-Safety) lists every area, the rules that keep a write from
-leaving a unit that does not start, and the few writes those rules do not cover.
+[What is written to the SPI flash](https://github.com/bagofwaffles/waffle-boot/wiki/Flash-Layout-and-Write-Safety)
+lists every area. It gives the rules that prevent a write from leaving a unit that does not start. It also
+lists the few writes that those rules do not cover.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/maps/spi-flash-dark.svg">
@@ -64,31 +62,49 @@ leaving a unit that does not start, and the few writes those rules do not cover.
 
 ## Documentation
 
-The documentation is the [wiki](https://github.com/bagofwaffles/waffle-boot/wiki/). Start with:
+The documentation is in the [wiki](https://github.com/bagofwaffles/waffle-boot/wiki/). Start with these
+pages:
 
-- [How to Install](https://github.com/bagofwaffles/waffle-boot/wiki/How-to-Install): putting waffle-boot on a unit with the installer and
-  [Waffle Iron](https://bagofwaffles.github.io/waffle-iron/)
-- [How to Recover](https://github.com/bagofwaffles/waffle-boot/wiki/How-to-Recover): the recovery menu, and what to do when the unit will not start
+- [How to Install](https://github.com/bagofwaffles/waffle-boot/wiki/How-to-Install): install waffle-boot
+  with the installer and [Waffle Iron](https://bagofwaffles.github.io/waffle-iron/).
+- [How to Recover](https://github.com/bagofwaffles/waffle-boot/wiki/How-to-Recover): use the recovery menu,
+  and find out what to do when the unit does not start.
 
-Using it: the [Boot Menu](https://github.com/bagofwaffles/waffle-boot/wiki/Boot-Menu), [Updating the OS](https://github.com/bagofwaffles/waffle-boot/wiki/Updating-the-OS) from the boot menu, and
-[Getting Logs Off the Unit](https://github.com/bagofwaffles/waffle-boot/wiki/Getting-Logs-Off-the-Unit).
+Use waffle-boot:
 
-How it works: [Flash Layout and Write Safety](https://github.com/bagofwaffles/waffle-boot/wiki/Flash-Layout-and-Write-Safety),
-[The Front](https://github.com/bagofwaffles/waffle-boot/wiki/The-Front) and its failsafes, the [Boot Chain](https://github.com/bagofwaffles/waffle-boot/wiki/Boot-Chain), the
-[Screen Style Guide](https://github.com/bagofwaffles/waffle-boot/wiki/Screen-Style-Guide), and the [Requirement Labels](https://github.com/bagofwaffles/waffle-boot/wiki/Specification) the code and
-tests cite.
+- [Boot Menu](https://github.com/bagofwaffles/waffle-boot/wiki/Boot-Menu)
+- [Updating the OS](https://github.com/bagofwaffles/waffle-boot/wiki/Updating-the-OS) from the boot menu
+- [Getting Logs Off the Unit](https://github.com/bagofwaffles/waffle-boot/wiki/Getting-Logs-Off-the-Unit)
 
-Working on it: [Building and Testing](https://github.com/bagofwaffles/waffle-boot/wiki/Building-and-Testing) (with the source map), the
-[Installer Reference](https://github.com/bagofwaffles/waffle-boot/wiki/Installer-Reference), the [Recovery Reference](https://github.com/bagofwaffles/waffle-boot/wiki/Recovery-Reference), the
-[Test OS](https://github.com/bagofwaffles/waffle-boot/wiki/Test-OS) and the [Developer Host Link](https://github.com/bagofwaffles/waffle-boot/wiki/Developer-Host-Link).
+Learn how it works:
 
-Also in this repository: [Contributing](CONTRIBUTING.md), the clean-room rule (outside code contributions
-are not open yet; bug reports are welcome), and [Security](SECURITY.md), how to report a problem privately.
+- [Flash Layout and Write Safety](https://github.com/bagofwaffles/waffle-boot/wiki/Flash-Layout-and-Write-Safety)
+- [The Front](https://github.com/bagofwaffles/waffle-boot/wiki/The-Front) and its failsafes
+- [Boot Chain](https://github.com/bagofwaffles/waffle-boot/wiki/Boot-Chain)
+- [Screen Style Guide](https://github.com/bagofwaffles/waffle-boot/wiki/Screen-Style-Guide)
+- [Requirement Labels](https://github.com/bagofwaffles/waffle-boot/wiki/Specification) that the code and
+  tests cite
+
+Work on the code:
+
+- [Building and Testing](https://github.com/bagofwaffles/waffle-boot/wiki/Building-and-Testing), with the
+  source map
+- [Installer Reference](https://github.com/bagofwaffles/waffle-boot/wiki/Installer-Reference)
+- [Recovery Reference](https://github.com/bagofwaffles/waffle-boot/wiki/Recovery-Reference)
+- [Test OS](https://github.com/bagofwaffles/waffle-boot/wiki/Test-OS)
+- [Developer Host Link](https://github.com/bagofwaffles/waffle-boot/wiki/Developer-Host-Link)
+
+This repository also has two policy files:
+
+- [Contributing](CONTRIBUTING.md) gives the clean-room rule. The project does not accept outside code yet.
+  Bug reports are welcome.
+- [Security](SECURITY.md) tells you how to report a problem privately.
 
 ## Build and test
 
 On Linux, the host build and the tests need a C compiler, Python 3, git and GNU binutils. The cross
-toolchain needs a little more, listed in [Building and Testing](https://github.com/bagofwaffles/waffle-boot/wiki/Building-and-Testing).
+toolchain needs more packages.
+[Building and Testing](https://github.com/bagofwaffles/waffle-boot/wiki/Building-and-Testing) lists them.
 
 ```sh
 make check                  # host build and unit tests
@@ -97,12 +113,11 @@ tools/toolchain/build.sh    # the bfin-elf cross toolchain, built once
 make cross                  # the image: build/bf703/waffle-boot.ldr
 ```
 
-On macOS the toolchain and `make cross` work, but `make check` does not link. Use `tools/ci-local.sh`
-there: it runs the checks in a Linux container (Docker). See
-[Building and Testing](https://github.com/bagofwaffles/waffle-boot/wiki/Building-and-Testing).
+On macOS, the toolchain and `make cross` work, but `make check` does not link. Use `tools/ci-local.sh`
+instead. It runs the checks in a Linux container and needs Docker.
 
 ## License
 
-GPL-2.0-or-later ([`LICENSE`](LICENSE)). Vendored code keeps its own license, listed in
-[`src/third_party/README.md`](src/third_party/README.md). OP-XY and OP-1 Field are trademarks of Teenage
-Engineering.
+The license is GPL-2.0-or-later ([`LICENSE`](LICENSE)). Vendored code keeps its own license.
+[`src/third_party/README.md`](src/third_party/README.md) lists those licenses. OP-XY and OP-1 Field are
+trademarks of Teenage Engineering.
