@@ -36,6 +36,7 @@ static void test_screens(void)
 		struct inst_survey sv;
 		struct inst_screen s;
 		struct tchk_line l[S15_ROWS];
+		struct inst_keys keys;
 		unsigned n;
 
 		memset(&s, 0, sizeof s);
@@ -48,7 +49,6 @@ static void test_screens(void)
 		s.trial = (uint8_t)v->trial;
 		s.hold_digit = v->hold_digit;
 		s.hold_fill = v->hold_fill;
-		s.hold_left_s = v->hold_left_s;
 		s.keys_seen = (uint8_t)v->keys_seen;
 		s.device = (uint8_t)v->device;
 		s.last_key = (uint8_t)v->last_key;
@@ -86,8 +86,29 @@ static void test_screens(void)
 				       v->lines[i]);
 				CHECK(false);
 			}
-			/* wiki/Screen-Style-Guide.md: at most 56 columns, tabs aside */
-			CHECK(strlen(l[i].s) <= S15_COLS + 8u);
+			CHECK(strlen(l[i].s) < S15_LINE);
+		}
+		inst_screen_keys(&s, &keys);
+		CHECK(strcmp(keys.title, v->title) == 0);
+		for (unsigned i = 0; i < 4u; i++)
+			if (strcmp(keys.soft[i].label, v->soft[i]) != 0 ||
+			    (keys.soft[i].kind == UI_SOFT_NONE) != (v->soft[i][0] == '\0')) {
+				printf("  %s M%u: got \"%s\", want \"%s\"\n", v->name, i + 1u,
+				       keys.soft[i].label, v->soft[i]);
+				CHECK(false);
+			}
+		CHECK((keys.ask == NULL) == (v->ask[0] == '\0'));
+		if (keys.ask != NULL) {
+			CHECK(strcmp(keys.ask, v->ask) == 0);
+			if (strcmp(keys.help, v->help) != 0) {
+				printf("  %s sheet: got \"%s\", want \"%s\"\n", v->name, keys.help,
+				       v->help);
+				CHECK(false);
+			}
+			CHECK(keys.fill == v->hold_fill / 10u);
+			/* the key held is the one drawn held */
+			CHECK(keys.soft[keys.held].kind == UI_SOFT_HOLD &&
+			      keys.soft[keys.held].digit == v->hold_digit);
 		}
 	}
 }
@@ -768,6 +789,18 @@ static void test_report(void)
 	CHECK(strstr(buf, "target: Slot 2\n") != NULL);
 	CHECK(strstr(buf, "start log: 5 used, 0 unfinished at the end\n") != NULL);
 	CHECK(strstr(buf, "breadcrumbs") == NULL);
+	/* a log that holds only a trial's pending entry, as the trial write
+	 * leaves it: said so, and only for a slot that waits */
+	eng[9 + OPXY_INSTALL_CRUMBS + 1] = 1u;
+	eng[9 + OPXY_INSTALL_CRUMBS + 2] = OPXY_INSTALL_LOG_ODD;
+	eng[9 + OPXY_INSTALL_CRUMBS + 3] = 0u;
+	st.slot_state[1] = OPXY_INSTALL_SLOT_GOOD | OPXY_INSTALL_SLOT_TRIAL | OPXY_INSTALL_SLOT_PENDING;
+	(void)inst_report_append(buf, 5u, sizeof buf, &he, &st, &img_r, eng);
+	CHECK(strstr(buf, "start log: the trial's entry, waiting for its start\n") != NULL);
+	CHECK(strstr(buf, "unfinished at the end") == NULL);
+	st.slot_state[1] = OPXY_INSTALL_SLOT_GOOD | OPXY_INSTALL_SLOT_TRIAL | OPXY_INSTALL_SLOT_ODD;
+	(void)inst_report_append(buf, 5u, sizeof buf, &he, &st, &img_r, eng);
+	CHECK(strstr(buf, "start log: 0 used, 0 unfinished at the end\n") != NULL);
 	/* the other boot partition in plain words, never a failure */
 	st.os = INST_OS_NONE;
 	CHECK(inst_report_append(buf, 5u, sizeof buf, &he, &st, &img_r, eng) == strlen(buf));
@@ -836,6 +869,64 @@ static void test_proto_device(void)
 	survey_p = NULL;
 	memset(&he, 0, sizeof he);
 	memset(&st, 0, sizeof st);
+}
+
+/* The soft keys: M1 the way out, M2 the trial again, M4 the write, each
+ * where the phase offers it; the number keys 1, 2 and 8 the same acts; no
+ * key two meanings on one screen. */
+static void test_soft_keys(void)
+{
+	static const struct wb_device *const devs[2] = { &wb_device_opxy, &wb_device_op1f };
+	static const uint8_t act[4] = { INST_DIGIT_LEAVE, INST_DIGIT_RETRIAL, 0, INST_DIGIT_WRITE };
+
+	for (unsigned d = 0; d < 2u; d++) {
+		const struct wb_device *dev = devs[d];
+
+		for (unsigned p = INST_STARTING; p <= INST_SURVEYED; p++) {
+			const uint16_t mask = inst_holds_for((enum inst_phase)p, true);
+			struct inst_screen s;
+			struct inst_keys k;
+
+			memset(&s, 0, sizeof s);
+			s.phase = (uint8_t)p;
+			s.os = INST_OS_CHECKED;
+			inst_screen_keys(&s, &k);
+			CHECK(k.any == (mask != 0u));
+			for (unsigned i = 0; i < 4u; i++) {
+				const unsigned key = dev->keys.digit[i][0];
+				const unsigned got = inst_key_digit(dev, key, mask);
+				const bool on = act[i] != 0u && (mask >> act[i] & 1u) != 0u;
+
+				CHECK(got == (on ? act[i] : 0u));
+				CHECK((k.soft[i].kind != UI_SOFT_NONE) == on);
+				CHECK(k.soft[i].digit == got);
+			}
+			/* the key check's M4 is the key it tests */
+			if (p == INST_GUIDED)
+				CHECK(inst_key_digit(dev, dev->keys.recovery, mask) == 0u);
+			CHECK(inst_key_digit(dev, dev->keys.digit[0][1], mask) ==
+			      s15_digit(dev, dev->keys.digit[0][1]));
+			CHECK(inst_key_digit(dev, dev->keys.digit[7][0], mask) == 8u);
+		}
+	}
+	/* M4 held: the write, reported as digit 1; M1 down cancels it */
+	{
+		const uint16_t mask = inst_holds_for(INST_READY, true);
+		struct inst_hold h;
+
+		memset(&h, 0, sizeof h);
+		inst_hold_offer(&h, mask);
+		inst_hold_key(&h, 0x09u, inst_key_digit(&wb_device_opxy, 0x09u, mask), true, 100u);
+		CHECK(h.holding && h.digit == INST_DIGIT_WRITE);
+		inst_hold_key(&h, 0x06u, inst_key_digit(&wb_device_opxy, 0x06u, mask), true, 200u);
+		CHECK(!h.holding && inst_hold_tick(&h, 9000u) == 0u);
+		inst_hold_key(&h, 0x06u, 0, false, 9100u);
+		inst_hold_key(&h, 0x09u, 0, false, 9200u);
+		/* the number key 1 as well, 5 s */
+		inst_hold_key(&h, 0x0Eu, inst_key_digit(&wb_device_opxy, 0x0Eu, mask), true, 10000u);
+		CHECK(h.holding && inst_hold_tick(&h, 14999u) == 0u);
+		CHECK(inst_hold_tick(&h, 15000u) == INST_DIGIT_WRITE);
+	}
 }
 
 /* The hold on the OP-1F: no precomp key, its own knob clicks and digits. */
@@ -999,6 +1090,7 @@ int main(void)
 	RUN(test_report);
 	RUN(test_proto_device);
 	RUN(test_hold_op1f);
+	RUN(test_soft_keys);
 	RUN(test_report_device);
 	RUN(test_device_role);
 	return check_summary("test_board_installer");

@@ -629,66 +629,6 @@ static const char *slot_name(uint8_t t)
 	return t == 0u ? "Slot 1" : t == 1u ? "Slot 2" : "the other slot";
 }
 
-/* An item, its label perhaps with a hint after a tab; armed while its digit
- * is held, its label alone then (the bar on the last row says the rest). */
-static void item(struct lines *o, const struct inst_screen *s, unsigned digit, const char *label)
-{
-	const char d[3] = { (char)('0' + digit), ' ', '\0' };
-	char row[S15_LINE];
-	const size_t len = strcspn(label, "\t");
-
-	if (s->hold_digit != digit) {
-		add(o, S15_ST_ITEM, d, label);
-		return;
-	}
-	memcpy(row, d, 2);
-	memcpy(row + 2, label, len);
-	row[2 + len] = '\0';
-	add(o, S15_ST_ARMED, row, NULL);
-}
-
-/* Under the items a hold chooses whose label does not name it, while
- * none is held. */
-static void hold_line(struct lines *o, const struct inst_screen *s)
-{
-	if (s->hold_digit == 0u)
-		add(o, S15_ST_DIM, s15_hold_line, NULL);
-}
-
-/* An item whose label names its hold (wiki/Screen-Style-Guide.md): no
- * hint under it, and its label whole when armed. */
-static void held_item(struct lines *o, const struct inst_screen *s, unsigned digit,
-		      const char *label)
-{
-	char row[S15_LINE];
-	const size_t h = strlen(s15_hold_named);
-	const size_t n = strlen(label) < sizeof row - 1u - h ? strlen(label) : sizeof row - 1u - h;
-
-	memcpy(row, label, n);
-	memcpy(row + n, s15_hold_named, h + 1u);
-	item(o, s, digit, row);
-}
-
-/* 8, where an OS was found to make active again: what leaving does. */
-static void return_item(struct lines *o, const struct inst_screen *s, bool os_ok)
-{
-	if (os_ok)
-		held_item(o, s, INST_DIGIT_LEAVE, "Return to the old OS");
-}
-
-/* The hold's bar on the last row, while a key is held. */
-static void bar(struct lines *o, const struct inst_screen *s)
-{
-	struct s15_buf b;
-
-	if (s->hold_digit == 0u)
-		return;
-	s15_hold_bar(&b, s->hold_fill / 10u, s->hold_left_s);
-	while (o->n < S15_ROWS - 1u)
-		add(o, S15_ST_TEXT, "", NULL);
-	add(o, S15_ST_STEP_RUN, b.s, NULL);
-}
-
 /* Making an OS found in the other partition active is quiet; only a
  * header write that failed is shown. */
 static void os_line(struct lines *o, uint8_t os)
@@ -751,7 +691,7 @@ static const char *device_name(uint8_t id)
 }
 
 /* The key check, on the OP-XY by the keys' names, elsewhere by role. */
-static void key_check(struct lines *o, const struct inst_screen *s, bool os_ok)
+static void key_check(struct lines *o, const struct inst_screen *s)
 {
 	const bool usb = (s->keys_seen & 1u) != 0u, rec = (s->keys_seen & 2u) != 0u;
 
@@ -759,9 +699,8 @@ static void key_check(struct lines *o, const struct inst_screen *s, bool os_ok)
 		add(o, S15_ST_HEAD, "Press com, then M4 to continue", NULL);
 		add(o, S15_ST_TEXT, "", NULL);
 		add(o, usb ? S15_ST_STEP_OK : S15_ST_STEP_RUN, "com", usb ? "\tpressed" : "\twaiting");
-		add(o, rec ? S15_ST_STEP_OK : S15_ST_STEP_RUN, "M4 (under display)",
+		add(o, rec ? S15_ST_STEP_OK : S15_ST_STEP_RUN, "M4",
 		    rec ? "\tpressed" : "\twaiting");
-		add(o, S15_ST_TEXT, "", NULL);
 	} else {
 		struct fmt f = { "", 0 };
 
@@ -777,7 +716,6 @@ static void key_check(struct lines *o, const struct inst_screen *s, bool os_ok)
 		}
 		add(o, S15_ST_DIM, f.s, NULL);
 	}
-	return_item(o, s, os_ok);
 }
 
 /* A slot as the survey found it, in a few words. */
@@ -798,7 +736,6 @@ static void surveyed(struct lines *o, const struct inst_screen *s)
 	struct fmt f = { "", 0 };
 	unsigned k;
 
-	add(o, S15_ST_HEAD, "Survey: SPI flash untouched", NULL);
 	if (sv == NULL)
 		return;
 	f_str(&f, sv->how == WB_DEV_BY_TABLE ? device_name(sv->device) : "not identified");
@@ -849,46 +786,6 @@ static void surveyed(struct lines *o, const struct inst_screen *s)
 		add(o, S15_ST_TEXT, "No OS made active: the survey runs again", NULL);
 }
 
-/* Why no install is offered, and that nothing changed: one error line, or
- * two where the width needs them. */
-static void locked_words(struct lines *o, const char *why)
-{
-	static const char tail[] = ", no changes made.";
-	char row[S15_LINE];
-	const size_t n = strlen(why);
-
-	if (3u + n + sizeof tail - 1u <= S15_COLS) {
-		add(o, S15_ST_ERROR, why, tail);
-		return;
-	}
-	memcpy(row, why, n);
-	row[n] = ',';
-	row[n + 1u] = '\0';
-	add(o, S15_ST_ERROR, row, NULL);
-	add(o, S15_ST_ERROR, "No changes made.", NULL);
-}
-
-/* The commit's question with the version: one line, or broken before
- * "waffle-boot" where the width needs two. */
-static void commit_question(struct lines *o, const struct inst_screen *s)
-{
-	static const char question[] = "Trial booted, do you wish to install";
-	struct fmt v = { "", 0 }, f = { "", 0 };
-
-	f_str(&v, "waffle-boot v");
-	f_str(&v, s->version != NULL ? s->version : "");
-	f_str(&v, "?");
-	f_str(&f, question);
-	f_str(&f, " ");
-	f_str(&f, v.s);
-	if (f.n <= S15_COLS) {
-		add(o, S15_ST_HEAD, f.s, NULL);
-		return;
-	}
-	add(o, S15_ST_HEAD, question, NULL);
-	add(o, S15_ST_HEAD, v.s, NULL);
-}
-
 unsigned inst_screen_lines(const struct inst_screen *s, struct tchk_line out[S15_ROWS])
 {
 	struct lines o = { out, 0 };
@@ -901,10 +798,10 @@ unsigned inst_screen_lines(const struct inst_screen *s, struct tchk_line out[S15
 		break;
 	case INST_GUIDED:
 		/* the one guided test: reading this shows the panel works */
-		key_check(&o, s, os_ok);
+		key_check(&o, s);
 		break;
 	case INST_LOCKED:
-		locked_words(&o, inst_lock_words((enum inst_lock)s->lock));
+		add(&o, S15_ST_ERROR, inst_lock_words((enum inst_lock)s->lock), ", no changes made.");
 		if (s->lock == INST_LOCK_DEVICE) {
 			struct fmt f = { "", 0 };
 
@@ -912,20 +809,13 @@ unsigned inst_screen_lines(const struct inst_screen *s, struct tchk_line out[S15
 			add(&o, S15_ST_KV, "First stage\t", f.s);
 		}
 		add(&o, S15_ST_TEXT, "See check.txt on USB disk for details.", NULL);
-		add(&o, S15_ST_TEXT, "", NULL);
-		if (os_ok)
-			return_item(&o, s, os_ok);
-		else
+		if (!os_ok)
 			add(&o, S15_ST_TEXT, "No OS: write one from the developer menu.", NULL);
 		break;
 	case INST_READY:
 		add(&o, S15_ST_OK, "Every check passed.", NULL);
-		add(&o, S15_ST_TEXT, "A trial boot will be written, it will only last for", NULL);
-		add(&o, S15_ST_TEXT, "1 power cycle as a final test.", NULL);
-		add(&o, S15_ST_TEXT, "", NULL);
-		add(&o, S15_ST_TEXT, "", NULL);
-		held_item(&o, s, 1u, "Write the trial");
-		return_item(&o, s, os_ok);
+		add(&o, S15_ST_TEXT, "A trial boot will be written: it lasts for one power cycle, as a final test.",
+		    NULL);
 		break;
 	case INST_WRITING_TRIAL:
 		add(&o, S15_ST_HEAD, "Writing...", NULL);
@@ -936,15 +826,19 @@ unsigned inst_screen_lines(const struct inst_screen *s, struct tchk_line out[S15
 		add(&o, S15_ST_HEAD, "Trial written to ", slot_name(s->target));
 		add(&o, S15_ST_OK, "It starts once, at the next start.", NULL);
 		/* S-02.095: the trial start's boot menu goes on to the OS */
-		add(&o, S15_ST_TEXT, "Switch off and on: its boot menu shows for a moment,", NULL);
-		add(&o, S15_ST_TEXT, "then the installer comes back by itself.", NULL);
+		add(&o, S15_ST_TEXT, "Switch off and on. Its boot menu shows briefly.", NULL);
+		add(&o, S15_ST_TEXT, "Then the installer comes back by itself.", NULL);
 		break;
 	case INST_COMMIT_READY:
-		commit_question(&o, s);
-		add(&o, S15_ST_TEXT, "", NULL);
-		held_item(&o, s, 1u, "Install waffle-boot");
-		held_item(&o, s, INST_DIGIT_RETRIAL, "Trial boot again");
-		return_item(&o, s, os_ok);
+		{
+			struct fmt f = { "", 0 };
+
+			f_str(&f, "Do you wish to install waffle-boot v");
+			f_str(&f, s->version != NULL ? s->version : "");
+			f_str(&f, "?");
+			add(&o, S15_ST_OK, "Trial booted.", NULL);
+			add(&o, S15_ST_HEAD, f.s, NULL);
+		}
 		break;
 	case INST_COMMITTING:
 		add(&o, S15_ST_HEAD, "Keeping...", NULL);
@@ -956,32 +850,20 @@ unsigned inst_screen_lines(const struct inst_screen *s, struct tchk_line out[S15
 		add(&o, S15_ST_OK, "waffle-boot installed", NULL);
 		os_line(&o, s->os);
 		add(&o, S15_ST_TEXT, "Switch off and on.", NULL);
-		if (os_ok) {
-			add(&o, S15_ST_TEXT, "", NULL);
-			return_item(&o, s, os_ok);
-		}
 		break;
 	case INST_FAILED:
 		add(&o, S15_ST_HEAD, "Write failed", NULL);
 		add(&o, S15_ST_ERROR, inst_rc_words(s->last_rc), NULL);
 		add(&o, S15_ST_TEXT, s->trial == INST_TRIAL_REACHED ?
 				     "Both slots start." :
-				     "Your bootloader stays selected.", NULL);
-		add(&o, S15_ST_TEXT, "", NULL);
-		item(&o, s, 1u, "Try again");
-		hold_line(&o, s);
-		return_item(&o, s, os_ok);
+				     "Your bootloader stays the boot slot.", NULL);
 		break;
 	case INST_TRIAL_FAILED:
 		add(&o, S15_ST_HEAD, "Trial did not reach the boot menu", NULL);
 		add(&o, S15_ST_ERROR, s->trial == INST_TRIAL_SPENT ?
 				      "The new bootloader did not run" :
 				      "It started, but no boot menu showed", NULL);
-		add(&o, S15_ST_TEXT, "Nothing kept: yours stays selected.", NULL);
-		add(&o, S15_ST_TEXT, "", NULL);
-		item(&o, s, 1u, "Write the trial again");
-		hold_line(&o, s);
-		return_item(&o, s, os_ok);
+		add(&o, S15_ST_TEXT, "Nothing kept: your bootloader stays the boot slot.", NULL);
 		break;
 	case INST_LEFT:
 		add(&o, S15_ST_HEAD, "Not installed", NULL);
@@ -994,8 +876,122 @@ unsigned inst_screen_lines(const struct inst_screen *s, struct tchk_line out[S15
 	default:
 		break;
 	}
-	bar(&o, s);
 	return o.n;
+}
+
+/* --- the soft keys and the sheets --- */
+
+/* M1 to M4's digits where the phase offers them: the way out on M1, the
+ * trial again on M2, the write on M4. */
+static const uint8_t soft_digit[4] = {
+	INST_DIGIT_LEAVE, INST_DIGIT_RETRIAL, 0, INST_DIGIT_WRITE
+};
+
+const char inst_hold_hint[] = "Hold a key for 5 s to confirm.";
+
+unsigned inst_key_digit(const struct wb_device *dev, unsigned key, uint16_t mask)
+{
+	for (unsigned i = 0; i < 4u; i++)
+		if (dev->keys.digit_knob != 0u && dev->keys.digit[i][0] == key)
+			return ((unsigned)mask >> soft_digit[i] & 1u) != 0u ? soft_digit[i] : 0u;
+	return s15_digit(dev, key);
+}
+
+static const char *soft_label(enum inst_phase p, unsigned digit)
+{
+	if (digit == INST_DIGIT_LEAVE)
+		return "Old OS";
+	if (digit == INST_DIGIT_RETRIAL)
+		return "Trial again";
+	return p == INST_COMMIT_READY ? "Install" : p == INST_FAILED ? "Try again" : "Write trial";
+}
+
+static void str_copy(char *out, size_t cap, const char *s)
+{
+	size_t n = strlen(s);
+
+	if (n > cap - 1u)
+		n = cap - 1u;
+	memcpy(out, s, n);
+	out[n] = '\0';
+}
+
+static void help(struct inst_keys *k, const char *a, const char *b, const char *c)
+{
+	const char *const part[3] = { a, b, c };
+
+	k->help[0] = '\0';
+	for (unsigned i = 0; i < 3u; i++)
+		str_copy(k->help + strlen(k->help), sizeof k->help - strlen(k->help), part[i]);
+}
+
+/* What the hold under way starts, as its sheet asks and says it. */
+static void sheet(struct inst_keys *k, const struct inst_screen *s, bool os_ok)
+{
+	const enum inst_phase p = (enum inst_phase)s->phase;
+	const char *slot = slot_name(s->target);
+
+	switch (inst_act_of(p, s->hold_digit)) {
+	case INST_ACT_LEAVE:
+		k->ask = "Return to the old OS?";
+		help(k, "The OS in the other eMMC partition is made active again. ",
+		     p == INST_DONE ? "waffle-boot stays installed." : "Nothing is installed.", "");
+		break;
+	case INST_ACT_TRIAL:
+		k->ask = p == INST_READY ? "Write the trial?" : "Write the trial again?";
+		help(k, "waffle-boot goes into ", slot,
+		     ", for one start. Your bootloader stays the boot slot.");
+		break;
+	case INST_ACT_COMMIT:
+		k->ask = "Install waffle-boot?";
+		help(k, slot, " becomes the boot slot.",
+		     os_ok ? " The old OS is made active again." : "");
+		break;
+	case INST_ACT_RETRY:
+		k->ask = "Try the write again?";
+		help(k, "The same write to ", slot, ", from its start.");
+		break;
+	case INST_ACT_NONE:
+	default:
+		break;
+	}
+}
+
+void inst_screen_keys(const struct inst_screen *s, struct inst_keys *out)
+{
+	const bool os_ok = s->os == INST_OS_CHECKED || s->os == INST_OS_ENCRYPTED;
+	const uint16_t mask = inst_holds_for((enum inst_phase)s->phase, os_ok);
+
+	memset(out, 0, sizeof *out);
+	out->title = s->phase == INST_SURVEYED ? "Survey: SPI flash untouched" : "Installer";
+	for (unsigned i = 0; i < 4u; i++) {
+		const unsigned d = soft_digit[i];
+		struct ui_soft *k = &out->soft[i];
+
+		if (((unsigned)mask >> d & 1u) == 0u || d == 0u)
+			continue;
+		k->kind = d == INST_DIGIT_LEAVE ? UI_SOFT_BACK : UI_SOFT_KEY;
+		k->digit = (uint8_t)d;
+		str_copy(k->label, sizeof k->label, soft_label((enum inst_phase)s->phase, d));
+		out->any = true;
+		if (d == s->hold_digit)
+			out->held = i;
+	}
+	if (s->hold_digit == 0u || !out->any)
+		return;
+	sheet(out, s, os_ok);
+	out->fill = s->hold_fill / 10u;
+	/* the key held alone, and across from it the one that cancels */
+	for (unsigned i = 0; i < 4u; i++)
+		if (i != out->held)
+			memset(&out->soft[i], 0, sizeof out->soft[i]);
+	out->soft[out->held].kind = UI_SOFT_HOLD;
+	{
+		struct ui_soft *c = &out->soft[out->held == 0u ? 3u : 0u];
+
+		c->kind = UI_SOFT_CANCEL;
+		str_copy(c->label, sizeof c->label, "Cancel");
+	}
 }
 
 /* --- check.txt's install part --- */
@@ -1164,7 +1160,11 @@ size_t inst_report_append(char *out, size_t len, size_t cap, const struct inst_h
 			  eng[8] == OPXY_INSTALL_MIRROR_DIFFERS ? "differs from the record" :
 			  eng[8] == OPXY_INSTALL_MIRROR_INVALID ? "none (erased or not valid)" : "not read");
 		r_str(&r, "\n");
-		if (log[0] == 1u) {
+		if (log[0] == 1u && log[1] <= 1u && log[2] == OPXY_INSTALL_LOG_ODD &&
+		    (st->slot_state[log[1]] & OPXY_INSTALL_SLOT_PENDING) != 0u) {
+			/* entry 0 still 01 after a trial write, which the sum counts odd */
+			r_str(&r, "start log: the trial's entry, waiting for its start\n");
+		} else if (log[0] == 1u) {
 			r_str(&r, "start log: ");
 			r_dec(&r, (uint32_t)log[3] | (uint32_t)log[4] << 8);
 			r_str(&r, " used, ");
