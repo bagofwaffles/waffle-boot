@@ -363,7 +363,7 @@ equal to the view's, pixel for pixel (`tests/unit/test_front_draw.c`, `tests/uni
   the danger color: that is what tells it from the boot menu. There is no title bar.
 - **Slot rows** stand under it: the slot's name; the bootloader type (`WB`, `TE`, `??`) as a filled chip; for `WB`
   and a known `TE` build the version; then the state chips, outlined in the color of their meaning (`checked`
-  green, `check failed` red, `tried`, `running` and `being written` amber, `boot slot` gray). A chip's corners are
+  green, `check failed` red, `tried`, `running` and `being written` amber, `boot slot` in the text color). A chip's corners are
   square but for the corner pixel, never a pill.
 - **Text rows** are sentences and end with a full stop. Rows that name an action, labels and headings do not.
   A slot is `Slot 1` or `Slot 2`, with a capital, everywhere.
