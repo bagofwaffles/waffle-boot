@@ -124,7 +124,7 @@ static unsigned count(char kind)
 
 static struct s02_store st(bool dev, bool color, bool mtp, bool menu)
 {
-	const struct s02_store s = { dev, color, mtp, menu, true, 0u, { 0 }, false, 0u, 0u, 0u, 0u, false };
+	const struct s02_store s = { dev, color, mtp, menu, true, 0u, { 0 }, false, 0u, 0u, 0u, 0u, false, 0u };
 
 	return s;
 }
@@ -137,7 +137,7 @@ static bool eq(const struct s02_store *a, const struct s02_store *b)
 	       memcmp(a->key, b->key, a->key_len) == 0 &&
 	       a->power_confirm == b->power_confirm && a->auto_off == b->auto_off &&
 	       a->scheme == b->scheme && a->scheme2 == b->scheme2 && a->size == b->size &&
-	       a->compact == b->compact;
+	       a->compact == b->compact && a->nav == b->nav;
 }
 
 /* No record: Large and Compact (S-02.118, S-02.119) */
@@ -216,7 +216,7 @@ static void test_decode(void)
 	memset(p, 0, sizeof(p));
 	p[0] = 0x08u;
 	n = build(b, S02_STORE_MAGIC, 1u, 1u, 9u, p, 0u);
-	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ false, false, false, true, true, 0u, { 0 }, false, 0u, 0u, 0u, 0u, false }));
+	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ false, false, false, true, true, 0u, { 0 }, false, 0u, 0u, 0u, 0u, false, 0u }));
 	/* the stamp: another image's record, so the defaults */
 	s.start_menu = true;
 	CHECK(!s02_store_decode(b, n, 10u, &s) && is_default(&s));
@@ -228,7 +228,7 @@ static void test_decode(void)
 	p[0] = 0xF1u;
 	p[1] = 0x55u;	/* host link off, scheme 10, Large */
 	n = build(b, S02_STORE_MAGIC, 1u, 5u, 9u, p, 0u);
-	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ true, false, false, false, false, 0u, { 0 }, false, 0u, 0u, 10u, 2u, false }));
+	CHECK(s02_store_decode(b, n, 9u, &s) && eq(&s, &(struct s02_store){ true, false, false, false, false, 0u, { 0 }, false, 0u, 0u, 10u, 2u, false, 0u }));
 	p[1] = 0xFEu;	/* scheme 15, Compact */
 	n = build(b, S02_STORE_MAGIC, 1u, 5u, 9u, p, 0u);
 	CHECK(s02_store_decode(b, n, 9u, &s) && s.host_link && s.scheme2 == 0u && s.compact);
@@ -756,10 +756,13 @@ static void test_key(void)
 	/* the longest record */
 	s.key_len = S02_STORE_KEY_MAX;
 	memset(s.key, '~', S02_STORE_KEY_MAX);
-	CHECK(s02_store_encode(&s, 7u, b, sizeof(b)) == S02_STORE_WRITTEN_MAX - 2u);
+	CHECK(s02_store_encode(&s, 7u, b, sizeof(b)) == S02_STORE_WRITTEN_MAX - 3u);
 	s.auto_off = 60u;	/* S-02.115: the power bytes after it */
+	CHECK(s02_store_encode(&s, 7u, b, sizeof(b)) == S02_STORE_WRITTEN_MAX - 1u);
+	s.nav = 1u;		/* S-02.120: and the navigation style */
 	CHECK(s02_store_encode(&s, 7u, b, sizeof(b)) == S02_STORE_WRITTEN_MAX);
 	CHECK(s02_store_encode(&s, 7u, b, S02_STORE_WRITTEN_MAX - 1u) == 0u);
+	s.nav = 0u;
 	s.auto_off = 0u;
 	/* a key out of range reads as none, the rest as written */
 	memset(p, 0, sizeof(p));
@@ -1176,9 +1179,84 @@ static void test_compact(void)
 	CHECK(s02_store_read(&g_env, &g_run, &out) && eq(&out, &s) && only_store_written(0));
 }
 
+/*
+ * S-02.120: the navigation style after the power bytes: Tabs writes the
+ * record as before; another style writes byte 1, the key's length and the
+ * power bytes, 0 when off, and then itself; a value past the last, no such
+ * byte or a bad key length reads as Tabs; a save of another style writes a
+ * page, the same one nothing.
+ */
+static void test_nav(void)
+{
+	static const char key[] = "waffle bench key";
+	uint8_t b[S02_PAGE_SIZE], b2[S02_PAGE_SIZE], p[S02_STORE_PAYLOAD_MAX];
+	struct s02_store s = st(true, true, true, false), out;
+	size_t n;
+
+	s02_store_defaults(&out);
+	CHECK(out.nav == 0u);
+	for (unsigned shape = 0; shape < 4u; shape++) {
+		struct s02_store w = s;
+		const unsigned l = (shape & 1u) != 0u ? 16u : 0u;
+
+		if (l != 0u) {
+			w.key_len = 16u;
+			memcpy(w.key, key, 16u);
+		}
+		if ((shape & 2u) != 0u) {
+			w.power_confirm = true;
+			w.auto_off = 30u;
+		}
+		w.nav = 0u;
+		n = s02_store_encode(&w, 7u, b2, sizeof(b2));
+		CHECK(b2[6] == ((shape & 2u) != 0u ? 5u + l : l != 0u ? 3u + l : 1u));
+		CHECK(s02_store_decode(b2, n, 7u, &out) && eq(&out, &w));
+		for (unsigned v = 1; v <= S02_STORE_NAV_MAX; v++) {
+			w.nav = (uint8_t)v;
+			n = s02_store_encode(&w, 7u, b, sizeof(b));
+			CHECK(n <= S02_STORE_WRITTEN_MAX && b[6] == 6u + l && b[13] == 0u && b[14] == l &&
+			      b[15u + l] == ((shape & 2u) != 0u ? 1u : 0u) &&
+			      b[16u + l] == ((shape & 2u) != 0u ? 30u : 0u) && b[17u + l] == v);
+			CHECK(s02_store_decode(b, n, 7u, &out) && eq(&out, &w));
+		}
+		/* out of range: written as Tabs, the bytes without a style */
+		w.nav = S02_STORE_NAV_MAX + 1u;
+		n = s02_store_encode(&w, 7u, b, sizeof(b));
+		CHECK(n == 16u + b2[6] && memcmp(b, b2, n) == 0);
+	}
+	memset(p, 0, sizeof(p));
+	p[0] = 0x07u;
+	p[5] = 3u;
+	n = build(b, S02_STORE_MAGIC, 1u, 6u, 9u, p, 0u);
+	CHECK(s02_store_decode(b, n, 9u, &out) && out.nav == 3u && !out.power_confirm);
+	n = build(b, S02_STORE_MAGIC, 1u, 5u, 9u, p, 0u);
+	CHECK(s02_store_decode(b, n, 9u, &out) && out.nav == 0u);
+	p[5] = 5u;
+	n = build(b, S02_STORE_MAGIC, 1u, 6u, 9u, p, 0u);
+	CHECK(s02_store_decode(b, n, 9u, &out) && out.nav == 0u);
+	p[5] = 0xFFu;
+	n = build(b, S02_STORE_MAGIC, 1u, 9u, 9u, p, 0u);
+	CHECK(s02_store_decode(b, n, 9u, &out) && out.nav == 0u);
+	p[2] = 3u;		/* no key's length */
+	memset(p + 3, 1, 8u);
+	n = build(b, S02_STORE_MAGIC, 1u, 20u, 9u, p, 0u);
+	CHECK(s02_store_decode(b, n, 9u, &out) && out.nav == 0u);
+
+	setup(0);
+	s = st(false, true, true, false);
+	CHECK(s02_store_write(&g_env, &g_run, &s) == S02_STORE_OK);
+	s.nav = 2u;
+	ff_reset(&g_f);
+	CHECK(s02_store_write(&g_env, &g_run, &s) == S02_STORE_OK && count(FF_PROGRAM) == 1u);
+	ff_reset(&g_f);
+	CHECK(s02_store_write(&g_env, &g_run, &s) == S02_STORE_OK && g_f.nmut == 0u);
+	CHECK(s02_store_read(&g_env, &g_run, &out) && eq(&out, &s) && only_store_written(0));
+}
+
 int main(void)
 {
 	RUN(test_look);
+	RUN(test_nav);
 	RUN(test_compact);
 	RUN(test_look2);
 	RUN(test_size);

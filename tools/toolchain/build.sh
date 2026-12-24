@@ -11,7 +11,7 @@
 #                           ${XDG_CACHE_HOME:-~/.cache}/waffle-boot/toolchain)
 #   JOBS                    parallel make jobs (default: nproc)
 #
-# The toolchain is installed into $WAFFLE_TOOLCHAIN_CACHE/bfin-elf-<commit>;
+# The toolchain is installed into $WAFFLE_TOOLCHAIN_CACHE/bfin-elf-<commit>-<patches>;
 # the Makefile finds it there (or pass CROSS_COMPILE=<dir>/bin/bfin-elf- to make).
 
 set -euo pipefail
@@ -19,15 +19,27 @@ set -euo pipefail
 TOOLCHAIN_REPO=https://github.com/deanm1278/blackfin-plus-gnu
 TOOLCHAIN_COMMIT=e4408a15b9be6cd911283f103a1a3f69e9a6b8c0
 TARGET=bfin-elf
-# Applied to the fetched sources: GCC sorts with its own merge sort, which
-# orders equal elements as the GNU C library's qsort does, instead of the
-# host's qsort, so the compiler's output is the same on every host.
+# Applied to the fetched sources (README.md): GCC sorts with its own merge
+# sort, which orders equal elements as the GNU C library's qsort does, instead
+# of the host's qsort, so the compiler's output is the same on every host; and
+# two of the target's patterns say what their instructions do, which
+# -mpinned-codegen undoes for the frozen front.
 HERE=$(cd "$(dirname "$0")" && pwd)
-PATCHES=("$HERE/gcc-host-qsort.patch")
+PATCHES=("$HERE/gcc-host-qsort.patch" "$HERE/gcc-bfin-codegen.patch")
+
+# The commit and the patches: the stamp's text, so that a toolchain built
+# without the current patches is built again, and in short the install
+# directory's name, so that trees with other patches keep their own.
+ID="$TOOLCHAIN_COMMIT"
+for p in "${PATCHES[@]}"; do
+	ID="$ID $(basename "$p") $(git hash-object "$p")"
+done
+FIXES=$(printf '%s' "$ID" | git hash-object --stdin)
+FIXES=${FIXES:0:8}
 
 CACHE=${WAFFLE_TOOLCHAIN_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/waffle-boot/toolchain}
-PREFIX=$CACHE/$TARGET-$TOOLCHAIN_COMMIT
-WORK=$CACHE/work-$TOOLCHAIN_COMMIT
+PREFIX=$CACHE/$TARGET-$TOOLCHAIN_COMMIT-$FIXES
+WORK=$CACHE/work-$TOOLCHAIN_COMMIT-$FIXES
 STAMP=$PREFIX/.waffle-toolchain-complete
 JOBS=${JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)}
 DARWIN=$([ "$(uname -s)" = Darwin ] && echo 1 || echo 0)
@@ -39,12 +51,6 @@ case "${1:-}" in
 	*) echo "usage: $0 [--print-prefix | --print-commit]" >&2; exit 2 ;;
 esac
 
-# The stamp names the commit and the patches, so a toolchain built without
-# the current patches is built again.
-ID="$TOOLCHAIN_COMMIT"
-for p in "${PATCHES[@]}"; do
-	ID="$ID $(basename "$p") $(git hash-object "$p")"
-done
 if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$ID" ]; then
 	echo "toolchain already built: $PREFIX"
 	exit 0
@@ -128,7 +134,7 @@ build_gcc() {
 		--disable-nls --disable-werror --disable-bootstrap \
 		--disable-shared --disable-threads --disable-libssp \
 		--disable-libquadmath --disable-libgomp --disable-libatomic \
-		--disable-decimal-float --disable-libmudflap --disable-lto \
+		--disable-decimal-float --disable-libmudflap --disable-lto --without-isl \
 		${GCC_DEPS[@]+"${GCC_DEPS[@]}"})
 	if [ "$DARWIN" = 1 ]; then
 		# GCC 8 has Darwin host hooks for PowerPC and x86 only; on other

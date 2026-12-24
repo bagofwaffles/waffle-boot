@@ -5,27 +5,17 @@
  * digit keys' events, and the motion's clock. src/core/ui/view_draw.c draws
  * the model.
  */
-#include "waffle/ui/view.h"
+#include "view_priv.h"
 
 #include "waffle/ui/lines.h"
 #include "waffle/util/bytes.h"
 
 const char *const ui_tab_names[UI_TAB_COUNT] = { "Boot", "Install", "Settings", "System" };
 
-/* The Install tab's own page, and the scheme picker's over the Display
- * screen (S-15.218), beside the menu's screens. */
-#define PAGE_INSTALL (UI_VIEW_SCREENS - 1u)
-#define PAGE_SCHEMES (UI_VIEW_SCREENS - 2u)
-#define HELD_CLICK UI_VIEW_HELD_CLICK
-_Static_assert(S15_SCR_POWER < PAGE_SCHEMES && S15_SCR_NONE < PAGE_SCHEMES,
+_Static_assert(S15_SCR_POWER < UV_PAGE_NAV && S15_SCR_NONE < UV_PAGE_NAV,
 	       "a screen's page is one of the view's own");
 _Static_assert(UI_SCHEME_COUNT <= UI_VIEW_ROWS, "a row a scheme");
 
-/* The tab line's slide and a sheet's rise, eased out; about 11 and 12
- * frames at one each TE period. */
-#define MOVE_MS 180u
-#define SHEET_MS 200u
-#define FULL 1024
 /* The highlight and the scroll follow their targets critically damped, at
  * omega 0.075 per ms: from rest about 36 % of the way after one TE period,
  * 71 % after two, 95 % at 64 ms, and a single item's move at rest by 82 ms.
@@ -41,95 +31,166 @@ _Static_assert(UI_SCHEME_COUNT <= UI_VIEW_ROWS, "a row a scheme");
 
 /* ---- what the view adds to the menu's items ---- */
 
-enum {
-	E_NEXT = 1u << 0,	/* opens a screen */
-	E_HIDE = 1u << 1,	/* not shown: a tab stands for it */
-	E_NO_TURN = 1u << 2,	/* knob 2 leaves it */
-	E_ANY = 1u << 3,	/* every digit of its page */
-	E_CYCLE = 1u << 4,	/* a value of several: text, never a switch */
-	E_PICK = 1u << 5	/* opens the scheme picker (S-15.218) */
-};
-
-struct entry {
-	uint8_t page, digit, icon, flags, rank;
-	const char *section;
-	const char *help;	/* a hold's sheet: at most 50 characters, one line */
-	const char *ask;	/* the sheet's question, "%s" the item's label */
-};
-
-static const struct entry table[] = {
+static const struct uv_entry table[] = {
 	/* Boot: the main screen */
-	{ S15_SCR_MAIN, 7, UI_ICON_PLAY, 0, 0, "Start", NULL, NULL },
-	{ S15_SCR_MAIN, 6, UI_ICON_LIST, E_HIDE, 9, NULL, NULL, NULL },	/* its section below */
-	{ S15_SCR_MAIN, 4, UI_ICON_INFO, E_NEXT, 2, "Device", NULL, NULL },
-	{ S15_SCR_MAIN, 3, UI_ICON_CHIP, E_NEXT, 3, "Device", NULL, NULL },
-	{ S15_SCR_MAIN, 1, UI_ICON_INSTALL, E_HIDE, 9, NULL, NULL, NULL },
-	{ S15_SCR_MAIN, 2, UI_ICON_SLIDERS, E_HIDE, 9, NULL, NULL, NULL },
-	{ S15_SCR_MAIN, 5, UI_ICON_CHIP, E_HIDE, 9, NULL, NULL, NULL },
-	{ PAGE_INSTALL, 1, UI_ICON_INSTALL, E_NEXT, 0, "From a computer", NULL, NULL },
+	{ S15_SCR_MAIN, 7, UI_ICON_PLAY, 0, 0, "Start", NULL, NULL,
+	  "Starts the installed OS", "start" },
+	{ S15_SCR_MAIN, 6, UI_ICON_LIST, UV_HIDE, 9, NULL, NULL, NULL, NULL, NULL },	/* its section below */
+	{ S15_SCR_MAIN, 4, UI_ICON_INFO, UV_NEXT, 2, "Device", NULL, NULL,
+	  "Serials, versions, battery", NULL },
+	{ S15_SCR_MAIN, 3, UI_ICON_CHIP, UV_NEXT, 3, "Device", NULL, NULL,
+	  "Files, test starts, restart", NULL },
+	{ S15_SCR_MAIN, 1, UI_ICON_INSTALL, UV_HIDE, 9, NULL, NULL, NULL, NULL, NULL },
+	{ S15_SCR_MAIN, 2, UI_ICON_SLIDERS, UV_HIDE, 9, NULL, NULL, NULL, NULL, NULL },
+	{ S15_SCR_MAIN, 5, UI_ICON_CHIP, UV_HIDE, 9, NULL, NULL, NULL, NULL, NULL },
+	{ UV_PAGE_INSTALL, 1, UI_ICON_INSTALL, UV_NEXT, 0, "From a computer", NULL, NULL,
+	  "From a computer over USB", NULL },
 	/* Settings */
-	{ S15_SCR_SETTINGS, 3, UI_ICON_HALF, E_NEXT, 0, "Unit", NULL, NULL },
-	{ S15_SCR_SETTINGS, 4, UI_ICON_POWER, E_NEXT, 1, "Unit", NULL, NULL },
-	{ S15_SCR_SETTINGS, 6, UI_ICON_LIST, 0, 2, "Unit", NULL, NULL },
-	{ S15_SCR_SETTINGS, 1, UI_ICON_CHIP, 0, 3, "Access", NULL, NULL },
-	{ S15_SCR_SETTINGS, 2, UI_ICON_LOCK, E_NO_TURN, 4, "Access", NULL, NULL },
-	{ S15_SCR_SETTINGS, 7, UI_ICON_LINK, 0, 5, "Access", NULL, NULL },
-	{ S15_SCR_SETTINGS, 5, UI_ICON_FILE, 0, 6, "Access", NULL, NULL },
-	{ S15_SCR_DISPLAY, 3, UI_ICON_HALF, E_NEXT | E_PICK, 0, NULL, NULL, NULL },
-	{ S15_SCR_DISPLAY, 5, UI_ICON_LIST, E_CYCLE, 0, NULL, NULL, NULL },
-	{ S15_SCR_DISPLAY, 6, UI_ICON_FILE, E_NEXT, 0, NULL, NULL, NULL },
-	{ S15_SCR_DISPLAY, 7, UI_ICON_SLIDERS, E_CYCLE, 0, NULL, NULL, NULL },
-	{ S15_SCR_POWER, 1, UI_ICON_POWER, 0, 0, NULL, NULL, NULL },
-	{ S15_SCR_POWER, 2, UI_ICON_POWER, E_CYCLE, 0, NULL, NULL, NULL },
+	{ S15_SCR_SETTINGS, 3, UI_ICON_HALF, UV_NEXT, 0, "Unit", NULL, NULL,
+	  "Colors, rows, logo, text", NULL },
+	{ S15_SCR_SETTINGS, 4, UI_ICON_POWER, UV_NEXT, 1, "Unit", NULL, NULL,
+	  "Power-on and auto-off", NULL },
+	{ S15_SCR_SETTINGS, 6, UI_ICON_LIST, 0, 2, "Unit", NULL, NULL,
+	  "Every start opens this menu", NULL },
+	{ S15_SCR_SETTINGS, 1, UI_ICON_CHIP, 0, 3, "Access", NULL, NULL,
+	  "Developer menu, serial port", NULL },
+	{ S15_SCR_SETTINGS, 2, UI_ICON_LOCK, UV_NO_TURN, 4, "Access", NULL, NULL,
+	  "Allows bootloader updates", NULL },
+	{ S15_SCR_SETTINGS, 7, UI_ICON_LINK, 0, 5, "Access", NULL, NULL,
+	  "Computers may connect", NULL },
+	{ S15_SCR_SETTINGS, 5, UI_ICON_FILE, 0, 6, "Access", NULL, NULL,
+	  "The computer that gets files", NULL },
+	{ S15_SCR_DISPLAY, 1, UI_ICON_PANES, UV_NEXT | UV_PICK, 0, NULL, NULL, NULL,
+	  "How the keys and knobs work", NULL },
+	{ S15_SCR_DISPLAY, 3, UI_ICON_HALF, UV_NEXT | UV_PICK, 0, NULL, NULL, NULL,
+	  "Sixteen, shown as you turn", NULL },
+	{ S15_SCR_DISPLAY, 5, UI_ICON_LIST, UV_CYCLE, 0, NULL, NULL, NULL,
+	  "How close the rows sit", NULL },
+	{ S15_SCR_DISPLAY, 6, UI_ICON_FILE, UV_NEXT, 0, NULL, NULL, NULL,
+	  "Your picture at power-on", NULL },
+	{ S15_SCR_DISPLAY, 7, UI_ICON_SLIDERS, UV_CYCLE, 0, NULL, NULL, NULL,
+	  "Small, Normal or Large", NULL },
+	{ S15_SCR_POWER, 1, UI_ICON_POWER, 0, 0, NULL, NULL, NULL,
+	  "Starts only after key E5", NULL },
+	{ S15_SCR_POWER, 2, UI_ICON_POWER, UV_CYCLE, 0, NULL, NULL, NULL,
+	  "When nothing is touched", NULL },
 	{ S15_SCR_OPTION, 2, UI_ICON_LOCK, 0, 0, NULL,
-	  "Until the unit restarts.", "Turn on protected writes?" },
+	  "Until the unit restarts.", "Turn on protected writes?",
+	  "Until the unit restarts", NULL },
 	{ S15_SCR_LOGO, 5, UI_ICON_WARNING, 0, 0, NULL,
-	  "Back to the built-in logo.", "Remove the boot logo?" },
+	  "Back to the built-in logo.", "Remove the boot logo?",
+	  "Back to the built-in logo", NULL },
 	/* System */
-	{ S15_SCR_SYSTEM, 1, UI_ICON_CHIP, 0, 0, "Check", NULL, NULL },
-	{ S15_SCR_SYSTEM, 2, UI_ICON_SLIDERS, 0, 1, "Check", NULL, NULL },
-	{ S15_SCR_SYSTEM, 3, UI_ICON_WARNING, E_NEXT, 2, "Erase", NULL, NULL },
-	{ S15_SCR_SYSTEM, 5, UI_ICON_WARNING, E_NEXT, 3, "Erase", NULL, NULL },
+	{ S15_SCR_SYSTEM, 1, UI_ICON_CHIP, 0, 0, "Check", NULL, NULL,
+	  "Shows each key you press", NULL },
+	{ S15_SCR_SYSTEM, 2, UI_ICON_SLIDERS, 0, 1, "Check", NULL, NULL,
+	  "The knob is measured again", "reset" },
+	{ S15_SCR_SYSTEM, 3, UI_ICON_WARNING, UV_NEXT, 2, "Erase", NULL, NULL,
+	  "Keeps your projects", NULL },
+	{ S15_SCR_SYSTEM, 5, UI_ICON_WARNING, UV_NEXT, 3, "Erase", NULL, NULL,
+	  "Erases all: reinstall after", NULL },
 	{ S15_SCR_SYSTEM, 7, UI_ICON_WARNING, 0, 4, "Erase",
-	  "Remove your data, packs and settings.", "Factory reset?" },
-	{ S15_SCR_PACKS, 0, UI_ICON_FILE, E_ANY, 0, NULL,
-	  "Remove this content pack.", "Remove %s?" },
+	  "Remove your data, packs and settings.", "Factory reset?",
+	  "Removes data, packs, settings", NULL },
+	{ S15_SCR_PACKS, 0, UI_ICON_FILE, UV_ANY, 0, NULL,
+	  "Remove this content pack.", "Remove %s?",
+	  "Removes this content pack", NULL },
 	{ S15_SCR_FORMAT, 1, UI_ICON_WARNING, 0, 0, NULL,
-	  "Erases all: install the firmware after.", "Format the drive?" },
+	  "Erases all: install the firmware after.", "Format the drive?",
+	  "Erases all: reinstall after", NULL },
 	/* Boot's screens below it */
-	{ S15_SCR_INFO, 1, UI_ICON_INFO, E_NEXT, 0, NULL, NULL, NULL },
-	{ S15_SCR_INFO, 2, UI_ICON_BATTERY, E_NEXT, 0, NULL, NULL, NULL },
-	{ S15_SCR_OS_FILES, 0, UI_ICON_FILE, E_ANY | E_NEXT, 0, NULL, NULL, NULL },
-	{ S15_SCR_OS_FILE, 1, UI_ICON_PLAY, 0, 0, NULL, NULL, NULL },
+	{ S15_SCR_INFO, 1, UI_ICON_INFO, UV_NEXT, 0, NULL, NULL, NULL,
+	  "The unit in more detail", NULL },
+	{ S15_SCR_INFO, 2, UI_ICON_BATTERY, UV_NEXT, 0, NULL, NULL, NULL,
+	  "Charge, voltage, health", NULL },
+	{ S15_SCR_OS_FILES, 0, UI_ICON_FILE, UV_ANY | UV_NEXT, 0, NULL, NULL, NULL,
+	  "Boot once, install, remove", NULL },
+	{ S15_SCR_OS_FILE, 1, UI_ICON_PLAY, 0, 0, NULL, NULL, NULL,
+	  "Writes nothing", "start" },
 	{ S15_SCR_OS_FILE, 2, UI_ICON_INSTALL, 0, 0, NULL,
-	  "Replaces the OS at restart.", "Install this OS file?" },
+	  "Replaces the OS at restart.", "Install this OS file?",
+	  "Becomes the installed OS", NULL },
 	{ S15_SCR_OS_FILE, 3, UI_ICON_WARNING, 0, 0, NULL,
-	  "Delete the file from the drive.", "Remove this OS file?" },
-	{ S15_SCR_FACTORY, 2, UI_ICON_LINK, 0, 0, NULL, NULL, NULL },
-	{ S15_SCR_FACTORY, 3, UI_ICON_PLAY, 0, 0, NULL, NULL, NULL },
-	{ S15_SCR_FACTORY, 4, UI_ICON_LINK, 0, 0, NULL, NULL, NULL },
-	{ S15_SCR_FACTORY, 5, UI_ICON_INSTALL, 0, 0, NULL, NULL, NULL },
-	{ S15_SCR_FACTORY, 6, UI_ICON_POWER, 0, 0, NULL, NULL, NULL },
-	{ S15_SCR_FACTORY, 7, UI_ICON_LOCK, E_NEXT, 0, NULL, NULL, NULL },
+	  "Delete the file from the drive.", "Remove this OS file?",
+	  "Deletes the file", NULL },
+	{ S15_SCR_FACTORY, 2, UI_ICON_LINK, 0, 0, NULL, NULL, NULL,
+	  "Shares the drive over USB", "share" },
+	{ S15_SCR_FACTORY, 3, UI_ICON_PLAY, 0, 0, NULL, NULL, NULL,
+	  "Writes nothing", "start" },
+	{ S15_SCR_FACTORY, 4, UI_ICON_LINK, 0, 0, NULL, NULL, NULL,
+	  "No key press on the unit", NULL },
+	{ S15_SCR_FACTORY, 5, UI_ICON_INSTALL, 0, 0, NULL, NULL, NULL,
+	  "Becomes the installed OS", "write" },
+	{ S15_SCR_FACTORY, 6, UI_ICON_POWER, 0, 0, NULL, NULL, NULL,
+	  "Starts the unit again", "restart" },
+	{ S15_SCR_FACTORY, 7, UI_ICON_LOCK, UV_NEXT, 0, NULL, NULL, NULL,
+	  "A computer that needs no hold", NULL },
 	{ S15_SCR_KEY, 1, UI_ICON_LOCK, 0, 0, NULL,
-	  "Save this key for trusted sessions.", "Trust this key?" },
+	  "Save this key for trusted sessions.", "Trust this key?",
+	  "Later sessions need no hold", NULL },
 	{ S15_SCR_KEY, 5, UI_ICON_WARNING, 0, 0, NULL,
-	  "Remove the stored key.", "Forget the key?" },
-	{ S15_SCR_APPROVE, 1, UI_ICON_LINK, 0, 0, NULL, NULL, "Allow this computer?" },
+	  "Remove the stored key.", "Forget the key?",
+	  "Later sessions need a hold", NULL },
+	{ S15_SCR_APPROVE, 1, UI_ICON_LINK, 0, 0, NULL, NULL, "Allow this computer?",
+	  "It may change this unit", NULL },
 	/* the upgrade screen and its selection */
-	{ S15_SCR_UPGRADE, 1, UI_ICON_INSTALL, 0, 0, NULL, "Install the rows at Yes.", "%s?" },
-	{ S15_SCR_UPGRADE, 6, UI_ICON_POWER, 0, 0, NULL, NULL, NULL },
+	{ S15_SCR_UPGRADE, 1, UI_ICON_INSTALL, 0, 0, NULL, "Install the rows at Yes.", "%s?",
+	  "Installs the rows at Yes", "" },
+	{ S15_SCR_UPGRADE, 6, UI_ICON_POWER, 0, 0, NULL, NULL, NULL,
+	  "Starts the unit again", "restart" },
 };
 
-static const struct entry *lookup(unsigned page, unsigned digit)
+const struct uv_entry *uv_lookup(unsigned page, unsigned digit)
 {
 	for (size_t i = 0; i < sizeof table / sizeof table[0]; i++) {
-		const struct entry *e = &table[i];
+		const struct uv_entry *e = &table[i];
 
-		if (e->page == page && (e->digit == digit || (e->flags & E_ANY) != 0u))
+		if (e->page == page && (e->digit == digit || (e->flags & UV_ANY) != 0u))
 			return e;
 	}
 	return NULL;
+}
+
+const char *uv_name(const struct ui_view *v)
+{
+	static const char *const names[] = {
+		[S15_SCR_MAIN] = "Boot",
+		[S15_SCR_PACKS] = "Packs",
+		[S15_SCR_INFO] = "Device info",
+		[S15_SCR_SYSTEM] = "System",
+		[S15_SCR_SETTINGS] = "Settings",
+		[S15_SCR_FACTORY] = "Developer",
+		[S15_SCR_UPGRADE] = "Install",
+		[S15_SCR_RESULT] = "Result",
+		[S15_SCR_STARTING] = "Starting",
+		[S15_SCR_INFO2] = "More info",
+		[S15_SCR_OPTION] = "Protected",
+		[S15_SCR_APPROVE] = "Computer",
+		[S15_SCR_FORMAT] = "Format drive",
+		[S15_SCR_DISPLAY] = "Display",
+		[S15_SCR_LOGO] = "Boot logo",
+		[S15_SCR_LOGO_VIEW] = "Boot logo",
+		[S15_SCR_LOGO_DONE] = "Boot logo",
+		[S15_SCR_OS_FILES] = "OS files",
+		[S15_SCR_OS_FILE] = "OS file",
+		[S15_SCR_OS_DONE] = "OS file",
+		[S15_SCR_WARN] = "Warning",
+		[S15_SCR_BRIDGE] = "Bridge",
+		[S15_SCR_KEY] = "Trusted key",
+		[S15_SCR_KEY_DONE] = "Trusted key",
+		[S15_SCR_BATTERY] = "Battery",
+		[S15_SCR_POWER] = "Power",
+	};
+	const char *s;
+
+	if (v->pick != UI_PICK_NONE)
+		return v->pick == UI_PICK_NAV ? "Navigation" : "Color scheme";
+	if (v->page == S15_SCR_FACTORY && v->menu->osw != S15_OSW_VIEW_NONE)
+		return "Write OS";
+	if (v->page == S15_SCR_FACTORY && v->menu->mtp != S15_MTP_OFF)
+		return "Files by USB";
+	s = v->page < sizeof names / sizeof names[0] ? names[v->page] : NULL;
+	return s != NULL ? s : "";
 }
 
 /* ---- small helpers ---- */
@@ -148,7 +209,7 @@ static void set_bit(uint8_t *set, unsigned k, bool v)
 }
 
 /* n characters of s into out (cap bytes), ended. */
-static void copy(char *out, size_t cap, const char *s, size_t n)
+void uv_copy(char *out, size_t cap, const char *s, size_t n)
 {
 	if (cap == 0u)
 		return;
@@ -159,12 +220,12 @@ static void copy(char *out, size_t cap, const char *s, size_t n)
 }
 
 /* s appended to out (cap bytes). */
-static void append(char *out, size_t cap, const char *s, size_t n)
+void uv_append(char *out, size_t cap, const char *s, size_t n)
 {
 	size_t at = wb_strlen(out);
 
 	if (at + 1u < cap)
-		copy(out + at, cap - at, s, n);
+		uv_copy(out + at, cap - at, s, n);
 }
 
 static bool same(const char *a, size_t n, const char *b)
@@ -187,7 +248,7 @@ static bool starts_with(const char *a, size_t n, const char *b)
 }
 
 /* The length of s's first tab-separated part from `from`. */
-static size_t part(const char *s, size_t n, size_t from)
+size_t uv_part(const char *s, size_t n, size_t from)
 {
 	size_t i = from;
 
@@ -206,7 +267,7 @@ static unsigned lead_digit(const char *s, size_t n)
 
 /* ---- the tween ---- */
 
-static void tween(struct ui_tween *t, int32_t from, int32_t to, uint32_t now, unsigned ms,
+void uv_tween(struct ui_tween *t, int32_t from, int32_t to, uint32_t now, unsigned ms,
 		  bool motion)
 {
 	t->from = motion ? from : to;
@@ -300,18 +361,18 @@ int32_t ui_tween_at(const struct ui_tween *t, uint32_t now)
 		return t->to + round16(pos16);
 	}
 	/* a cubic ease out: 1 - (1 - p)^3 */
-	p = (int64_t)(now - t->t0) * FULL / t->dur;
-	q = FULL - p;
-	p = FULL - q * q / FULL * q / FULL;
-	return t->from + (int32_t)(((int64_t)t->to - t->from) * p / FULL);
+	p = (int64_t)(now - t->t0) * UV_FULL / t->dur;
+	q = UV_FULL - p;
+	p = UV_FULL - q * q / UV_FULL * q / UV_FULL;
+	return t->from + (int32_t)(((int64_t)t->to - t->from) * p / UV_FULL);
 }
 
 /* Retarget from where it is now. */
-static void retarget(struct ui_tween *t, int32_t to, uint32_t now, unsigned ms, bool motion)
+void uv_retarget(struct ui_tween *t, int32_t to, uint32_t now, unsigned ms, bool motion)
 {
 	if (t->to == to)
 		return;
-	tween(t, ui_tween_at(t, now), to, now, ms, motion);
+	uv_tween(t, ui_tween_at(t, now), to, now, ms, motion);
 }
 
 /* The spring toward to from where it is now, its velocity kept. */
@@ -323,7 +384,7 @@ static void follow(struct ui_tween *t, int32_t to, uint32_t now, int32_t eps, bo
 	if (t->to == to)
 		return;
 	if (!motion) {
-		tween(t, to, to, now, 0, false);
+		uv_tween(t, to, to, now, 0, false);
 		return;
 	}
 	from = ui_tween_at(t, now);
@@ -341,7 +402,7 @@ static void follow(struct ui_tween *t, int32_t to, uint32_t now, int32_t eps, bo
 
 /* A change besides the motions: the next frame in each buffer is drawn
  * whole. */
-static void touch(struct ui_view *v)
+void uv_touch(struct ui_view *v)
 {
 	v->changes++;
 	v->epoch++;
@@ -381,7 +442,7 @@ static int click_of(const struct wb_device *dev, unsigned key)
 	return -1;
 }
 
-static void send(struct ui_view *v, unsigned key, bool down)
+void uv_send(struct ui_view *v, unsigned key, bool down)
 {
 	if (key == WB_KEY_NONE)
 		return;
@@ -391,50 +452,68 @@ static void send(struct ui_view *v, unsigned key, bool down)
 		s15_menu_event(v->menu, key, down);
 }
 
-static void press_digit(struct ui_view *v, unsigned d)
+void uv_press(struct ui_view *v, unsigned d)
 {
 	const unsigned k = key_of(v->dev, d);
 
-	send(v, k, true);
-	send(v, k, false);
+	uv_send(v, k, true);
+	uv_send(v, k, false);
 }
 
 /* ---- the hold's state ---- */
 
-static bool select_shown(const struct ui_view *v)
+bool uv_select_shown(const struct ui_view *v)
 {
 	return v->select != NULL && v->menu->screen == S15_SCR_UPGRADE &&
 	       v->select->choice == S15_SELECT_WAIT;
 }
 
 /* A hold under way, the menu's or the selection's. */
-static bool armed_now(const struct ui_view *v)
+bool uv_armed(const struct ui_view *v)
 {
-	return v->menu->armed != S15_ARM_NONE || (select_shown(v) && v->select->holding);
+	return v->menu->armed != S15_ARM_NONE || (uv_select_shown(v) && v->select->holding);
 }
 
 /* Whether a key down of digit d starts a hold now. */
-static bool hold_digit(const struct ui_view *v, unsigned d)
+bool uv_hold_digit(const struct ui_view *v, unsigned d)
 {
-	if (select_shown(v))
+	if (uv_select_shown(v))
 		return d == 1u && (v->select->prompt || v->select->selected != 0u);
 	return s15_menu_arm_of(v->menu, d) != S15_ARM_NONE;
+}
+
+unsigned uv_hold_left(const struct ui_view *v)
+{
+	if (v->menu->armed != S15_ARM_NONE)
+		return v->menu->arm_left;
+	return ((100u - ui_view_hold_fill(v)) * (S15_HOLD_MS / 1000u) + 99u) / 100u;
 }
 
 unsigned ui_view_hold_fill(const struct ui_view *v)
 {
 	if (v->menu->armed != S15_ARM_NONE)
 		return v->menu->arm_fill;
-	if (select_shown(v) && v->select->holding)
+	if (uv_select_shown(v) && v->select->holding)
 		return s15_select_fill(v->select, v->now);
 	return 0;
 }
 
+/* ---- the styles (S-15.223) ---- */
+
+/* NULL: Tabs, whose own way this file is. */
+static const struct uv_style *style_of(unsigned nav)
+{
+	return nav == UI_NAV_PAGES ? &uv_pages :
+	       nav == UI_NAV_KNOB ? &uv_knob :
+	       nav == UI_NAV_UNFOLD ? &uv_unfold : NULL;
+}
+
 /* ---- the model ---- */
 
+/* Every screen in the Buttons style (S-15.224), and the menu's own few. */
 static bool passthrough(const struct s15_menu *m)
 {
-	return m->keytest || m->black_once ||
+	return m->nav == UI_NAV_BUTTONS || m->keytest || m->black_once ||
 	       (m->screen == S15_SCR_LOGO_VIEW && m->pic.px != NULL);
 }
 
@@ -443,9 +522,9 @@ static bool no_keys(enum s15_screen s)
 	return s == S15_SCR_STARTING || s == S15_SCR_BRIDGE || s == S15_SCR_NONE;
 }
 
-static bool top_page(unsigned page)
+bool uv_top_page(unsigned page)
 {
-	return page == S15_SCR_MAIN || page == PAGE_INSTALL || page == S15_SCR_SETTINGS ||
+	return page == S15_SCR_MAIN || page == UV_PAGE_INSTALL || page == S15_SCR_SETTINGS ||
 	       page == S15_SCR_SYSTEM;
 }
 
@@ -490,7 +569,7 @@ static enum ui_tab tab_of(enum s15_screen s, enum ui_tab now)
 	}
 }
 
-static struct ui_row *new_row(struct ui_view *v, enum ui_row_kind kind, enum s15_style st)
+struct ui_row *uv_new_row(struct ui_view *v, enum ui_row_kind kind, enum s15_style st)
 {
 	struct ui_row *r;
 
@@ -511,56 +590,58 @@ static void add_item(struct ui_view *v, unsigned page, enum s15_style st, const 
 	const unsigned d = lead_digit(s, n);
 	const bool pick = st == S15_ST_PICK || st == S15_ST_PICK_ON;
 	/* the selection's rows are its own, not the screen's items */
-	const struct entry *e = pick ? NULL : lookup(page, d);
+	const struct uv_entry *e = pick ? NULL : uv_lookup(page, d);
 	const char *label = s + 2;
-	size_t ln = n >= 2u ? part(s, n, 2) : 0u;
+	size_t ln = n >= 2u ? uv_part(s, n, 2) : 0u;
 	const char *hint = label + ln + 1;
 	size_t hn = 2u + ln < n ? n - 3u - ln : 0u;
 	struct ui_row *r;
 
-	if (e != NULL && (e->flags & E_HIDE) != 0u)
+	if (e != NULL && (e->flags & UV_HIDE) != 0u)
 		return;
-	r = new_row(v, UI_ROW_ITEM, st);
+	r = uv_new_row(v, UI_ROW_ITEM, st);
 	if (r == NULL)
 		return;
 	r->digit = (uint8_t)d;
 	r->key = (uint8_t)d;	/* the console row's own digit (S-15.219) */
+	r->entry = e;
 	if (ends_with(label, ln, s15_hold_named))
 		ln -= wb_strlen(s15_hold_named);
-	copy(r->text, sizeof r->text, label, ln);
+	uv_copy(r->text, sizeof r->text, label, ln);
 	if (e != NULL) {
 		r->icon = e->icon;
 		r->section = e->section;
-		if (e->help != NULL)
-			copy(r->help, sizeof r->help, e->help, wb_strlen(e->help));
+		r->help = e->help;
 	}
 	r->care = st == S15_ST_ITEM_ON;
 	if (pick) {
-		const size_t dn = part(hint, hn, 0);
+		const size_t dn = uv_part(hint, hn, 0);
 
 		r->value = UI_VAL_PICK;
 		r->on = st == S15_ST_PICK_ON;
-		append(r->text, sizeof r->text, "\t", 1);
-		append(r->text, sizeof r->text, hint, dn);
+		uv_append(r->text, sizeof r->text, "\t", 1);
+		uv_append(r->text, sizeof r->text, hint, dn);
 		return;
 	}
 	if (st == S15_ST_ARMED || (holds & (1u << d)) != 0u) {
 		r->value = UI_VAL_HOLD;
 		/* a hint left over is the help when the table has none */
-		if (r->help[0] == '\0')
-			copy(r->help, sizeof r->help, hint, hn);
+		if (r->help == NULL && hn != 0u) {
+			uv_append(r->text, sizeof r->text, "\t", 1);
+			uv_append(r->text, sizeof r->text, hint, hn);
+		}
 		return;
 	}
 	if (hn != 0u) {
-		append(r->text, sizeof r->text, "\t", 1);
-		append(r->text, sizeof r->text, hint, hn);
+		uv_append(r->text, sizeof r->text, "\t", 1);
+		uv_append(r->text, sizeof r->text, hint, hn);
 	}
 	if ((same(hint, hn, "On") || same(hint, hn, "Off")) &&
-	    (e == NULL || (e->flags & E_CYCLE) == 0u)) {
+	    (e == NULL || (e->flags & UV_CYCLE) == 0u)) {
 		r->value = UI_VAL_SWITCH;
 		r->on = same(hint, hn, "On");
-		r->turn = e == NULL || (e->flags & E_NO_TURN) == 0u;
-	} else if (e != NULL && (e->flags & E_NEXT) != 0u) {
+		r->turn = e == NULL || (e->flags & UV_NO_TURN) == 0u;
+	} else if (e != NULL && (e->flags & UV_NEXT) != 0u) {
 		r->value = UI_VAL_NEXT;
 	} else if (hn != 0u) {
 		r->value = UI_VAL_TEXT;
@@ -573,11 +654,11 @@ static void back_label(struct ui_soft *k, const char *s, size_t n)
 	k->kind = UI_SOFT_BACK;
 	k->digit = 8;
 	if (n > 2u && starts_with(s + 2, n - 2u, "Back"))
-		copy(k->label, sizeof k->label, "Back", 4);
+		uv_copy(k->label, sizeof k->label, "Back", 4);
 	else if (n > 2u)
-		copy(k->label, sizeof k->label, s + 2, n - 2u);
+		uv_copy(k->label, sizeof k->label, s + 2, n - 2u);
 	else
-		copy(k->label, sizeof k->label, "Back", 4);
+		uv_copy(k->label, sizeof k->label, "Back", 4);
 }
 
 /* A keys row: each backquoted digit with the words after it becomes a soft
@@ -614,7 +695,7 @@ static void add_keys(struct ui_view *v, const char *s, size_t n, struct ui_soft 
 				b -= wb_strlen(s15_hold_named);
 			act[*nact].kind = UI_SOFT_KEY;
 			act[*nact].digit = (uint8_t)d;
-			copy(act[*nact].label, sizeof act[*nact].label, s + a, b - a);
+			uv_copy(act[*nact].label, sizeof act[*nact].label, s + a, b - a);
 			(*nact)++;
 			i = b;
 			while (i < n && s[i] == ' ')
@@ -628,17 +709,17 @@ static void add_keys(struct ui_view *v, const char *s, size_t n, struct ui_soft 
 	while (o > 0u && rest[o - 1u] == ' ')
 		o--;
 	if (o != 0u) {
-		struct ui_row *r = new_row(v, UI_ROW_TEXT, S15_ST_TEXT);
+		struct ui_row *r = uv_new_row(v, UI_ROW_TEXT, S15_ST_TEXT);
 
 		if (r != NULL)
-			copy(r->text, sizeof r->text, rest, o);
+			uv_copy(r->text, sizeof r->text, rest, o);
 	}
 }
 
 /* Content first, then items by their table rank. */
 static unsigned rank(unsigned page, const struct ui_row *r)
 {
-	const struct entry *e = lookup(page, r->digit);
+	const struct uv_entry *e = uv_lookup(page, r->digit);
 
 	if (r->kind != UI_ROW_ITEM)
 		return 0;
@@ -671,7 +752,7 @@ static void build_console(struct ui_view *v, unsigned page, uint8_t holds, struc
 			  unsigned *nact)
 {
 	const struct s15_console *con = &v->menu->con;
-	const bool top = top_page(page);
+	const bool top = uv_top_page(page);
 
 	for (unsigned i = 0; i < con->count; i++) {
 		size_t n;
@@ -724,17 +805,17 @@ static void build_console(struct ui_view *v, unsigned page, uint8_t holds, struc
 		text:
 			if (n == 0u && st == S15_ST_TEXT) {
 				if (v->nrows != 0u && v->row[v->nrows - 1u].kind != UI_ROW_GAP)
-					(void)new_row(v, UI_ROW_GAP, st);
+					(void)uv_new_row(v, UI_ROW_GAP, st);
 				break;
 			}
-			r = new_row(v, UI_ROW_TEXT, st);
+			r = uv_new_row(v, UI_ROW_TEXT, st);
 			if (r == NULL)
 				break;
 			if (st == S15_ST_PICK_OFF && lead_digit(s, n) != 0u) {
 				s += 2;
 				n = n >= 2u ? n - 2u : 0u;
 			}
-			copy(r->text, sizeof r->text, s, n);
+			uv_copy(r->text, sizeof r->text, s, n);
 			break;
 		}
 	}
@@ -755,31 +836,38 @@ static void build_install(struct ui_view *v)
 		const enum s15_style st = s15_console_row_style(con, i);
 
 		if (st == S15_ST_ITEM && lead_digit(s, n) == 1u)
-			add_item(v, PAGE_INSTALL, st, s, n, 0);
+			add_item(v, UV_PAGE_INSTALL, st, s, n, 0);
 	}
 }
 
-/* S-15.218: the scheme picker: a row a scheme, the one in force marked;
- * back on M1, Select on M4. */
-static void build_schemes(struct ui_view *v)
+static enum s15_opt pick_opt(const struct ui_view *v)
 {
-	for (unsigned i = 0; i < UI_SCHEME_COUNT; i++) {
-		struct ui_row *r = new_row(v, UI_ROW_ITEM, S15_ST_ITEM);
-		const char *name = ui_scheme_name((enum ui_scheme)i);
+	return v->pick == UI_PICK_NAV ? S15_OPT_NAV : S15_OPT_SCHEME;
+}
+
+/* S-15.218, S-15.223: a picker: a row a choice, the one in force marked;
+ * back on M1, Select on M4. */
+static void build_pick(struct ui_view *v)
+{
+	const enum s15_opt o = pick_opt(v);
+
+	for (unsigned i = 0; i < s15_menu_opt_count(o); i++) {
+		struct ui_row *r = uv_new_row(v, UI_ROW_ITEM, S15_ST_ITEM);
+		const char *name = s15_menu_opt_name(o, i);
 
 		if (r == NULL)
 			break;
-		copy(r->text, sizeof r->text, name, wb_strlen(name));
+		uv_copy(r->text, sizeof r->text, name, wb_strlen(name));
 		r->digit = (uint8_t)(i + 1u);
-		r->icon = UI_ICON_HALF;
-		if (i == v->menu->scheme) {
-			append(r->text, sizeof r->text, "\tIn use", 7);
+		r->icon = o == S15_OPT_NAV ? UI_ICON_PANES : UI_ICON_HALF;
+		if (i == s15_menu_opt(v->menu, o)) {
+			uv_append(r->text, sizeof r->text, "\tIn use", 7);
 			r->value = UI_VAL_TEXT;
 		}
 	}
 	v->soft[0].kind = UI_SOFT_BACK;
 	v->soft[0].digit = 8;	/* the number key 8 is the menu's: Display's back */
-	copy(v->soft[0].label, sizeof v->soft[0].label, "Back", 4);
+	uv_copy(v->soft[0].label, sizeof v->soft[0].label, "Back", 4);
 }
 
 /* Section headings where an item's differs from the item's before it. */
@@ -806,7 +894,7 @@ static void soft_keys(struct ui_view *v, const struct ui_soft act[4], unsigned n
 
 	if (v->nitems != 0u) {
 		v->soft[3].kind = UI_SOFT_SELECT;
-		copy(v->soft[3].label, sizeof v->soft[3].label, "Select", 6);
+		uv_copy(v->soft[3].label, sizeof v->soft[3].label, "Select", 6);
 	}
 	for (unsigned i = 0; i < nact; i++) {
 		struct ui_soft k = act[i];
@@ -818,7 +906,7 @@ static void soft_keys(struct ui_view *v, const struct ui_soft act[4], unsigned n
 			}
 			continue;
 		}
-		if (hold_digit(v, k.digit))
+		if (uv_hold_digit(v, k.digit))
 			k.kind = UI_SOFT_HOLD;
 		if (k.kind == UI_SOFT_HOLD && v->soft[3].kind == UI_SOFT_NONE) {
 			v->soft[3] = k;
@@ -854,27 +942,26 @@ static void close_sheet(struct ui_view *v)
 		return;
 	v->sheet = 0;
 	v->sheet_armed = false;
-	retarget(&v->t_sheet, 0, v->now, SHEET_MS, v->motion);
-	touch(v);
+	uv_retarget(&v->t_sheet, 0, v->now, UV_SHEET_MS, v->motion);
+	uv_touch(v);
 }
 
 /* The highlight glides to the new item from wherever it is, a glide under
  * way included. */
-static void set_sel(struct ui_view *v, unsigned sel)
+void uv_set_sel(struct ui_view *v, unsigned sel)
 {
 	if (sel >= v->nitems)
 		return;
 	if (sel != v->sel) {
 		v->sel = sel;
 		v->scroll_free = false;	/* the list follows the selection again */
-		follow(&v->t_sel, (int32_t)sel * FULL, v->now, SEL_EPS, v->motion);
-		touch(v);
+		follow(&v->t_sel, (int32_t)sel * UV_FULL, v->now, SEL_EPS, v->motion);
+		uv_touch(v);
 	}
 	v->sel_digit[v->page % UI_VIEW_SCREENS] = (uint8_t)ui_view_selected(v);
 }
 
 static void open_sheet(struct ui_view *v, const struct ui_row *r);
-static void end_pick(struct ui_view *v);
 static bool hold_running(const struct ui_view *v, int i);
 static bool sel_seen(const struct ui_view *v);
 
@@ -908,7 +995,7 @@ static void slot_row(struct ui_view *v)
 	v->row[at].kind = UI_ROW_TEXT;
 	v->row[at].style = S15_ST_KV;
 	v->row[at].icon = UI_NO_ICON;
-	copy(v->row[at].text, sizeof v->row[at].text, b.s, b.n);
+	uv_copy(v->row[at].text, sizeof v->row[at].text, b.s, b.n);
 }
 
 /* The main screen's OS files (S-15.203): read once a frame of the screen
@@ -920,10 +1007,10 @@ static const char osf_section[] = "OS files";
 
 static struct ui_row *osf_text(struct ui_view *v, enum s15_style st, const char *s, size_t n)
 {
-	struct ui_row *r = new_row(v, UI_ROW_TEXT, st);
+	struct ui_row *r = uv_new_row(v, UI_ROW_TEXT, st);
 
 	if (r != NULL)
-		copy(r->text, sizeof r->text, s, n);
+		uv_copy(r->text, sizeof r->text, s, n);
 	return r;
 }
 
@@ -947,7 +1034,7 @@ static void osf_rows(struct ui_view *v)
 		(void)osf_text(v, S15_ST_DIM, s15_os_files_how, wb_strlen(s15_os_files_how));
 	} else {
 		for (unsigned i = 0; i < l->n; i++) {
-			struct ui_row *r = new_row(v, UI_ROW_ITEM, S15_ST_ITEM);
+			struct ui_row *r = uv_new_row(v, UI_ROW_ITEM, S15_ST_ITEM);
 
 			if (r == NULL)
 				break;
@@ -957,7 +1044,7 @@ static void osf_rows(struct ui_view *v)
 			s15_buf_str(&b, name.s);
 			s15_buf_str(&b, "\t");
 			s15_buf_str(&b, size.s);
-			copy(r->text, sizeof r->text, b.s, b.n);
+			uv_copy(r->text, sizeof r->text, b.s, b.n);
 			r->digit = (uint8_t)(UI_VIEW_FILE + i);
 			r->icon = UI_ICON_FILE;
 			r->value = UI_VAL_NEXT;
@@ -975,42 +1062,15 @@ static void osf_rows(struct ui_view *v)
 		v->row[first].section = osf_section;
 }
 
-/* The model again from the menu's rows, for page under tab. */
-static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
+void uv_page_rows(struct ui_view *v, unsigned page, uint8_t holds, struct ui_soft act[4],
+		  unsigned *nact)
 {
-	const struct s15_menu *m = v->menu;
-	const bool new_page = !v->built_once || page != v->page;
-	uint8_t holds = 0;
-	struct ui_soft act[4];
-	unsigned nact = 0;
-
-	if (tab != v->tab) {
-		retarget(&v->t_tab, (int32_t)tab * 120, v->now, MOVE_MS, v->motion);
-		v->tab = tab;
-	}
-	/* while a hold runs the menu answers no hold: keep the items' chips */
-	if (!new_page && armed_now(v)) {
-		for (unsigned i = 0; i < v->nitems; i++)
-			if (v->row[v->item[i]].value == UI_VAL_HOLD)
-				holds = (uint8_t)(holds | 1u << v->row[v->item[i]].digit);
-	} else {
-		for (unsigned d = 1; d <= 7u; d++)
-			if (hold_digit(v, d))
-				holds = (uint8_t)(holds | 1u << d);
-	}
-
-	v->nrows = 0;
-	v->nitems = 0;
-	wb_fill((uint8_t *)v->soft, 0, sizeof v->soft);
-	wb_fill((uint8_t *)act, 0, sizeof act);
-	v->no_keys = no_keys(m->screen);
-	v->top = top_page(page) && !v->no_keys;
-	if (page == PAGE_INSTALL)
+	if (page == UV_PAGE_INSTALL)
 		build_install(v);
-	else if (page == PAGE_SCHEMES)
-		build_schemes(v);
+	else if (page == UV_PAGE_SCHEMES || page == UV_PAGE_NAV)
+		build_pick(v);
 	else
-		build_console(v, page, holds, act, &nact);
+		build_console(v, page, holds, act, nact);
 	if (v->no_keys) {
 		/* no key acts: the items are left out */
 		unsigned w = 0;
@@ -1020,29 +1080,198 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 				v->row[w++] = v->row[i];
 		v->nrows = w;
 	}
-	if (page == S15_SCR_MAIN && !v->no_keys) {
-		if (new_page && v->built_once && !top_page(v->page))
-			v->osf_scan = OSF_WANT;	/* back from a screen below it */
+	if (page == S15_SCR_MAIN && !v->no_keys)
 		osf_rows(v);
-	}
 	if (page == S15_SCR_INFO)
 		slot_row(v);
+}
+
+void uv_no_sections(struct ui_view *v)
+{
+	for (unsigned i = 0; i < v->nrows; i++)
+		v->row[i].section = NULL;
+}
+
+/* The content rows after the first item, before it. */
+static void says_first(struct ui_view *v)
+{
+	unsigned w = 0;
+
+	while (w < v->nrows && v->row[w].kind != UI_ROW_ITEM)
+		w++;
+	for (unsigned i = w; i < v->nrows; i++) {
+		const struct ui_row t = v->row[i];
+
+		if (t.kind != UI_ROW_TEXT)
+			continue;
+		for (unsigned j = i; j > w; j--)
+			v->row[j] = v->row[j - 1u];
+		v->row[w++] = t;
+	}
+}
+
+void uv_act_rows(struct ui_view *v, unsigned page, uint8_t holds, const struct ui_soft act[4],
+		 unsigned nact)
+{
+	for (unsigned i = 0; i < nact; i++) {
+		const struct uv_entry *e = uv_lookup(page, act[i].digit);
+		struct ui_row *r;
+		bool there = false;
+
+		if (act[i].digit == 8u) {
+			if (v->soft[0].kind == UI_SOFT_NONE)
+				v->soft[0] = act[i];
+			continue;
+		}
+		for (unsigned k = 0; k < v->nrows; k++)
+			if (v->row[k].kind == UI_ROW_ITEM && v->row[k].digit == act[i].digit)
+				there = true;
+		r = there ? NULL : uv_new_row(v, UI_ROW_ITEM, S15_ST_ITEM);
+		if (r == NULL)
+			continue;
+		r->digit = act[i].digit;
+		r->key = act[i].digit;
+		uv_copy(r->text, sizeof r->text, act[i].label, wb_strlen(act[i].label));
+		r->entry = e;
+		if (e != NULL) {
+			r->icon = e->icon;
+			r->help = e->help;
+		}
+		if ((holds & (1u << r->digit)) != 0u)
+			r->value = UI_VAL_HOLD;
+	}
+	if (page == S15_SCR_FACTORY || page == S15_SCR_OS_FILE)
+		says_first(v);
+	v->has_back = v->soft[0].kind != UI_SOFT_NONE;
+	v->plain_back = v->has_back && same(v->soft[0].label, wb_strlen(v->soft[0].label), "Back");
+}
+
+void uv_back_row(struct ui_view *v, bool last)
+{
+	/* a section's page has no way back in the menu: it leads to the rail */
+	const char *word = v->top ? "Back" : v->soft[0].label;
+	unsigned at = 0;
+	struct ui_row *r = uv_new_row(v, UI_ROW_ITEM, S15_ST_ITEM);
+
+	if (r == NULL)
+		return;
+	while (!last && at < v->nrows - 1u && v->row[at].kind != UI_ROW_ITEM)
+		at++;
+	if (last)
+		at = v->nrows - 1u;
+	for (unsigned i = v->nrows - 1u; i > at; i--)
+		v->row[i] = v->row[i - 1u];
+	r = &v->row[at];
+	wb_fill((uint8_t *)r, 0, sizeof *r);
+	r->kind = UI_ROW_ITEM;
+	r->style = S15_ST_ITEM;
+	r->icon = UI_NO_ICON;
+	r->back = true;
+	r->digit = v->pick != UI_PICK_NONE ? 0u : 8u;
+	r->key = 8;
+	if (!last)
+		uv_append(r->text, sizeof r->text, "< ", 2);
+	uv_append(r->text, sizeof r->text, word, wb_strlen(word));
+}
+
+/* How far below its tab a screen is. */
+static unsigned depth_of(unsigned page)
+{
+	switch (page) {
+	case UV_PAGE_SCHEMES:
+	case UV_PAGE_NAV:
+	case S15_SCR_LOGO:
+	case S15_SCR_INFO2:
+	case S15_SCR_BATTERY:
+	case S15_SCR_OS_FILE:
+	case S15_SCR_KEY:
+	case S15_SCR_RESULT:
+		return 2;
+	case S15_SCR_LOGO_VIEW:
+	case S15_SCR_LOGO_DONE:
+	case S15_SCR_KEY_DONE:
+	case S15_SCR_OS_DONE:
+		return 3;
+	default:
+		return uv_top_page(page) ? 0u : 1u;
+	}
+}
+
+unsigned uv_first_item(const struct ui_view *v)
+{
+	for (unsigned i = 0; i < v->nitems; i++)
+		if (!v->row[v->item[i]].back)
+			return i;
+	return 0;
+}
+
+/* The model again from the menu's rows, for page under tab. */
+static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
+{
+	const struct s15_menu *m = v->menu;
+	const struct uv_style *st = v->style;
+	const bool new_page = !v->built_once || page != v->page;
+	/* a style with rows for what the soft keys do opens a screen anew on
+	 * its first item: from above, under another tab, or as it gets items;
+	 * a picker always on the choice in force */
+	const bool opened = st != NULL && v->built_once && v->pick == UI_PICK_NONE &&
+			    (tab != v->tab || depth_of(page) > depth_of(v->page) ||
+			     (!new_page &&
+			      (v->nitems == 0u ||
+			       (v->nitems == 1u && v->row[v->item[0]].back))));
+	uint8_t holds = 0;
+	struct ui_soft act[4];
+	unsigned nact = 0;
+
+	if (tab != v->tab) {
+		uv_retarget(&v->t_tab, (int32_t)tab * 120, v->now, UV_MOVE_MS, v->motion);
+		v->tab = tab;
+	}
+	/* while a hold runs the menu answers no hold: keep the items' chips */
+	if (!new_page && uv_armed(v)) {
+		for (unsigned i = 0; i < v->nitems; i++)
+			if (v->row[v->item[i]].value == UI_VAL_HOLD &&
+			    v->row[v->item[i]].digit <= 7u)
+				holds = (uint8_t)(holds | 1u << v->row[v->item[i]].digit);
+	} else {
+		for (unsigned d = 1; d <= 7u; d++)
+			if (uv_hold_digit(v, d))
+				holds = (uint8_t)(holds | 1u << d);
+	}
+
+	v->nrows = 0;
+	v->nitems = 0;
+	wb_fill((uint8_t *)v->soft, 0, sizeof v->soft);
+	wb_fill((uint8_t *)act, 0, sizeof act);
+	v->no_keys = no_keys(m->screen);
+	v->top = uv_top_page(page) && !v->no_keys;
+	v->has_back = false;
+	if (page == S15_SCR_MAIN && !v->no_keys && new_page && v->built_once &&
+	    !uv_top_page(v->page))
+		v->osf_scan = OSF_WANT;	/* back from a screen below it */
+	if (new_page)
+		v->lift = 0;
+	if (st != NULL)
+		st->rows(v, page, holds, act, &nact);
+	else
+		uv_page_rows(v, page, holds, act, &nact);
 	sections(v);
 	for (unsigned i = 0; i < v->nrows; i++)
 		if (v->row[i].kind == UI_ROW_ITEM)
 			v->item[v->nitems++] = i;
-	if (!v->top && !v->no_keys)
+	if (st == NULL && !v->top && !v->no_keys)
 		soft_keys(v, act, nact);
 	else
 		wb_fill((uint8_t *)v->soft, 0, sizeof v->soft);
-	v->has_back = v->soft[0].kind == UI_SOFT_BACK;
+	if (st == NULL)
+		v->has_back = v->soft[0].kind == UI_SOFT_BACK;
 
 	/* the selection: the same digit, else the place it had */
 	{
 		/* S-15.204: an OS file's screen opens on Boot once */
-		const unsigned want = new_page && page == S15_SCR_OS_FILE ? 1u :
+		const unsigned want = opened ? 0u : new_page && page == S15_SCR_OS_FILE ? 1u :
 				      v->sel_digit[page % UI_VIEW_SCREENS];
-		unsigned sel = new_page ? 0u : v->sel;
+		unsigned sel = new_page || opened ? uv_first_item(v) : v->sel;
 
 		for (unsigned i = 0; i < v->nitems; i++)
 			if (v->row[v->item[i]].digit == want && want != 0u)
@@ -1051,10 +1280,11 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 			sel = v->nitems != 0u ? v->nitems - 1u : 0u;
 		if (new_page) {
 			v->sel = sel;
-			tween(&v->t_sel, (int32_t)sel * FULL, (int32_t)sel * FULL, v->now, 0, false);
+			uv_tween(&v->t_sel, (int32_t)sel * UV_FULL, (int32_t)sel * UV_FULL, v->now, 0,
+				 false);
 		} else if (sel != v->sel) {
 			v->page = page;
-			set_sel(v, sel);
+			uv_set_sel(v, sel);
 		}
 		v->sel = sel;
 		if (v->nitems != 0u)
@@ -1063,11 +1293,45 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 	if (new_page) {
 		v->scroll_to = -1;
 		v->scroll_free = false;
+		/* a screen of facts opens at its top, its items below them */
+		v->at_top = st != NULL && !v->top && page != S15_SCR_UPGRADE;
 		close_sheet(v);
 	}
 	v->page = page;
 	v->built_once = true;
-	touch(v);
+	uv_touch(v);
+}
+
+/* S-15.223: another style: what the last one had on the screen goes, both
+ * buffers are drawn again, and a key the menu has down from the change is
+ * let go there and does nothing more until it is released. */
+static void style_change(struct ui_view *v)
+{
+	const uint32_t t = v->now;
+
+	v->nav = v->menu->nav;
+	v->style = style_of(v->nav);
+	v->rail = false;
+	for (unsigned k = 0; k < v->dev->keys.count && k < S15_NKEYS; k++)
+		if ((m_of(v->dev, k) >= 0 || click_of(v->dev, k) >= 0) && bit(v->menu->down, k)) {
+			set_bit(v->stale, k, true);
+			uv_send(v, k, false);
+		}
+	for (unsigned i = 0; i < 4u; i++)
+		v->pressed[i] = false;
+	if (v->pick != UI_PICK_NONE)
+		uv_end_pick(v);
+	v->sheet = 0;
+	v->sheet_armed = false;
+	uv_tween(&v->t_sheet, 0, 0, t, 0, false);
+	uv_tween(&v->t_tab, (int32_t)v->tab * 120, (int32_t)v->tab * 120, t, 0, false);
+	v->built_once = false;
+	v->lift = 0;
+	wb_fill((uint8_t *)&v->fold, 0, sizeof v->fold);
+	ui_view_repaint(v);
+	uv_touch(v);
+	if (v->style != NULL && v->style->enter != NULL)
+		v->style->enter(v);
 }
 
 /* The model as the next frame shows it; the sheet closes as its hold ends
@@ -1075,14 +1339,21 @@ static void rebuild(struct ui_view *v, unsigned page, enum ui_tab tab)
 void ui_view_sync(struct ui_view *v)
 {
 	struct s15_menu *m = v->menu;
-	const enum ui_tab tab = tab_of(m->screen, v->tab);
-	const uint32_t stamp = s15_menu_changes(m);
+	enum ui_tab tab;
+	uint32_t stamp;
 	unsigned page;
 
+	if (m->nav != v->nav)
+		style_change(v);
+	if (v->style != NULL && v->style->sync != NULL)
+		v->style->sync(v);
+	tab = tab_of(m->screen, v->tab);
+	stamp = s15_menu_changes(m);
 	/* the picker ends as the screen under it changes */
-	if (v->pick && (m->screen != S15_SCR_DISPLAY || m->scheme != v->look_scheme ||
-			passthrough(m) || s15_menu_held(m) || m->armed != S15_ARM_NONE))
-		end_pick(v);
+	if (v->pick != UI_PICK_NONE &&
+	    (m->screen != S15_SCR_DISPLAY || m->scheme != v->look_scheme || passthrough(m) ||
+	     s15_menu_held(m) || m->armed != S15_ARM_NONE))
+		uv_end_pick(v);
 	/* the look follows the settings as they change (S-15.173) */
 	if (m->scheme != v->look_scheme)
 		ui_view_set_look(v, (enum ui_scheme)m->scheme);
@@ -1091,16 +1362,19 @@ void ui_view_sync(struct ui_view *v)
 		close_sheet(v);
 		return;
 	}
-	page = v->pick ? PAGE_SCHEMES :
-	       m->screen == S15_SCR_MAIN && tab == UI_TAB_INSTALL ? PAGE_INSTALL :
+	page = v->pick == UI_PICK_NAV ? UV_PAGE_NAV :
+	       v->pick == UI_PICK_SCHEME ? UV_PAGE_SCHEMES :
+	       m->screen == S15_SCR_MAIN && tab == UI_TAB_INSTALL ? UV_PAGE_INSTALL :
 								    (unsigned)m->screen;
+	if (v->style != NULL && v->style->page != NULL)
+		page = v->style->page(v, page);
 	if (!v->built_once || v->dirty || stamp != v->built || page != v->page || tab != v->tab) {
 		rebuild(v, page, tab);
 		v->built = stamp;
 		v->dirty = false;
 	}
 	/* a hold the digit keys began shows its sheet as well */
-	if (v->sheet == 0u && armed_now(v)) {
+	if (v->sheet == 0u && uv_armed(v)) {
 		const unsigned k = m->armed != S15_ARM_NONE ? m->arm_key : v->select->held_key;
 		const unsigned d = s15_digit(v->dev, k);
 
@@ -1116,56 +1390,71 @@ void ui_view_sync(struct ui_view *v)
 		for (unsigned i = 0; i < v->nitems; i++)
 			if (v->row[v->item[i]].digit == v->sheet)
 				there = true;
-		if (armed_now(v))
+		if (v->fold.run != 0u)
+			there = true;	/* an OS file's, over its row */
+		if (uv_armed(v))
 			v->sheet_armed = true;
 		else if (v->sheet_armed || !there)
 			close_sheet(v);
 	}
 }
 
-/* ---- the scheme picker (S-15.218) ---- */
+/* ---- the pickers (S-15.218, S-15.223) ---- */
 
-/* The look of the scheme selected, on the whole screen. */
-static void preview(struct ui_view *v)
+void uv_show_scheme(struct ui_view *v, unsigned scheme)
 {
-	const unsigned s = ui_view_selected(v);
-
-	if (s >= 1u && s <= UI_SCHEME_COUNT && v->scheme != (enum ui_scheme)(s - 1u)) {
-		v->scheme = (enum ui_scheme)(s - 1u);
-		ui_view_repaint(v);
-		touch(v);
-	}
+	if (v->scheme == (enum ui_scheme)scheme)
+		return;
+	v->scheme = (enum ui_scheme)scheme;
+	ui_view_repaint(v);
+	uv_touch(v);
 }
 
-/* The picker opens on the scheme in force. */
-static void start_pick(struct ui_view *v)
+/* The look of the scheme selected, on the whole screen; no preview of a
+ * style. */
+static void preview(struct ui_view *v)
 {
-	v->pick = true;
-	v->sel_digit[PAGE_SCHEMES] = (uint8_t)(v->menu->scheme + 1u);
+	unsigned s = ui_view_selected(v);
+
+	if (v->pick != UI_PICK_SCHEME)
+		return;
+	if (s == 0u)
+		s = v->menu->scheme + 1u;	/* on the way back: the one kept */
+	if (s >= 1u && s <= UI_SCHEME_COUNT)
+		uv_show_scheme(v, s - 1u);
+}
+
+/* The picker opens on the choice in force. */
+static void start_pick(struct ui_view *v, enum ui_pick pick)
+{
+	v->pick = (uint8_t)pick;
+	v->sel_digit[pick == UI_PICK_NAV ? UV_PAGE_NAV : UV_PAGE_SCHEMES] =
+		(uint8_t)(s15_menu_opt(v->menu, pick_opt(v)) + 1u);
 	v->dirty = true;
 	ui_view_sync(v);
 }
 
 /* The picker closes; the look is the menu's scheme again, kept or not. */
-static void end_pick(struct ui_view *v)
+void uv_end_pick(struct ui_view *v)
 {
-	v->pick = false;
+	v->pick = UI_PICK_NONE;
 	v->dirty = true;
 	if (v->scheme != (enum ui_scheme)v->menu->scheme) {
 		v->scheme = (enum ui_scheme)v->menu->scheme;
 		ui_view_repaint(v);
 	}
-	touch(v);
+	uv_touch(v);
 }
 
-/* Select: the scheme selected kept, through the menu's own save. */
-static void keep_pick(struct ui_view *v)
+/* Select: the choice selected kept, through the menu's own save. */
+void uv_keep_pick(struct ui_view *v)
 {
+	const enum s15_opt o = pick_opt(v);
 	const unsigned s = ui_view_selected(v);
 
-	if (s >= 1u && s <= UI_SCHEME_COUNT && !s15_menu_set_scheme(v->menu, s - 1u))
+	if (s >= 1u && s <= s15_menu_opt_count(o) && !s15_menu_opt_set(v->menu, o, s - 1u))
 		return;
-	end_pick(v);
+	uv_end_pick(v);
 	ui_view_sync(v);
 }
 
@@ -1178,6 +1467,7 @@ void ui_view_init(struct ui_view *v, struct s15_menu *menu, const struct wb_devi
 	v->dev = dev;
 	v->scheme = UI_SCHEME_AMBER;
 	v->look_scheme = 0xFFu;		/* the first sync takes the menu's */
+	v->nav = 0xFFu;			/* and its style */
 	v->motion = true;
 	v->held_key = WB_KEY_NONE;
 	v->tab = UI_TAB_BOOT;
@@ -1189,13 +1479,13 @@ void ui_view_set_look(struct ui_view *v, enum ui_scheme scheme)
 	v->scheme = (unsigned)scheme < UI_SCHEME_COUNT ? scheme : UI_SCHEME_AMBER;
 	v->look_scheme = v->menu->scheme;
 	v->scroll_to = -1;
-	touch(v);
+	uv_touch(v);
 }
 
 void ui_view_set_motion(struct ui_view *v, bool on)
 {
 	v->motion = on;
-	touch(v);
+	uv_touch(v);
 }
 
 void ui_view_set_emit(struct ui_view *v, ui_view_emit_fn fn, void *ctx)
@@ -1209,7 +1499,7 @@ void ui_view_set_select(struct ui_view *v, const struct s15_select *s)
 	if (s != v->select)
 		v->dirty = true;
 	v->select = s;
-	touch(v);
+	uv_touch(v);
 }
 
 bool ui_view_digits_key(const struct ui_view *v, unsigned key)
@@ -1224,7 +1514,7 @@ void ui_view_set_digits(struct ui_view *v, bool on)
 {
 	if (v->digits != on) {
 		v->digits = on;
-		touch(v);
+		uv_touch(v);
 	}
 }
 
@@ -1251,7 +1541,8 @@ static void digits_event(struct ui_view *v, unsigned key, bool down)
 	}
 	set_bit(v->taken, key, true);
 	/* a hold under way: the menu's rule ends it, and that is all */
-	if (v->passthrough || v->no_keys || s15_menu_held(v->menu) || hold_running(v, -1))
+	if (v->passthrough || v->no_keys || s15_menu_held(v->menu) || hold_running(v, -1) ||
+	    (v->style != NULL && !v->style->digits))
 		return;
 	ui_view_set_digits(v, !v->digits);
 }
@@ -1278,31 +1569,32 @@ void ui_view_keys_down(struct ui_view *v, const uint8_t bitmap[(S15_NKEYS + 7u) 
 }
 
 /* The tab's screen, through the menu's own route. */
-static void tab_to(struct ui_view *v, enum ui_tab t)
+void uv_tab_to(struct ui_view *v, enum ui_tab t)
 {
 	const enum s15_screen s = t == UI_TAB_SETTINGS ? S15_SCR_SETTINGS :
 				  t == UI_TAB_SYSTEM ? S15_SCR_SYSTEM : S15_SCR_MAIN;
 
-	if (t == v->tab && (v->page == PAGE_INSTALL) == (t == UI_TAB_INSTALL))
+	if (t == v->tab && (v->page == UV_PAGE_INSTALL) == (t == UI_TAB_INSTALL))
 		return;
 	if (!s15_menu_goto(v->menu, s))
 		return;
-	retarget(&v->t_tab, (int32_t)t * 120, v->now, MOVE_MS, v->motion);
+	uv_retarget(&v->t_tab, (int32_t)t * 120, v->now, UV_MOVE_MS, v->motion);
 	v->tab = t;
-	touch(v);
+	uv_touch(v);
 	ui_view_sync(v);
 }
 
 static void open_sheet(struct ui_view *v, const struct ui_row *r)
 {
-	const struct entry *e = lookup(v->page, r->digit);
-	const size_t ln = part(r->text, wb_strlen(r->text), 0);
+	const struct uv_entry *e = r->entry;
+	const size_t ln = uv_part(r->text, wb_strlen(r->text), 0);
 	const char *ask = e != NULL && e->ask != NULL ? e->ask : "%s?";
+	const char *help;
 	size_t o = 0;
 
 	for (size_t i = 0; ask[i] != '\0' && o < sizeof v->sheet_title - 1u; i++) {
 		if (ask[i] == '%' && ask[i + 1u] == 's') {
-			copy(v->sheet_title + o, sizeof v->sheet_title - o, r->text, ln);
+			uv_copy(v->sheet_title + o, sizeof v->sheet_title - o, r->text, ln);
 			o = wb_strlen(v->sheet_title);
 			i++;
 			continue;
@@ -1310,59 +1602,51 @@ static void open_sheet(struct ui_view *v, const struct ui_row *r)
 		v->sheet_title[o++] = ask[i];
 		v->sheet_title[o] = '\0';
 	}
-	copy(v->sheet_help, sizeof v->sheet_help, r->help, wb_strlen(r->help));
+	/* a hint left over is the help when the table has none */
+	help = r->help != NULL ? r->help : r->text + ln + (r->text[ln] != '\0' ? 1 : 0);
+	uv_copy(v->sheet_help, sizeof v->sheet_help, help, wb_strlen(help));
 	v->sheet = r->digit;
 	v->sheet_armed = false;
-	retarget(&v->t_sheet, FULL, v->now, SHEET_MS, v->motion);
-	touch(v);
+	uv_retarget(&v->t_sheet, UV_FULL, v->now, UV_SHEET_MS, v->motion);
+	uv_touch(v);
 }
 
 /* The hold of the selected item's digit d, held by the control `by` (an M
- * key 0 to 3, a knob's click HELD_CLICK + 0 to 3) that chose it: its sheet,
+ * key 0 to 3, a knob's click UV_HELD_CLICK + 0 to 3) that chose it: its sheet,
  * and the digit's key down to the menu, which times the hold and decides
  * it (S-15.222). Its release before the time cancels; nothing starts where
  * the menu begins no hold. */
-static void hold_start(struct ui_view *v, const struct ui_row *r, unsigned by)
+void uv_hold_start(struct ui_view *v, const struct ui_row *r, unsigned by)
 {
 	const unsigned k = key_of(v->dev, r->digit);
 
-	if (k == WB_KEY_NONE || !hold_digit(v, r->digit))
+	if (k == WB_KEY_NONE || !uv_hold_digit(v, r->digit))
 		return;
 	open_sheet(v, r);
 	v->held_key = k;
 	v->held_m = by;
-	send(v, k, true);
-	if (!armed_now(v)) {
+	uv_send(v, k, true);
+	if (!uv_armed(v)) {
 		/* the menu began no hold: nothing more, the sheet closes */
 		v->held_key = WB_KEY_NONE;
-		send(v, k, false);
+		uv_send(v, k, false);
 		close_sheet(v);
 	}
 }
 
-/* The selected item, chosen by the control `by`: an item a hold confirms
- * opens its sheet and starts the hold with that control held
- * (S-15.222); any other is its digit pressed (S-15.214, S-15.215). */
-static void choose(struct ui_view *v, unsigned by)
+/* An item, chosen by the control `by`: one a hold confirms opens its sheet
+ * and starts the hold with that control held (S-15.222); any other is its
+ * digit pressed (S-15.214, S-15.215). */
+void uv_act(struct ui_view *v, const struct ui_row *r, unsigned by)
 {
-	const struct ui_row *r;
+	const struct uv_entry *e = uv_lookup(v->page, r->digit);
 
-	if (v->nitems == 0u || v->sel >= v->nitems)
-		return;
-	r = &v->row[v->item[v->sel]];
-	if (v->scroll_free && !sel_seen(v)) {
-		/* the list scrolled away from it: shown again, not chosen */
-		v->scroll_free = false;
-		touch(v);
+	if (v->pick != UI_PICK_NONE) {
+		uv_keep_pick(v);
 		return;
 	}
-	if (v->pick) {
-		keep_pick(v);
-		return;
-	}
-	if (v->page == S15_SCR_DISPLAY && (lookup(v->page, r->digit) != NULL) &&
-	    (lookup(v->page, r->digit)->flags & E_PICK) != 0u) {
-		start_pick(v);
+	if (v->page == S15_SCR_DISPLAY && e != NULL && (e->flags & UV_PICK) != 0u) {
+		start_pick(v, r->digit == 1u ? UI_PICK_NAV : UI_PICK_SCHEME);
 		return;
 	}
 	if (r->digit >= UI_VIEW_FILE) {
@@ -1371,10 +1655,34 @@ static void choose(struct ui_view *v, unsigned by)
 			ui_view_sync(v);
 		return;
 	}
-	if (r->value == UI_VAL_HOLD || hold_digit(v, r->digit))
-		hold_start(v, r, by);
+	if (r->value == UI_VAL_HOLD || uv_hold_digit(v, r->digit))
+		uv_hold_start(v, r, by);
 	else
-		press_digit(v, r->digit);
+		uv_press(v, r->digit);
+}
+
+bool uv_show_sel(struct ui_view *v)
+{
+	if (!v->scroll_free || sel_seen(v))
+		return false;
+	v->scroll_free = false;
+	uv_touch(v);
+	return true;
+}
+
+void uv_choose(struct ui_view *v, unsigned by)
+{
+	const struct ui_row *r;
+
+	if (v->nitems == 0u || v->sel >= v->nitems)
+		return;
+	r = &v->row[v->item[v->sel]];
+	if (uv_show_sel(v))
+		return;
+	if (r->back && v->style != NULL && v->style->back != NULL)
+		v->style->back(v);
+	else
+		uv_act(v, r, by);
 }
 
 /* A hold under way ends: the holding control's, by its key's release; a
@@ -1386,9 +1694,9 @@ static void cancel_hold(struct ui_view *v)
 		const unsigned k = v->held_key;
 
 		v->held_key = WB_KEY_NONE;
-		send(v, k, false);
-	} else if (armed_now(v)) {
-		press_digit(v, 8);
+		uv_send(v, k, false);
+	} else if (uv_armed(v)) {
+		uv_press(v, 8);
 	}
 	close_sheet(v);
 }
@@ -1398,7 +1706,7 @@ static bool hold_running(const struct ui_view *v, int i)
 {
 	if (v->held_key != WB_KEY_NONE)
 		return i < 0 || v->held_m != (unsigned)i;
-	return armed_now(v);
+	return uv_armed(v);
 }
 
 static void m_down(struct ui_view *v, unsigned i)
@@ -1406,7 +1714,7 @@ static void m_down(struct ui_view *v, unsigned i)
 	const struct ui_soft *k = &v->soft[i];
 
 	v->pressed[i] = true;
-	touch(v);
+	uv_touch(v);
 	if (v->no_keys)
 		return;
 	/* any other key down cancels a hold under way, and does nothing else */
@@ -1419,32 +1727,36 @@ static void m_down(struct ui_view *v, unsigned i)
 		close_sheet(v);
 		return;
 	}
+	if (v->style != NULL) {
+		v->style->m_key(v, i);
+		return;
+	}
 	if (v->top) {
-		tab_to(v, (enum ui_tab)i);
+		uv_tab_to(v, (enum ui_tab)i);
 		return;
 	}
 	if (v->pick) {
 		if (i == 0u) {
-			end_pick(v);
+			uv_end_pick(v);
 			ui_view_sync(v);
 		} else if (i == 3u) {
-			keep_pick(v);
+			uv_keep_pick(v);
 		}
 		return;
 	}
 	switch (k->kind) {
 	case UI_SOFT_BACK:
 	case UI_SOFT_KEY:
-		press_digit(v, k->digit);
+		uv_press(v, k->digit);
 		break;
 	case UI_SOFT_SELECT:
-		choose(v, i);
+		uv_choose(v, i);
 		break;
 	case UI_SOFT_HOLD:
-		if (v->held_key == WB_KEY_NONE && hold_digit(v, k->digit)) {
+		if (v->held_key == WB_KEY_NONE && uv_hold_digit(v, k->digit)) {
 			v->held_key = key_of(v->dev, k->digit);
 			v->held_m = i;
-			send(v, v->held_key, true);
+			uv_send(v, v->held_key, true);
 		}
 		break;
 	default:
@@ -1460,14 +1772,14 @@ static void release(struct ui_view *v, unsigned by)
 		const unsigned k = v->held_key;
 
 		v->held_key = WB_KEY_NONE;
-		send(v, k, false);
+		uv_send(v, k, false);
 	}
 }
 
 static void m_up(struct ui_view *v, unsigned i)
 {
 	v->pressed[i] = false;
-	touch(v);
+	uv_touch(v);
 	release(v, i);
 }
 
@@ -1482,6 +1794,20 @@ void ui_view_key(struct ui_view *v, unsigned key, bool down)
 			ui_view_sync(v);
 			digits_event(v, key, down);
 		}
+		if (key < S15_NKEYS && !ui_view_digits_key(v, key) && bit(v->taken, key)) {
+			if (!down)	/* a down a style took: its up, or it again */
+				set_bit(v->taken, key, false);
+			return;
+		}
+		if (v->style != NULL && v->style->key != NULL) {
+			ui_view_sync(v);
+			if (v->style != NULL && !v->passthrough && down &&
+			    v->style->key(v, key)) {
+				set_bit(v->taken, key, true);
+				ui_view_sync(v);
+				return;
+			}
+		}
 		s15_menu_event(v->menu, key, down);
 		ui_view_sync(v);
 		return;
@@ -1494,7 +1820,7 @@ void ui_view_key(struct ui_view *v, unsigned key, bool down)
 	}
 	if (!down) {
 		if (!bit(v->taken, key)) {
-			s15_menu_event(v->menu, key, false);	/* a down the menu had */
+			uv_send(v, key, false);	/* a down the menu had */
 			ui_view_sync(v);
 			return;
 		}
@@ -1502,7 +1828,7 @@ void ui_view_key(struct ui_view *v, unsigned key, bool down)
 		if (mi >= 0)
 			m_up(v, (unsigned)mi);
 		else
-			release(v, HELD_CLICK + (unsigned)ci);
+			release(v, UV_HELD_CLICK + (unsigned)ci);
 		ui_view_sync(v);
 		return;
 	}
@@ -1513,7 +1839,7 @@ void ui_view_key(struct ui_view *v, unsigned key, bool down)
 		return;
 	}
 	if (v->passthrough) {
-		s15_menu_event(v->menu, key, true);
+		uv_send(v, key, true);
 		ui_view_sync(v);
 		return;
 	}
@@ -1530,9 +1856,48 @@ void ui_view_key(struct ui_view *v, unsigned key, bool down)
 		cancel_hold(v);	/* a knob's click cancels a hold under way */
 	else if (v->sheet != 0u)
 		close_sheet(v);	/* a sheet with no hold under way */
+	else if (!v->no_keys && v->style != NULL)
+		v->style->click(v, (unsigned)ci);
 	else if (!v->no_keys)
-		choose(v, HELD_CLICK + (unsigned)ci);	/* held, it holds a hold */
+		uv_choose(v, UV_HELD_CLICK + (unsigned)ci);	/* held, it holds a hold */
 	ui_view_sync(v);
+}
+
+/* ---- the ways out in a style with no soft keys ---- */
+
+bool uv_menu_back(struct ui_view *v)
+{
+	const uint32_t was = s15_menu_changes(v->menu);
+
+	/* twice: with a key of digit 8 down already the first is no event */
+	for (unsigned i = 0; i < 2u && s15_menu_changes(v->menu) == was; i++)
+		uv_press(v, 8);
+	return s15_menu_changes(v->menu) != was;
+}
+
+bool uv_up(struct ui_view *v)
+{
+	const bool up = uv_menu_back(v);
+
+	ui_view_sync(v);
+	return up;
+}
+
+void uv_go_tab(struct ui_view *v, unsigned i)
+{
+	if (v->pick != UI_PICK_NONE) {
+		uv_end_pick(v);
+		ui_view_sync(v);
+	}
+	if (!v->top && v->has_back && !v->plain_back) {
+		if ((unsigned)v->tab == i)
+			(void)uv_up(v);
+		return;
+	}
+	for (unsigned n = 0; n < 4u && !v->top; n++)
+		if (!v->plain_back || !uv_up(v))
+			return;
+	uv_tab_to(v, (enum ui_tab)i);
 }
 
 /* ---- a knob's steps over the list (S-15.216) ---- */
@@ -1566,7 +1931,7 @@ static bool sel_seen(const struct ui_view *v)
 
 /* The list a row's height further (down) or back, within its ends, the
  * selection kept; false at the end. */
-static bool scroll_step(struct ui_view *v, bool down)
+bool uv_scroll_step(struct ui_view *v, bool down)
 {
 	const int end = v->lay_total > v->lay_view ? v->lay_total - v->lay_view : 0;
 	const int s = scroll_now(v);
@@ -1580,7 +1945,7 @@ static bool scroll_step(struct ui_view *v, bool down)
 		return false;
 	v->scroll_free = true;
 	v->scroll_req = to;
-	touch(v);
+	uv_touch(v);
 	return true;
 }
 
@@ -1598,11 +1963,42 @@ static void step(struct ui_view *v, bool down)
 		const unsigned r = v->item[n];
 
 		if (down ? v->lay_top[r] < s + v->lay_view : v->lay_top[r] + v->lay_h[r] > s) {
-			set_sel(v, n);
+			uv_set_sel(v, n);
 			return;
 		}
 	}
-	(void)scroll_step(v, down);
+	(void)uv_scroll_step(v, down);
+}
+
+void uv_move(struct ui_view *v, int steps)
+{
+	const int n = steps < 0 ? -steps : steps;
+
+	if (v->nitems == 0u || laid_out(v)) {
+		for (int i = 0; i < n; i++)
+			if (v->nitems == 0u)
+				(void)uv_scroll_step(v, steps > 0);
+			else
+				step(v, steps > 0);
+		return;
+	}
+	{
+		int s = (int)v->sel + steps;
+
+		if (s < 0)
+			s = 0;
+		if (s >= (int)v->nitems)
+			s = (int)v->nitems - 1;
+		uv_set_sel(v, (unsigned)s);
+	}
+}
+
+void uv_pick_turn(struct ui_view *v, int steps)
+{
+	const int s = (int)v->sel + steps;
+
+	uv_set_sel(v, (unsigned)(s < 0 ? 0 : s >= (int)v->nitems ? (int)v->nitems - 1 : s));
+	preview(v);
 }
 
 /* S-15.216 */
@@ -1621,44 +2017,32 @@ void ui_view_turn(struct ui_view *v, unsigned knob, int steps)
 	}
 	if (v->sheet != 0u || (v->nitems == 0u && !laid_out(v)))
 		return;
+	if (v->style != NULL) {
+		v->style->turn(v, knob, steps);
+		ui_view_sync(v);
+		return;
+	}
 	if (v->nitems == 0u) {
 		if (knob != 2u)
-			for (int i = 0; i < (steps < 0 ? -steps : steps); i++)
-				(void)scroll_step(v, steps > 0);
+			uv_move(v, steps);
 		return;
 	}
 	r = &v->row[v->item[v->sel]];
 	if (v->pick) {
 		/* any knob: the next or the one before, shown at once */
-		int s = (int)v->sel + steps;
-
-		set_sel(v, (unsigned)(s < 0 ? 0 : s >= (int)v->nitems ? (int)v->nitems - 1 : s));
-		preview(v);
+		uv_pick_turn(v, steps);
 		return;
 	}
 	if (knob == 2u) {
 		/* toward the other state of an On/Off item, once */
-		if (r->value == UI_VAL_SWITCH && r->turn && !hold_digit(v, r->digit) &&
+		if (r->value == UI_VAL_SWITCH && r->turn && !uv_hold_digit(v, r->digit) &&
 		    ((steps > 0 && !r->on) || (steps < 0 && r->on))) {
-			press_digit(v, r->digit);
+			uv_press(v, r->digit);
 			ui_view_sync(v);
 		}
 		return;
 	}
-	if (laid_out(v)) {
-		for (int i = 0; i < (steps < 0 ? -steps : steps); i++)
-			step(v, steps > 0);
-		return;
-	}
-	{
-		int s = (int)v->sel + steps;
-
-		if (s < 0)
-			s = 0;
-		if (s >= (int)v->nitems)
-			s = (int)v->nitems - 1;
-		set_sel(v, (unsigned)s);
-	}
+	uv_move(v, steps);
 }
 
 bool ui_view_animating(const struct ui_view *v)
@@ -1675,9 +2059,14 @@ void ui_view_tick(struct ui_view *v, uint32_t now_ms)
 
 	v->now = now_ms;
 	ui_view_sync(v);
+	if (v->style != NULL && v->style->tick != NULL) {
+		v->style->tick(v);
+		ui_view_sync(v);
+	}
 	/* the main screen's OS files, once a frame of it went out */
-	if (v->osf_scan == OSF_SHOWN && v->page == S15_SCR_MAIN && !v->passthrough &&
-	    v->sheet == 0u && !armed_now(v) && !s15_menu_held(v->menu)) {
+	if (v->osf_scan == OSF_SHOWN && v->page == S15_SCR_MAIN &&
+	    v->menu->screen == S15_SCR_MAIN && !v->passthrough &&
+	    v->sheet == 0u && !uv_armed(v) && !s15_menu_held(v->menu)) {
 		if (s15_menu_os_files_scan(v->menu)) {
 			v->osf_scan = OSF_READ;
 			v->osf_known = true;
@@ -1688,7 +2077,7 @@ void ui_view_tick(struct ui_view *v, uint32_t now_ms)
 	/* a frame for each tick of a motion, and one as it ends */
 	if (was || ui_view_animating(v))
 		v->changes++;
-	if (v->sheet != 0u && armed_now(v))
+	if (v->sheet != 0u && uv_armed(v))
 		v->changes++;	/* the fill follows the time */
 }
 
@@ -1719,7 +2108,7 @@ int32_t ui_view_scroll(struct ui_view *v, int target)
 		const int32_t to = (int32_t)target * SCROLL_SUB;
 
 		if (v->scroll_to < 0)
-			tween(&v->t_scroll, to, to, v->now, 0, false);
+			uv_tween(&v->t_scroll, to, to, v->now, 0, false);
 		else
 			follow(&v->t_scroll, to, v->now, SCROLL_EPS, v->motion);
 		v->scroll_to = target;

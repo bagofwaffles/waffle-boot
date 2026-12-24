@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* The settings sector, S-02.096 - S-02.099, S-02.105, S-02.114 - S-02.119
+/* The settings sector, S-02.096 - S-02.099, S-02.105, S-02.114 - S-02.120
  * (waffle/flash/settings.h). */
 #include "waffle/flash/settings.h"
 
@@ -28,6 +28,7 @@ void s02_store_defaults(struct s02_store *s)
 	/* S-02.118, S-02.119: no record gives Large and Compact */
 	s->size = S02_STORE_SIZE_LARGE;
 	s->compact = true;
+	s->nav = 0u;
 }
 
 /* S-02.116: a scheme field a record keeps; any other is the color bit's */
@@ -48,6 +49,12 @@ static uint8_t size_ok(uint32_t v)
 {
 	return v == S02_STORE_SIZE_SMALL || v == S02_STORE_SIZE_LARGE ? (uint8_t)v :
 								       (uint8_t)S02_STORE_SIZE_NORMAL;
+}
+
+/* S-02.120: a navigation style a record keeps; any other is Tabs */
+static uint8_t nav_ok(uint32_t v)
+{
+	return v <= S02_STORE_NAV_MAX ? (uint8_t)v : 0u;
 }
 
 bool s02_store_auto_off_ok(uint32_t m)
@@ -132,6 +139,8 @@ bool s02_store_decode(const uint8_t *p, size_t n, uint32_t stamp, struct s02_sto
 
 			out->power_confirm = pw[0] == 1u;
 			out->auto_off = s02_store_auto_off_ok(pw[1]) ? pw[1] : 0u;
+			if (len >= 6u + k)
+				out->nav = nav_ok(pw[2]);	/* S-02.120 */
 		}
 	}
 	return true;
@@ -141,10 +150,11 @@ size_t s02_store_encode(const struct s02_store *s, uint32_t stamp, uint8_t *buf,
 {
 	const bool key = s02_store_key_ok(s->key, s->key_len);
 	const uint32_t l = key ? s->key_len : 0u;
-	const bool power = power_on(s);
+	const uint32_t nav = nav_ok(s->nav);
+	const bool power = power_on(s) || nav != 0u;	/* the power bytes written */
 	const uint32_t s2 = scheme2_ok(s->scheme2);
 	const uint32_t sz = size_ok(s->size);
-	const uint32_t n = power ? 5u + l : key ? 3u + l :
+	const uint32_t n = nav != 0u ? 6u + l : power ? 5u + l : key ? 3u + l :
 			   s->host_link && s2 == 0u && sz == 0u && !s->compact ? 1u : 2u;
 	uint8_t f = 0u;
 
@@ -178,6 +188,8 @@ size_t s02_store_encode(const struct s02_store *s, uint32_t stamp, uint8_t *buf,
 		buf[S02_STORE_HEADER + 4u + l] =
 			s02_store_auto_off_ok(s->auto_off) ? s->auto_off : 0u;
 	}
+	if (nav != 0u)
+		buf[S02_STORE_HEADER + 5u + l] = (uint8_t)nav;	/* S-02.120 */
 	wb_put_le32(buf + S02_STORE_HEADER + n,		/* software, as above */
 		    wire_crc32(0u, buf, S02_STORE_HEADER + n));
 	return S02_STORE_HEADER + n + S02_STORE_CRC;
@@ -305,6 +317,7 @@ static bool same(const struct s02_store *a, const struct s02_store *b)
 	       scheme_ok(a->scheme) == scheme_ok(b->scheme) &&
 	       scheme2_ok(a->scheme2) == scheme2_ok(b->scheme2) &&
 	       size_ok(a->size) == size_ok(b->size) && a->compact == b->compact &&
+	       nav_ok(a->nav) == nav_ok(b->nav) &&
 	       (s02_store_auto_off_ok(a->auto_off) ? a->auto_off : 0u) ==
 		       (s02_store_auto_off_ok(b->auto_off) ? b->auto_off : 0u);
 }

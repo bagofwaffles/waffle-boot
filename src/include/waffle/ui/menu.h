@@ -401,6 +401,7 @@ struct s15_menu {
 	uint8_t auto_off;          /* S-15.211: minutes, 0 for off */
 	uint8_t text_size;         /* S-15.220: the view's, enum ui_text_size */
 	bool compact;              /* S-15.221: the view's row spacing Compact */
+	uint8_t nav;               /* S-15.223: enum ui_nav */
 
 	/* S-15.206, S-15.207: the trusted key */
 	bool key_set;              /* one is stored */
@@ -615,13 +616,31 @@ enum s15_arm s15_menu_arm_of(const struct s15_menu *m, unsigned digit);
  * nothing changed, otherwise; true at once for the screen shown.
  */
 bool s15_menu_goto(struct s15_menu *m, enum s15_screen s);
+/* The settings with a list of choices, each in the order its key steps
+ * through them. */
+enum s15_opt {
+	S15_OPT_NAV,		/* S-15.223, by enum ui_nav; on Display */
+	S15_OPT_SCHEME,		/* S-15.173, by enum ui_scheme; on Display */
+	S15_OPT_SPACING,	/* S-15.221; on Display */
+	S15_OPT_SIZE,		/* S-15.220; on Display */
+	S15_OPT_AUTO_OFF,	/* S-15.211; on Power */
+	S15_OPT_MTP,		/* S-15.174; on Settings */
+	S15_OPT_COUNT
+};
+/* How many choices, and choice i's name ("" past the last). */
+unsigned s15_menu_opt_count(enum s15_opt o);
+const char *s15_menu_opt_name(enum s15_opt o, unsigned i);
+/* The choice in force. */
+unsigned s15_menu_opt(const struct s15_menu *m, enum s15_opt o);
 /*
- * S-15.218: the view's scheme picker kept a scheme (enum ui_scheme) on the
- * Display screen: set and saved as the Color scheme item's key sets and
- * saves one, nothing written when it is the one in force. Only where that
- * key would act now (no hold armed, not busy, no key test, keys not held)
- * and for a scheme in range; false, and nothing changed, otherwise.
+ * S-15.218, S-15.223: the view put a setting on choice i: set and saved as
+ * the setting's key sets and saves one, nothing written when it is the one
+ * in force. Only on the setting's own screen, where that key would act now
+ * (no hold armed, not busy, no key test, keys not held), and for a choice
+ * in range; false, and nothing changed, otherwise.
  */
+bool s15_menu_opt_set(struct s15_menu *m, enum s15_opt o, unsigned i);
+/* The same for the color scheme (enum ui_scheme). */
 bool s15_menu_set_scheme(struct s15_menu *m, unsigned scheme);
 /*
  * S-15.203 for the view's main screen: the OS files read into m->osf (and

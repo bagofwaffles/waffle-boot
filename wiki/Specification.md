@@ -25,7 +25,7 @@ The number before the dot names a document by topic:
 | S-13b | Buses and pins |
 | S-13c | The display |
 | S-14 | Logging |
-| S-15 | Menus: keys and actions; the boot menu's view, its color schemes and its type |
+| S-15 | Menus: keys and actions; the boot menu's view, its navigation styles, its color schemes and its type |
 | S-16 | Compatibility and design register |
 | S-17 | Board revisions |
 

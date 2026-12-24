@@ -249,7 +249,9 @@ static void set_option(struct s15_menu *m, bool on)
 
 static void draw_settings(struct s15_menu *m);
 static void open_display(struct s15_menu *m);
+static void opt_step(struct s15_menu *m, enum s15_opt o);
 static void open_power(struct s15_menu *m);
+static void power_changed(struct s15_menu *m);
 
 /* The option's screen: what it allows, its item, the way back; the item
  * held in place, its hold's row to follow. */
@@ -656,6 +658,7 @@ static void settings_changed(struct s15_menu *m)
 	s.auto_off = m->auto_off;
 	s.text_size = m->text_size;
 	s.compact = m->compact;
+	s.nav = m->nav;
 	if (m->env->settings_save != NULL && !m->host_event) {
 		now = s;
 		r = m->env->settings_save(m->env->ctx, &s, &now);
@@ -702,10 +705,8 @@ static void settings_key(struct s15_menu *m, unsigned key)
 		break;
 	case 5:
 		/* S-15.196: no MTP target without mtp-two-items */
-		if (wb_has(m->dev, WB_F_MTP_TWO_ITEMS)) {
-			m->mtp_macos = !m->mtp_macos;
-			settings_changed(m);
-		}
+		if (wb_has(m->dev, WB_F_MTP_TWO_ITEMS))
+			opt_step(m, S15_OPT_MTP);
 		break;
 	case 6:
 		/* S-15.193: a host's key leaves Start in boot menu as it is */
@@ -729,79 +730,174 @@ static void settings_key(struct s15_menu *m, unsigned key)
 
 /* ---- the display: the look and the boot logo ------------------------ */
 
-/* S-15.220: the text sizes' names, by enum ui_text_size, and the order
- * digit 7 steps through */
-static const char *const size_names[UI_SIZE_COUNT] = { "Normal", "Small", "Large" };
-static const uint8_t size_steps[UI_SIZE_COUNT] = { UI_SIZE_SMALL, UI_SIZE_NORMAL, UI_SIZE_LARGE };
+/*
+ * The settings with a list of choices: each choice's name and the value the
+ * setting holds for it, in the order a key steps through them, round and
+ * round. The names of the color schemes are gfx.c's, by the value.
+ */
+struct choice {
+	const char *name;
+	uint8_t value;
+};
 
-/* S-15.177: Settings' 3: the color scheme (S-15.173) on digit 3, set here
- * and saved as Settings' items are, the row spacing (S-15.221) on digit 5,
- * the boot logo's item (S-02.112) on digit 6, the text size (S-15.220) on
- * digit 7; 8 back to Settings. */
-static void open_display(struct s15_menu *m)
+/* S-15.223 */
+static const struct choice nav_choices[] = {
+	{ "Tabs", UI_NAV_TABS },
+	{ "Buttons", UI_NAV_BUTTONS },
+	{ "Pages", UI_NAV_PAGES },
+	{ "One knob", UI_NAV_KNOB },
+	{ "Unfold", UI_NAV_UNFOLD },
+};
+/* S-15.221 */
+static const struct choice spacing_choices[] = { { "Normal", 0u }, { "Compact", 1u } };
+/* S-15.220 */
+static const struct choice size_choices[] = {
+	{ "Small", UI_SIZE_SMALL },
+	{ "Normal", UI_SIZE_NORMAL },
+	{ "Large", UI_SIZE_LARGE },
+};
+/* S-15.211: Auto-off's minutes, 0 off */
+static const struct choice auto_off_choices[] = {
+	{ "Off", 0u }, { "15 min", 15u }, { "30 min", 30u }, { "1 hour", 60u },
+};
+/* S-15.174 */
+static const struct choice mtp_choices[] = { { "macOS", 1u }, { "Windows", 0u } };
+
+#define CHOICES(t) { t, sizeof(t) / sizeof((t)[0]) }
+
+static const struct {
+	const struct choice *c;
+	size_t n;
+} options[S15_OPT_COUNT] = {
+	[S15_OPT_NAV] = CHOICES(nav_choices),
+	[S15_OPT_SPACING] = CHOICES(spacing_choices),
+	[S15_OPT_SIZE] = CHOICES(size_choices),
+	[S15_OPT_AUTO_OFF] = CHOICES(auto_off_choices),
+	[S15_OPT_MTP] = CHOICES(mtp_choices),
+};
+
+unsigned s15_menu_opt_count(enum s15_opt o)
+{
+	return o == S15_OPT_SCHEME ? (unsigned)UI_SCHEME_COUNT :
+	       (unsigned)o < S15_OPT_COUNT ? (unsigned)options[o].n : 0u;
+}
+
+const char *s15_menu_opt_name(enum s15_opt o, unsigned i)
+{
+	if (i >= s15_menu_opt_count(o))
+		return "";
+	return o == S15_OPT_SCHEME ? ui_scheme_name((enum ui_scheme)i) : options[o].c[i].name;
+}
+
+/* The value o's setting holds. */
+static uint8_t opt_value(const struct s15_menu *m, enum s15_opt o)
+{
+	switch (o) {
+	case S15_OPT_NAV: return m->nav;
+	case S15_OPT_SCHEME: return m->scheme;
+	case S15_OPT_SPACING: return m->compact ? 1u : 0u;
+	case S15_OPT_SIZE: return m->text_size;
+	case S15_OPT_AUTO_OFF: return m->auto_off;
+	case S15_OPT_MTP: return m->mtp_macos ? 1u : 0u;
+	case S15_OPT_COUNT:
+	default: return 0u;
+	}
+}
+
+/* The choice in force; one past the last for a value that is none. */
+static unsigned opt_at(const struct s15_menu *m, enum s15_opt o)
+{
+	const uint8_t v = opt_value(m, o);
+	const unsigned n = s15_menu_opt_count(o);
+
+	for (unsigned i = 0; i < n; i++)
+		if ((o == S15_OPT_SCHEME ? i : options[o].c[i].value) == v)
+			return i;
+	return n;
+}
+
+unsigned s15_menu_opt(const struct s15_menu *m, enum s15_opt o)
+{
+	const unsigned i = opt_at(m, o);
+
+	return i < s15_menu_opt_count(o) ? i : 0u;
+}
+
+/* o's setting at its choice i, taken into force and saved. */
+static void opt_put(struct s15_menu *m, enum s15_opt o, unsigned i)
+{
+	const uint8_t v = o == S15_OPT_SCHEME ? (uint8_t)i : options[o].c[i].value;
+
+	switch (o) {
+	case S15_OPT_NAV: m->nav = v; break;
+	case S15_OPT_SCHEME: m->scheme = v; break;
+	case S15_OPT_SPACING: m->compact = v != 0u; break;
+	case S15_OPT_SIZE: m->text_size = v; break;
+	case S15_OPT_AUTO_OFF: m->auto_off = v; break;
+	case S15_OPT_MTP: m->mtp_macos = v != 0u; break;
+	case S15_OPT_COUNT:
+	default: return;
+	}
+	m->changes++;   /* a look's change moves or colors every pixel */
+	if (o == S15_OPT_AUTO_OFF)
+		power_changed(m);
+	else
+		settings_changed(m);
+}
+
+/* The next choice after the one in force, round again after the last; the
+ * first after a value that is none. */
+static void opt_step(struct s15_menu *m, enum s15_opt o)
+{
+	const unsigned i = opt_at(m, o) + 1u;
+
+	opt_put(m, o, i < s15_menu_opt_count(o) ? i : 0u);
+}
+
+/* "D Label\t<the choice in force>" */
+static void opt_item(struct s15_menu *m, const char *label, enum s15_opt o)
 {
 	struct s15_buf b;
 
+	s15_buf_init(&b);
+	s15_buf_str(&b, label);
+	s15_buf_str(&b, "\t");
+	s15_buf_str(&b, s15_menu_opt_name(o, s15_menu_opt(m, o)));
+	sline(m, S15_ST_ITEM, b.s);
+}
+
+/* S-15.177: Settings' 3: the navigation style (S-15.223) on digit 1, the
+ * color scheme (S-15.173) on digit 3, set here and saved as Settings' items
+ * are, the row spacing (S-15.221) on digit 5, the boot logo's item
+ * (S-02.112) on digit 6, the text size (S-15.220) on digit 7; 8 back to
+ * Settings. */
+static void open_display(struct s15_menu *m)
+{
 	enter(m, S15_SCR_DISPLAY, "Display");
 	blank(m);
-	s15_buf_init(&b);
-	s15_buf_str(&b, "3 Color scheme\t");
-	s15_buf_str(&b, ui_scheme_name((enum ui_scheme)m->scheme));
-	sline(m, S15_ST_ITEM, b.s);
-	sline(m, S15_ST_ITEM, m->compact ? "5 Row spacing\tCompact" : "5 Row spacing\tNormal");
+	opt_item(m, "1 Navigation", S15_OPT_NAV);
+	opt_item(m, "3 Color scheme", S15_OPT_SCHEME);
+	opt_item(m, "5 Row spacing", S15_OPT_SPACING);
 	logo_item(m);
-	s15_buf_init(&b);
-	s15_buf_str(&b, "7 Text size\t");
-	s15_buf_str(&b, size_names[m->text_size < UI_SIZE_COUNT ? m->text_size : UI_SIZE_NORMAL]);
-	sline(m, S15_ST_ITEM, b.s);
+	opt_item(m, "7 Text size", S15_OPT_SIZE);
 	blank(m);
 	sline(m, S15_ST_BACK, "8 Back to Settings");
-}
-
-/* S-15.173: the scheme dir steps from the one in force, in the order of
- * enum ui_scheme, Amber, Mono, Paper, Night and the twelve after them. */
-static void step_scheme(struct s15_menu *m, int dir)
-{
-	const unsigned n = UI_SCHEME_COUNT, at = m->scheme < n ? m->scheme : 0u;
-
-	m->scheme = (uint8_t)((at + (dir < 0 ? n - 1u : 1u)) % n);
-	m->changes++;   /* every pixel changes, not only the lines */
-	settings_changed(m);
-}
-
-/* S-15.220: the next text size in size order, Small, Normal, Large and
- * round again */
-static void step_size(struct s15_menu *m)
-{
-	unsigned at = 0;
-
-	for (unsigned i = 0; i < UI_SIZE_COUNT; i++)
-		if (size_steps[i] == m->text_size)
-			at = i;
-	m->text_size = size_steps[(at + 1u) % UI_SIZE_COUNT];
-	m->changes++;   /* the view's every row moves */
-	settings_changed(m);
-}
-
-/* S-15.221: the row spacing, Normal or Compact */
-static void step_spacing(struct s15_menu *m)
-{
-	m->compact = !m->compact;
-	m->changes++;   /* the view's every row moves */
-	settings_changed(m);
 }
 
 static void display_key(struct s15_menu *m, unsigned key)
 {
 	switch (s15_digit(m->dev, key)) {
+	case 1:
+		opt_step(m, S15_OPT_NAV);
+		break;
 	case 3:
-		step_scheme(m, 1);
+		opt_step(m, S15_OPT_SCHEME);
 		break;
 	case 5:
-		step_spacing(m);
+		opt_step(m, S15_OPT_SPACING);
 		break;
 	case 7:
-		step_size(m);
+		opt_step(m, S15_OPT_SIZE);
 		break;
 	case 6:
 		if (m->env->logo_state != NULL && m->logo.state <= S15_LOGO_CUSTOM)
@@ -817,15 +913,10 @@ static void display_key(struct s15_menu *m, unsigned key)
 
 /* ---- the power settings: S-15.209 - S-15.211 ------------------------- */
 
-/* S-15.211: Auto-off's choices, 0 off, in the order 2 steps through */
-static const uint8_t auto_off_choices[] = { 0u, 15u, 30u, 60u };
-
 /* S-15.209: Settings' 4: Confirm power-on on 1, Auto-off on 2, saved as
  * Settings' items are; 8 back to Settings. */
 static void open_power(struct s15_menu *m)
 {
-	struct s15_buf b;
-
 	enter(m, S15_SCR_POWER, "Power");
 	blank(m);
 	/* S-15.210: on, the unit needs a key after the switch: red */
@@ -837,30 +928,10 @@ static void open_power(struct s15_menu *m)
 	/* the PSoC's one-shot, whatever the setting */
 	sline(m, S15_ST_DIM, "   Holding E5 when turning off will enable");
 	sline(m, S15_ST_DIM, "   power-on confirm one time.");
-	s15_buf_init(&b);
-	s15_buf_str(&b, "2 Auto power-off\t");
-	if (m->auto_off == 0u) {
-		s15_buf_str(&b, "Off");
-	} else if (m->auto_off == 60u) {
-		s15_buf_str(&b, "1 hour");
-	} else {
-		s15_buf_dec(&b, m->auto_off);
-		s15_buf_str(&b, " min");
-	}
-	sline(m, S15_ST_ITEM, b.s);
+	opt_item(m, "2 Auto power-off", S15_OPT_AUTO_OFF);
 	sline(m, S15_ST_DIM, "   Power down after no key activity");
 	blank(m);
 	sline(m, S15_ST_BACK, "8 Back to Settings");
-}
-
-/* S-15.211: the next choice after the one in force; a value that is none
- * of them goes to off */
-static uint8_t next_auto_off(uint8_t v)
-{
-	for (size_t i = 0; i + 1u < sizeof auto_off_choices; i++)
-		if (auto_off_choices[i] == v)
-			return auto_off_choices[i + 1u];
-	return 0u;
 }
 
 /* S-07.089: the values in force to the PSoC, saved or not, then saved */
@@ -878,8 +949,7 @@ static void power_key(struct s15_menu *m, unsigned key)
 		power_changed(m);
 		break;
 	case 2:
-		m->auto_off = next_auto_off(m->auto_off);	/* S-15.211 */
-		power_changed(m);
+		opt_step(m, S15_OPT_AUTO_OFF);		/* S-15.211 */
 		break;
 	case 8:
 		draw_settings(m);
@@ -928,6 +998,9 @@ static void clear_settings(struct s15_menu *m)
 		if (m->compact != d.compact)
 			m->changes++;
 		m->compact = d.compact;
+		if (m->nav != d.nav)
+			m->changes++;
+		m->nav = d.nav;
 		if (has_power(m))	/* S-07.089 */
 			m->env->power_set(m->env->ctx, m->power_confirm, m->auto_off);
 		break;
@@ -3301,6 +3374,7 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->auto_off = 0u;
 	m->text_size = UI_SIZE_LARGE;	/* S-15.220: s15_settings_defaults()'s */
 	m->compact = true;		/* S-15.221 */
+	m->nav = UI_NAV_TABS;		/* S-15.223 */
 	m->approve = S15_APPROVE_NONE;
 	m->approve_back = S15_SCR_MAIN;
 	m->approve_ms = 0;
@@ -3401,19 +3475,29 @@ enum s15_arm s15_menu_arm_of(const struct s15_menu *m, unsigned digit)
 	}
 }
 
-/* S-15.218: Display's scheme set to one of them, changed and saved as its
- * digit's key changes and saves it, only where that key would act now. */
+/* The screen whose key steps o's setting. */
+static enum s15_screen opt_screen(enum s15_opt o)
+{
+	return o == S15_OPT_AUTO_OFF ? S15_SCR_POWER :
+	       o == S15_OPT_MTP ? S15_SCR_SETTINGS : S15_SCR_DISPLAY;
+}
+
+/* S-15.218, S-15.223: a setting put on one of its choices, changed and
+ * saved as its digit's key changes and saves it, only where that key would
+ * act now. */
+bool s15_menu_opt_set(struct s15_menu *m, enum s15_opt o, unsigned i)
+{
+	if (i >= s15_menu_opt_count(o) || m->screen != opt_screen(o) || m->keytest ||
+	    m->hold || m->busy || m->armed != S15_ARM_NONE)
+		return false;
+	if (i != s15_menu_opt(m, o))
+		opt_put(m, o, i);
+	return true;
+}
+
 bool s15_menu_set_scheme(struct s15_menu *m, unsigned scheme)
 {
-	if (m->screen != S15_SCR_DISPLAY || m->keytest || m->hold || m->busy ||
-	    m->armed != S15_ARM_NONE || scheme >= UI_SCHEME_COUNT)
-		return false;
-	if (scheme == m->scheme)
-		return true;
-	m->scheme = (uint8_t)scheme;
-	m->changes++;   /* every pixel changes, not only the lines */
-	settings_changed(m);
-	return true;
+	return s15_menu_opt_set(m, S15_OPT_SCHEME, scheme);
 }
 
 /* Whether the main screen's keys would act now. */
@@ -3489,6 +3573,8 @@ void s15_menu_start(struct s15_menu *m)
 	m->text_size = m->boot->settings.text_size < UI_SIZE_COUNT ?
 			       m->boot->settings.text_size : (uint8_t)UI_SIZE_NORMAL;	/* S-15.220 */
 	m->compact = m->boot->settings.compact;	/* S-15.221 */
+	m->nav = m->boot->settings.nav < UI_NAV_COUNT ? m->boot->settings.nav :
+						       (uint8_t)UI_NAV_TABS;	/* S-15.223 */
 	for (unsigned i = 0; i < sizeof m->down; i++)
 		m->stale[i] = m->down[i];         /* S-15.013 */
 	m->hold = false;	/* here: s15_menu_init() runs before the key read */
@@ -3519,6 +3605,10 @@ void s15_menu_frame(const struct s15_menu *m, struct s15_frame *f)
 	f->option_on = m->option_on;
 	f->fatal = false;
 	f->gray = s15_scheme_gray(m->scheme);  /* S-15.173 */
+	/* S-15.224: Buttons is in the scheme's own colors, which for Amber
+	 * and Mono are the console look's and its grays */
+	f->pal = m->nav == UI_NAV_BUTTONS && m->scheme > UI_SCHEME_MONO ?
+			 ui_palette((enum ui_scheme)m->scheme) : NULL;
 }
 
 void s15_menu_render(struct s15_menu *m, const struct s15_geometry *g,

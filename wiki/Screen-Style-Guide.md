@@ -1,6 +1,7 @@
 How the boot menu's screens look and read, so that a new screen or line fits with the rest. The menu's
 logic and its lines are in `src/core/ui/menu.c` and `src/core/ui/lines.c`; the view that draws them and
 turns the keys and knobs into the menu's keys is in `src/core/ui/view.c` and `src/core/ui/view_draw.c`,
+with a file for each further [navigation style](#navigation-styles),
 over the drawing layer in `src/core/ui/gfx.c`. Everything here may change except the rules under
 [Menus and keys](#menus-and-keys), the gray formula (S-15.173) and the hand-over frame (S-15.132). The
 pictures in `docs/ui/` are drawn by the bootloader's own code (`tools/ui-shots.sh`); see
@@ -12,6 +13,9 @@ The menu is the logic: every screen, item, setting, hold and action is its own, 
 item. The view reads the menu's lines and draws them as rows, and sends the menu the digits' key events
 for the M keys and the knobs. It never acts on its own, so every rule below holds whichever keys are
 used. The number keys go to the menu unchanged.
+
+The sections from here to [Keys and knobs](#keys-and-knobs) describe the default navigation style, Tabs;
+[Navigation styles](#navigation-styles) has the other four.
 
 Three things keep the console's look of earlier versions, drawn by the menu alone: the key test, the boot
 logo's picture before its save, and the black frame after the key test. Recovery (`src/front/`), the
@@ -118,6 +122,107 @@ long operation or a hold, and on the screens the menus draw themselves.
 | Digits on Boot | Digits on System |
 | --- | --- |
 | <img src="../docs/ui/view-boot-digits.png" width="480" alt="Boot, the digits shown"> | <img src="../docs/ui/view-system-digits.png" width="480" alt="System, the digits shown"> |
+
+## Navigation styles
+
+Display's Navigation (S-15.223) picks how the menu is drawn and moved through. It is the first item of
+Display, and the number key 1 there reaches it in every style, so no style can lock anybody out. It is kept with
+the other settings and `Tabs` is the default. The menu, its items, their digits and the holds are the same
+in all five; a style is only another view of them.
+
+| Style | In short | Code |
+| --- | --- | --- |
+| Tabs | what the sections above describe | `view.c`, `view_draw.c` |
+| Buttons | the menu's own numbered list, keys alone | `console.c` |
+| Pages | a page of numbered rows on each of M1 to M4, number keys act | `view_pages.c` |
+| One knob | the sections down the left, any knob turns and clicks | `view_knob.c` |
+| Unfold | a knob each for the tabs, the rows and the values; submenus open in the list | `view_unfold.c` |
+
+In Tabs, Pages and One knob the item opens a list of the five, the one in force marked `In use`. In Unfold it is a
+value that a click takes. In Buttons a press steps to the next. The menu stays on Display after a change, and a
+key still down from it does nothing until it is let go.
+
+Pages, One knob and Unfold have no soft keys: the way back and a screen's other keys (`Restart`, `Other`)
+are rows. A screen that cannot be left shows no way back. `Protected writes on` stays pinned at the top.
+The color scheme applies in every style, Text size and Row spacing in Tabs, One knob and Unfold.
+
+### Buttons
+
+The menu draws every screen in [the console look](#the-console-look) and reads every key itself: the number keys, and
+M1 to M4 and the knobs' clicks as 1 to 4. Knob turns do nothing. The look's colors are mapped to the scheme's:
+the title bar and the badges take the accent, the text on them the ink. With Amber and Mono it is the console look unchanged.
+
+| <img src="../docs/ui/view-buttons-boot.png" width="480" alt="Buttons: the main menu"> | <img src="../docs/ui/view-buttons-display.png" width="480" alt="Buttons: Display"> |
+| --- | --- |
+| Buttons: the main menu | Buttons: Display |
+| <img src="../docs/ui/view-buttons-os-file.png" width="480" alt="Buttons: an OS file"> | <img src="../docs/ui/view-buttons-held.png" width="480" alt="Buttons: a factory reset, its key held"> |
+| Buttons: an OS file | Buttons: a factory reset, its key held |
+| <img src="../docs/ui/view-buttons-info.png" width="480" alt="Buttons: Device Info"> | <img src="../docs/ui/view-buttons-boot-glacier.png" width="480" alt="Buttons in Glacier"> |
+| Buttons: Device Info | Buttons in Glacier |
+
+### Pages
+
+- **Rows** are in Spleen: a badge with the row's number, the label, the value at the right. A row a hold confirms has its
+  badge and `Hold` in the danger color. Number *n* stands at the *n*th place on a page of items alone, so
+  a missing one leaves a gap.
+- **Number keys** choose. M1 to M4 open their page; below a page the lit tab names the screen, with a
+  chevron, and its key goes back up to the page. Where 8 is a `Cancel`, that key alone acts and cancels. Any knob
+  scrolls, and a click does nothing.
+- **Boot** has numbers of its own: 1 Continue to OS, 2 Device info, 3 Developer menu (a gap with developer mode
+  off), 4 to 6 the first OS files, and 7 the fourth when there are four, or `All OS files` when there are more. No other
+  digit does anything there. Every other screen has the menu's digits.
+- **A hold** fills its own row in the danger color from the left, its label `Release to cancel`, its value the seconds
+  left; the bar says what is lost.
+
+| <img src="../docs/ui/view-pages-boot.png" width="480" alt="Pages: Boot"> | <img src="../docs/ui/view-pages-display.png" width="480" alt="Pages: Display"> |
+| --- | --- |
+| Pages: Boot | Pages: Display |
+| <img src="../docs/ui/view-pages-os-file.png" width="480" alt="Pages: an OS file"> | <img src="../docs/ui/view-pages-held.png" width="480" alt="Pages: a factory reset held"> |
+| Pages: an OS file | Pages: a factory reset held |
+| <img src="../docs/ui/view-pages-select.png" width="480" alt="Pages: the choice of what to install"> | <img src="../docs/ui/view-pages-boot-glacier.png" width="480" alt="Pages in Glacier"> |
+| Pages: the choice of what to install | Pages in Glacier |
+
+### One knob
+
+- **Rail** (x 0–109, the panel color): the four sections and, at its foot, the running slot. Below a section's page
+  its name has a chevron.
+- **List** (from x 110): bold labels, the selected row a bar in the accent across the list. Below a page the screen's name is a dim
+  heading over it.
+- **Any knob** does everything: a turn moves the bar, a click chooses. `< Back` is the row before the first item; a
+  screen opens on its first item. On a section's page `< Back` moves to the rail, where a turn changes the
+  section and a click goes into it. Switches change with a click, never a turn.
+- **M1 to M4** open a section from anywhere, as in Pages. The number keys are the menu's digits; shift or tempo shows them.
+- **A hold** has the sheet of [Sheets](#sheets) over the list.
+
+| <img src="../docs/ui/view-knob-boot.png" width="480" alt="One knob: Boot"> | <img src="../docs/ui/view-knob-sections.png" width="480" alt="One knob: choosing a section"> |
+| --- | --- |
+| One knob: Boot | One knob: choosing a section |
+| <img src="../docs/ui/view-knob-display.png" width="480" alt="One knob: Display"> | <img src="../docs/ui/view-knob-held.png" width="480" alt="One knob: a factory reset held"> |
+| One knob: Display | One knob: a factory reset held |
+| <img src="../docs/ui/view-knob-info.png" width="480" alt="One knob: Device Info"> | <img src="../docs/ui/view-knob-boot-glacier.png" width="480" alt="One knob in Glacier"> |
+| One knob: Device Info | One knob in Glacier |
+
+### Unfold
+
+- **Knob 1** turns the tabs, **knob 2** the rows, **knob 3 or 4** the value in the selected row. Any knob's click acts
+  on the row.
+- **Strip** (y 171–197, the panel color): what the selected row is for, and at the right what a click does. A row's help is at most 34
+  characters (`tip` in the table of `view.c`).
+- **Display, Power, Device info and the Developer menu** open in the list, under their own row (`+`, open
+  `-`), one at a time. The number keys are then that screen's. Every other screen is drawn whole, with `< Back`.
+- **Values** stand side by side in the row, three at a time when there are more than four. A switch changes as it is turned.
+  Any other setting is saved once: by a click, when the row is left, when another key acts, or 700 ms after the last turn.
+  Navigation is taken by a click alone. A turn never turns Protected writes on.
+- **An OS file's row** has `Boot once`, `Install` and `Remove`. A click runs the one chosen; Install and
+  Remove open their sheet over Boot and are held.
+
+| <img src="../docs/ui/view-unfold-boot.png" width="480" alt="Unfold: Boot"> | <img src="../docs/ui/view-unfold-display.png" width="480" alt="Unfold: Display open in Settings"> |
+| --- | --- |
+| Unfold: Boot | Unfold: Display open in Settings |
+| <img src="../docs/ui/view-unfold-file.png" width="480" alt="Unfold: an OS file's actions in its row"> | <img src="../docs/ui/view-unfold-file-held.png" width="480" alt="Unfold: its install held"> |
+| Unfold: an OS file's actions in its row | Unfold: its install held |
+| <img src="../docs/ui/view-unfold-info.png" width="480" alt="Unfold: Device info open"> | <img src="../docs/ui/view-unfold-scheme.png" width="480" alt="Unfold: the color scheme turned"> |
+| Unfold: Device info open | Unfold: the color scheme turned |
 
 ## Color schemes
 
@@ -276,7 +381,8 @@ them and their exclusions needs no sign-off.
 ### Rules
 
 - Every item has the digit that chooses it (S-15.011), in digit order; gaps are fine, and a digit keeps
-  its meaning wherever it is shown. The number keys choose items as before; the view shows the digits
+  its meaning wherever it is shown. One exception: Boot in the Pages style has its own numbers, 1 to 7
+  ([Pages](#pages)). The number keys choose items as before; the view shows the digits
   in place of the icons while shift or tempo has turned them on.
 - Digit 8 leaves a screen: every screen below a tab's page that a key leaves is left with 8, as
   `8 Back to <the screen it returns to>`, or `8 Cancel` where it declines what the screen asks; in the
@@ -324,7 +430,7 @@ number keys; the view shows them on request (shift or tempo).
 | Battery | 8 Back to Device Info alone; its rows are values, read again each second while it shows and drawn in place (not logged); without the fuel gauge's reads (the OP-1F) no capacity rows |
 | Settings | 1 Developer mode, 2 Protected writes, 3 Display, 4 Power (with power-settings, once the PSoC has answered its read this start; not opened by the white knob), 5 MTP target (with mtp-two-items), 6 Start in boot menu, 7 Host link (`On, no hold` in the danger color while Developer's 4 is on; `On, trusted` while a trusted session is live) |
 | Power | 1 Confirm power-on every boot, 2 Auto power-off (`Off`, `15 min`, `30 min`, `1 hour`, one step per press), 8 Back to Settings; saved with Settings' items |
-| Display | 3 Color scheme (one of the sixteen, the next at each press; in the view it opens the scheme picker), 5 Row spacing (`Normal` or `Compact`, switched at each press), 6 Boot logo (its state as the value: `Built-in`, `Custom`, `No room`, `Unavailable`; the last two open nothing; no item without the logo's store, as in the test OS), 7 Text size (`Small`, `Normal`, `Large`, the next at each press, round from Large to Small), 8 Back to Settings; the scheme, the row spacing and the text size are saved with Settings' items |
+| Display | 1 Navigation (`Tabs`, `Buttons`, `Pages`, `One knob`, `Unfold`, the next at each press; in the view it opens the list of the five), 3 Color scheme (one of the sixteen, the next at each press; in the view it opens the scheme picker), 5 Row spacing (`Normal` or `Compact`, switched at each press), 6 Boot logo (its state as the value: `Built-in`, `Custom`, `No room`, `Unavailable`; the last two open nothing; no item without the logo's store, as in the test OS), 7 Text size (`Small`, `Normal`, `Large`, the next at each press, round from Large to Small), 8 Back to Settings; the scheme, the row spacing and the text size are saved with Settings' items |
 | Protected Writes | 2 Turn on (hold to select), 8 Back to Settings; off again after every restart; while it is on, Settings' 2 turns it off at once |
 | System | 1 Key test, 2 Reset volume calibration, 3 Remove content packs (when there are packs), 5 Format drive, 7 Factory reset (6 is no item); the format is shown on every unit, whatever developer mode is |
 | Boot Logo | 5 Remove (hold to select, while one is stored), 8 Back to Display; the disk offered, a picture dropped and ejected opens its view: 1 Save (hold to select) saves it, 8 cancels; the result is a view left with 8 alone |
@@ -412,7 +518,7 @@ few of them in turn, for the README. They show the tree's version, and each PNG 
 | <img src="../docs/ui/view-settings.png" width="480" alt="Settings"> | <img src="../docs/ui/view-system.png" width="480" alt="System"> |
 | Settings (M3) | System (M4) |
 | <img src="../docs/ui/view-display.png" width="480" alt="Display"> | <img src="../docs/ui/view-display-picker.png" width="480" alt="The scheme picker, Glacier shown"> |
-| Display, from Settings: Color scheme, the row spacing, the boot logo and the text size | the scheme picker: Glacier selected and shown, not yet kept |
+| Display, from Settings: Navigation, Color scheme, the row spacing, the boot logo and the text size | the scheme picker: Glacier selected and shown, not yet kept |
 | <img src="../docs/ui/view-settings-mono.png" width="480" alt="Settings in Mono"> | <img src="../docs/ui/view-settings-paper.png" width="480" alt="Settings in Paper"> |
 | Mono, the OP-XY's default | Paper |
 | <img src="../docs/ui/view-settings-night.png" width="480" alt="Settings in Night"> | <img src="../docs/ui/view-os-files-none.png" width="480" alt="Boot with no OS files"> |

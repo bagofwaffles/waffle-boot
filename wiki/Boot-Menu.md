@@ -21,6 +21,8 @@ pack's removal) scans first, under `Checking files...`. A format and a settings 
 
 ## Keys
 
+This is the menu as it comes. Display has four other ways to move through it ([Navigation](#navigation)).
+
 Each screen is a list of rows with a bar at the bottom: on the four top pages the tabs, below them the
 keys. A screen below the top pages has its name over its rows. The selected row is highlighted.
 
@@ -117,7 +119,7 @@ The third tab (M3 on a top page).
 
 ### Where they are kept
 
-These, the two under Display and the two under Power, are kept in the SPI flash, in the settings sector of the slot the unit is running
+These, the ones under Display and the two under Power, are kept in the SPI flash, in the settings sector of the slot the unit is running
 ([Flash Layout](Flash-Layout-and-Write-Safety#the-areas)), and belong to that slot's image: the other slot
 has its own, and a new image starts on the defaults (Developer mode off, Color scheme Mono on the OP-XY and Amber on the OP-1F, MTP target macOS, Start in
 boot menu off, Host link on, Confirm power-on and Auto-off off). A change is saved at once, and only by a key pressed on the unit. A key a computer sends
@@ -140,10 +142,34 @@ until the next start; Start in boot menu shows what the next start will read.
 
 | Item | What it does |
 | --- | --- |
+| Navigation | How the menu looks and moves: `Tabs`, `Buttons`, `Pages`, `One knob` or `Unfold` ([below](#navigation)). Choosing it opens their list; the number key 1 on this screen changes it in every style. The default is Tabs. Kept with the settings above |
 | Color scheme | One of sixteen: Amber, Mono, Paper, Night, Ember, Moss, Glacier, Phosphor, Grape, Cobalt, Copper, Neon, Slate, Dune, Sakura and Mint ([the colors](Screen-Style-Guide#color-schemes)); Mono draws every screen in gray. Choosing it opens their list, the one in force marked `In use`: turning a knob shows the selected one on the whole screen, **Select** keeps it, **Back** leaves the scheme as it was. The number key 3 steps to the next. The default is Mono on the OP-XY and Amber on the OP-1F; a saved setting wins. Kept with the settings above |
 | Row spacing | `Normal` or `Compact`: Compact sets the rows as tight as the type allows, so more fit on a screen (at Large, the rows of Normal), at once. Each press switches; the number key 5 does the same. The default is Compact. Kept with the settings above |
 | Boot logo | Your own picture at the start in place of the built-in logo ([Boot Logo](Boot-Logo)). Its state: `Built-in`, `Custom`, `No room` when this image leaves no room for one, `Unavailable` when this start may not save one (as for the settings) |
 | Text size | `Small`, `Normal` or `Large`: the boot menu's type, at once ([the sizes](Screen-Style-Guide#type)). Each press steps to the next size, round from Large to Small; the number key 7 does the same. The default is Large. Kept with the settings above |
+
+### Navigation
+
+The same menu in five styles. Items, settings and holds are the same in each.
+
+| Style | How it works |
+| --- | --- |
+| Tabs | The menu this page describes |
+| Buttons | A plain numbered list, no knobs. Press the sound key of the row's number; M1 to M4 and the knobs' clicks are 1 to 4 |
+| Pages | M1 to M4 open the four pages, and the number keys choose a row. Below a page, the lit M key goes back. Boot has its own numbers: 1 Continue to OS, 2 Device info, 3 Developer menu, 4 to 7 the OS files. Knobs scroll a long screen |
+| One knob | Any one knob does everything: turn to move the bar, click to choose. **< Back** at the top of a section's page leads to the sections at the left; turn to one and click |
+| Unfold | Knob 1 turns the tabs, knob 2 the rows, knob 3 or 4 changes the value in the row, a click acts on it. Display, Power, Device info and the Developer menu open inside the list. A line under the list says what the row is for |
+
+In every style a hold is the same: keep down the key or knob that chose the item for 5 s, and let go to cancel.
+In Unfold a value is saved shortly after the last turn, and a new navigation style only by a click.
+
+| <img src="../docs/ui/view-buttons-boot.png" width="480" alt="Buttons"> | <img src="../docs/ui/view-pages-boot.png" width="480" alt="Pages"> |
+| --- | --- |
+| Buttons | Pages |
+| <img src="../docs/ui/view-knob-boot.png" width="480" alt="One knob"> | <img src="../docs/ui/view-unfold-boot.png" width="480" alt="Unfold"> |
+| One knob | Unfold |
+
+The OP-1F has no knob turns: there the number keys and M1 to M4 reach every item, in every style.
 
 ### Power
 

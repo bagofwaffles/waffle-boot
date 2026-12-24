@@ -2061,6 +2061,8 @@ SET_SCHEMES2 = ("none", "ember", "moss", "glacier", "phosphor", "grape", "cobalt
                 "dune", "sakura", "mint")    # S-02.117: byte 1's bits 1 to 4, in flags bits 18 to 21
 SET_SIZES = ("normal", "small", "large")     # S-02.118: byte 1's bits 5 and 6, in flags bits 22 and 23
 SET_COMPACT = 1 << 24                        # S-02.119: the row spacing Compact, byte 1's bit 7
+SET_NAV = 25                                 # S-02.120: the navigation style, byte 5 + L, in flags bits 25 to 27
+SET_NAVS = ("tabs", "buttons", "pages", "one_knob", "unfold")
 
 
 def set_byte0(flags):
@@ -2085,6 +2087,25 @@ def set_compact_of(page):
     if int.from_bytes(page[6:8], "little") < 2:
         return 0
     return SET_COMPACT if page[SET_HEADER + 1] & 0x80 else 0
+
+
+def set_nav(flags):
+    """S-02.120: the navigation style a writer writes: 0 to 4, any other written as 0 (Tabs)."""
+    v = (flags >> SET_NAV) & 7
+    return v if v < len(SET_NAVS) else 0
+
+
+def set_nav_of(page):
+    """S-02.120: the flags bits 25 to 27 a valid record gives: byte 5 + L, L byte 2's 0 or a key's length
+    (8 to 32) and the payload holding 6 + L bytes; past 4, or no such byte, reading as 0 (Tabs)."""
+    n = int.from_bytes(page[6:8], "little")
+    if n < 3:
+        return 0
+    k = page[SET_HEADER + 2]
+    if not (k == 0 or 8 <= k <= 32) or n < 6 + k:
+        return 0
+    v = page[SET_HEADER + 5 + k]
+    return (v if v < len(SET_NAVS) else 0) << SET_NAV
 
 
 def set_size_of(page):
@@ -2120,14 +2141,17 @@ def set_record(flags, stamp, payload=None, version=1, length=None, magic=SET_MAG
     """S-02.096: magic, version u16, length u16, stamp u32, payload, CRC-32 over all before it. The
     payload a writer writes: byte 0's flags, and with the host link off (0x10) byte 1, 0x01; with a trusted
     key (S-02.114) byte 1 always, then the key's length and the key; with a power setting on (S-02.115)
-    bytes 1 and 2 always (2 the key's length, 0 for none), the key, then Confirm power-on and Auto-off."""
+    bytes 1 and 2 always (2 the key's length, 0 for none), the key, then Confirm power-on and Auto-off; with
+    a navigation style other than Tabs (S-02.120) the same, both off or not, and then the style."""
     confirm, minutes = set_power(flags)
     minutes = minutes if minutes in SET_AUTO_OFF else 0
+    nav = set_nav(flags)
     if payload is not None:
         pl = payload
-    elif confirm or minutes:
+    elif confirm or minutes or nav:
         k = key or b""
         pl = bytes([set_byte0(flags), set_byte1(flags), len(k)]) + k + bytes([int(confirm), minutes])
+        pl += bytes([nav]) if nav else b""
     elif key is not None:
         pl = bytes([set_byte0(flags), set_byte1(flags), len(key)]) + key
     else:
@@ -2153,7 +2177,7 @@ def set_decode(page, stamp):
         return None, "stamp"
     host_off = 0x10 if n >= 2 and page[SET_HEADER + 1] & 0x01 else 0
     return ((page[SET_HEADER] & 0x0F) | host_off | set_power_of(page) | set_look_of(page[SET_HEADER]) |
-            set_look2_of(page) | set_size_of(page) | set_compact_of(page)), "valid"
+            set_look2_of(page) | set_size_of(page) | set_compact_of(page) | set_nav_of(page)), "valid"
 
 
 def set_power_of(page):
@@ -2364,7 +2388,13 @@ def settings_sector():
                ("size_large_with_key", set_record(0x07 | 2 << 22, st, key=key16)),
                ("compact", set_record(0x07 | SET_COMPACT, st)),
                ("compact_large_host_link_off", set_record(0x17 | SET_COMPACT | 2 << 22, st)),
-               ("compact_with_key", set_record(0x07 | SET_COMPACT, st, key=key16))]
+               ("compact_with_key", set_record(0x07 | SET_COMPACT, st, key=key16)),
+               ("nav_buttons", set_record(0x07 | 1 << SET_NAV, st)),
+               ("nav_unfold_host_link_off_mint", set_record(0x17 | 4 << SET_NAV | 12 << 18, st)),
+               ("nav_pages_with_key", set_record(0x07 | 2 << SET_NAV, st, key=key16)),
+               ("nav_one_knob_with_key_and_power",
+                set_record(0x05 | 3 << SET_NAV | SET_CONFIRM | 30 << 8, st, key=key16)),
+               ("nav_default_look", set_record(SET_DEFAULTS | 4 << SET_NAV, st))]
     # reads: (name, the sector, its stamp) -> flags and the page that gave them
     full = {i: set_record(i & 0x0F, st) for i in range(SET_PAGES)}
     reads = [
@@ -2455,6 +2485,18 @@ def settings_sector():
         ("compact_byte1_80", set_sector_of({0: set_record(0, st, payload=b"\x06\x80")})),
         ("compact_no_byte1", set_sector_of({0: set_record(0, st, payload=b"\x06")})),
         ("compact_then_none", set_sector_of({0: set_record(0x07 | SET_COMPACT, st), 1: dev})),
+        # S-02.120: the navigation style after the power settings' place; past 4, or absent, reads as Tabs
+        ("nav_pages", set_sector_of({0: set_record(0x07 | 2 << SET_NAV, st)})),
+        ("nav_with_key", set_sector_of({0: set_record(0x07 | 4 << SET_NAV, st, key=key16)})),
+        ("nav_with_power", set_sector_of({0: set_record(0x05 | 1 << SET_NAV | SET_CONFIRM | 60 << 8, st)})),
+        ("nav_0", set_sector_of({0: set_record(0, st, payload=b"\x07\x00\x00\x00\x00\x00")})),
+        ("nav_5", set_sector_of({0: set_record(0, st, payload=b"\x07\x00\x00\x01\x1e\x05")})),
+        ("nav_255", set_sector_of({0: set_record(0, st, payload=b"\x07\x00\x00\x00\x00\xff")})),
+        ("nav_absent", set_sector_of({0: set_record(0, st, payload=b"\x07\x00\x00\x01\x0f")})),
+        ("nav_bad_key_length", set_sector_of({0: set_record(0, st, payload=b"\x07\x00\x07" + key16[:7] +
+                                                                    b"\x00\x00\x03")})),
+        ("nav_bytes_after", set_sector_of({0: set_record(0, st, payload=b"\x07\x00\x00\x00\x00\x03\xff")})),
+        ("nav_then_tabs", set_sector_of({0: set_record(0x07 | 3 << SET_NAV, st), 1: dev})),
     ]
     for k in range(len(menu)):                      # a torn program: the first k bytes on page 1, page 0 older
         reads.append(("torn_%d" % k, set_sector_of({0: dflt, 1: menu[:k]})))
@@ -2545,6 +2587,12 @@ def settings_sector():
                 ("compact_same", set_sector_of({0: dflt, 1: set_record(0x07 | SET_COMPACT, st)}),
                  0x07 | SET_COMPACT, None),
                 ("compact_off", set_sector_of({0: set_record(0x07 | SET_COMPACT, st)}), 0x07, None),
+                # S-02.120: a navigation style saved, again, with a key, and back to Tabs
+                ("nav", set_sector_of({0: dflt}), 0x07 | 3 << SET_NAV, None),
+                ("nav_same", set_sector_of({0: dflt, 1: set_record(0x07 | 3 << SET_NAV, st)}),
+                 0x07 | 3 << SET_NAV, None),
+                ("nav_with_key", set_sector_of({0: set_record(0x07, st, key=key16)}), 0x07 | 2 << SET_NAV, key16),
+                ("nav_off", set_sector_of({0: set_record(0x07 | 1 << SET_NAV, st)}), 0x07, None),
                 # S-02.118, S-02.119: the defaults saved keep Large and Compact in byte 1
                 ("defaults", set_sector_of({}), SET_DEFAULTS, None),
                 ("defaults_after_normal", set_sector_of({0: set_record(0x04, st)}), SET_DEFAULTS, None)):
@@ -2596,7 +2644,8 @@ def settings_sector():
         "look_flags": {"scheme_field": "bits 16 and 17", "scheme_values": list(SET_SCHEMES),
                        "scheme2_field": "bits 18 to 21", "scheme2_values": list(SET_SCHEMES2),
                        "size_field": "bits 22 and 23", "size_values": list(SET_SIZES),
-                       "compact_flag": SET_COMPACT},
+                       "compact_flag": SET_COMPACT,
+                       "nav_field": "bits 25 to 27", "nav_values": list(SET_NAVS)},
         "sectors": [{"slot": k, "start": "0x%05x" % SET_SECTOR[k], "end": "0x%05x" % (SET_SECTOR[k] + SECTOR)}
                     for k in (0, 1)],
         "slot_max_length": "0x%x" % SET_SLOT_MAX,

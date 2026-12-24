@@ -2610,6 +2610,51 @@ static void test_screens(void)
 	CHECK(!M.compact && F.saves == 2u && appended(s15_settings_host), "S-15.193 row spacing");
 	reset_fake(); default_boot(); BOOT.settings.compact = false; start();
 	CHECK(!M.compact, "the row spacing this start read");
+	/* S-15.223: Display's 1 steps the navigation style, round after the
+	 * last, saved as the others are; a host's key for this start only; the
+	 * view's picker as the scheme's. */
+	reset_fake(); default_boot(); start();
+	press(0x07);
+	press(0x08);
+	{
+		static const char *const names[UI_NAV_COUNT] = {
+			"item:1 Navigation\tTabs", "item:1 Navigation\tButtons",
+			"item:1 Navigation\tPages", "item:1 Navigation\tOne knob",
+			"item:1 Navigation\tUnfold"
+		};
+
+		CHECK(M.nav == UI_NAV_TABS && on_screen(names[0]), "Tabs");
+		for (unsigned k = 1; k <= UI_NAV_COUNT; k++) {
+			press(0x06);
+			CHECK(M.nav == k % UI_NAV_COUNT && F.saves == k && F.saved.nav == M.nav &&
+			      on_screen(names[k % UI_NAV_COUNT]) && M.screen == S15_SCR_DISPLAY,
+			      "1: style %u, saved, still on Display", k % UI_NAV_COUNT);
+		}
+	}
+	CHECK(M.armed == S15_ARM_NONE, "no hold");
+	s15_menu_host_event(&M, 0x06, true);
+	s15_menu_host_event(&M, 0x06, false);
+	CHECK(M.nav == UI_NAV_BUTTONS && F.saves == UI_NAV_COUNT && appended(s15_settings_host),
+	      "S-15.193 navigation");
+	reset_fake(); default_boot(); BOOT.settings.nav = UI_NAV_UNFOLD; start();
+	CHECK(M.nav == UI_NAV_UNFOLD, "the style this start read");
+	CHECK(!s15_menu_opt_set(&M, S15_OPT_NAV, UI_NAV_TABS) && F.saves == 0u, "Display alone");
+	press(0x07);
+	press(0x08);
+	CHECK(s15_menu_opt_set(&M, S15_OPT_NAV, UI_NAV_UNFOLD) && F.saves == 0u, "the same: no save");
+	CHECK(s15_menu_opt_set(&M, S15_OPT_NAV, UI_NAV_PAGES) && M.nav == UI_NAV_PAGES &&
+	      F.saves == 1u && F.saved.nav == UI_NAV_PAGES, "set: Pages");
+	CHECK(!s15_menu_opt_set(&M, S15_OPT_NAV, UI_NAV_COUNT) && M.nav == UI_NAV_PAGES, "out of range");
+	reset_fake(); default_boot(); BOOT.settings.nav = 9u; start();
+	CHECK(M.nav == UI_NAV_TABS, "out of range: Tabs");
+	/* the choices the view shows: each setting's in its key's order */
+	CHECK(s15_menu_opt_count(S15_OPT_NAV) == UI_NAV_COUNT &&
+	      s15_menu_opt_count(S15_OPT_SCHEME) == UI_SCHEME_COUNT &&
+	      s15_menu_opt_count(S15_OPT_SPACING) == 2u && s15_menu_opt_count(S15_OPT_SIZE) == 3u &&
+	      s15_menu_opt_count(S15_OPT_AUTO_OFF) == 4u && s15_menu_opt_count(S15_OPT_MTP) == 2u &&
+	      s15_menu_opt_count(S15_OPT_COUNT) == 0u, "choices");
+	CHECK(strcmp(s15_menu_opt_name(S15_OPT_AUTO_OFF, 1u), "15 min") == 0 &&
+	      strcmp(s15_menu_opt_name(S15_OPT_NAV, UI_NAV_COUNT), "") == 0, "names");
 
 	/* S-15.060, S-15.050 */
 	reset_fake(); default_boot(); start();

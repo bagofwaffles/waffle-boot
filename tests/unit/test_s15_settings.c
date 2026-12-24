@@ -4,7 +4,8 @@
  * Requirements: S-15.172 (the defaults), S-15.173 (the scheme and the
  * grays), S-15.210 and S-15.211 (the power settings' defaults), S-15.212
  * (the font), S-15.220 and S-02.118 (the text size), S-15.221 and S-02.119
- * (the row spacing), S-02.116 (the look in the record).
+ * (the row spacing), S-15.223 and S-02.120 (the navigation style), S-02.116
+ * (the look in the record).
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -20,7 +21,8 @@
  * the scheme's by device, Amber for the OP-1F alone */
 static void test_defaults(void)
 {
-	struct s15_settings s = { true, UI_SCHEME_NIGHT, false, true, false, true, true, 30u, 0u, true };
+	struct s15_settings s = { true, UI_SCHEME_NIGHT, false, true, false, true, true, 30u, 0u, true,
+				  UI_NAV_UNFOLD };
 
 	s15_settings_defaults(&s, &wb_device_opxy);
 	CHECK(!s.dev_mode && s.scheme == UI_SCHEME_MONO && s.mtp_macos && !s.start_menu &&
@@ -28,6 +30,7 @@ static void test_defaults(void)
 	CHECK(!s.power_confirm && s.auto_off == 0u, "S-15.210, S-15.211 defaults: off");
 	CHECK(s.text_size == UI_SIZE_LARGE, "S-15.220 default: Large");
 	CHECK(s.compact, "S-15.221 default: the row spacing Compact");
+	CHECK(s.nav == UI_NAV_TABS, "S-15.223 default: Tabs");
 	s15_settings_defaults(&s, &wb_device_op1f);
 	CHECK(!s.dev_mode && s.scheme == UI_SCHEME_AMBER && s.mtp_macos && !s.start_menu &&
 	      s.host_link, "S-15.173 the OP-1F's default: Amber");
@@ -95,6 +98,19 @@ static void test_store(void)
 		s15_settings_of_store(&back, &st);
 		CHECK(back.compact == (k != 0u), "compact %u back", k);
 	}
+
+	/* S-02.120: the navigation style, out of range as Tabs */
+	for (unsigned k = 0; k <= UI_NAV_COUNT; k++) {
+		s02_store_defaults(&st);
+		s.nav = (uint8_t)k;
+		s15_settings_to_store(&s, &st);
+		s15_settings_of_store(&back, &st);
+		CHECK(back.nav == (k < UI_NAV_COUNT ? k : UI_NAV_TABS), "navigation %u", k);
+	}
+	s.nav = UI_NAV_TABS;
+	st.nav = 9u;
+	s15_settings_of_store(&back, &st);
+	CHECK(back.nav == UI_NAV_TABS, "a record's 9: Tabs");
 
 	s15_settings_defaults(&s, &wb_device_opxy);
 	s.dev_mode = true;
