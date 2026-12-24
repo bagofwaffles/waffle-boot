@@ -179,7 +179,8 @@ of the running slot have no countdown.
   refused until a plain `write` of the other slot has failed in this recovery (or `--force`). A power cut, a
   pulled cable with a flat battery, or the power switch during it leaves a unit only a flash programmer can
   repair. The tool shows the battery; the unit holds off the power switch and answers only status requests
-  until the write ends. Keep the cable in until it ends.
+  until the write ends. On the OP-XY it asks for 25.5 s more power after a switch-off, which a write normally
+  fits in; this has not been tried on a unit. Keep the cable in and leave the switch on until it ends.
 - `write --running` with the other slot checked: an interruption starts the other slot. If it is not
   waffle-boot, the unit is then without this recovery.
 - **After a failed write of the running slot**, the unit re-reads the flash before every answer and `info`

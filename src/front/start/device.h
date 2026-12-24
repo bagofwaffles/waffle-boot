@@ -20,6 +20,7 @@
 #define FR_DEV_F_STRAPS   0x01u	/* the PA0/PA2/PA8 strap sample */
 #define FR_DEV_F_GAMMA    0x02u	/* the panel's digital gamma (S-13c.012) */
 #define FR_DEV_F_KEY_LEDS 0x04u	/* S-07.040's LED forms; else S-07.046's */
+#define FR_DEV_F_OFF_WAIT 0x08u	/* the PSoC takes S-07.092's longer wait */
 
 /* S-13b.003, S-13b.007: PORTB's MUX and FER, the same on every device, and
  * the pins of the flash bus among them (SCK, MISO, MOSI, SEL1), each SPI2's

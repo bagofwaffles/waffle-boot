@@ -110,14 +110,15 @@ image bytes, every setting reads at its default and a save is refused. Over `0x7
   installer follows the same rules ([Installer Reference](Installer-Reference)).
 - **The power switch** works at every point of a start and in recovery. The power-off is held only during an
   in-place write, and after a failed write of the running slot while no start would reach a checked slot
-  (S-02.084).
+  (S-02.084). For that time the front also asks the PSoC, on the OP-XY, to wait 25.5 s before it powers down
+  (S-07.092), so switching off then can take that long.
 
 ## What is not covered
 
 Any of these can leave a unit that only an external programmer on the SPI flash brings back:
 
 - a cut during an in-place write, or after a failed write of the running slot before the selector is
-  settled (whether the PSoC honors the held power-off is not established);
+  settled (the longer wait of S-07.092 has not been tried on a unit, and the OP-1F has none);
 - a cut during the selector erase at the end of a trial write to Slot 2, or in the first stage's selector
   write during its trial start, if that front then also fails before its key read;
 - a front that fails before its key read, or one that passes its trial start and fails later;

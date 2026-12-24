@@ -2289,7 +2289,8 @@ static unsigned requests_of(uint8_t id)
 }
 
 /* S-07.051's power-off in recovery's log: the shutdown report, the LED
- * clear and 0x32 {14} in a row, and none of them before. Its order, or 0. */
+ * clear and 0x32 {14} in a row, and none of them before (0x32 {20} and {10}
+ * are S-07.092's). Its order, or 0. */
 static uint64_t poweroff_order(void)
 {
 	unsigned i;
@@ -2298,7 +2299,7 @@ static uint64_t poweroff_order(void)
 		if ((psoc.log[i].id == 0x51u && psoc.log[i].len == 3u && psoc.log[i].p0 == 0x00u &&
 		     psoc.log[i].p2 == 0x02u) ||
 		    (psoc.log[i].id == 0x40u && psoc.log[i].len == 1u && psoc.log[i].p0 == 0x01u) ||
-		    psoc.log[i].id == 0x32u)
+		    (psoc.log[i].id == 0x32u && psoc.log[i].p0 != 0x20u && psoc.log[i].p0 != 0x10u))
 			break;
 	if (i >= psoc.n_log)
 		return 0;
@@ -2444,6 +2445,18 @@ static void test_rec_in_place_done(void)
 		frame_after |= frames[i].order > last;
 	}
 	CHECK(frame_after);		/* the done screen drawn */
+	/* S-07.092: asked for after the countdown and before the first erase
+	 * of the running slot, taken back after the last program */
+	{
+		const unsigned on = sent_at(0x6Bu, 0xFF, rec_log_from);
+		const unsigned no = sent_at(0x6Bu, 0x00, rec_log_from);
+
+		CHECK(on != ~0u && psoc.log[on + 1u].id == 0x32u && psoc.log[on + 1u].p0 == 0x20u);
+		CHECK(on != ~0u && psoc.log[on + 1u].order < first_erase_order);
+		CHECK(no != ~0u && psoc.log[no + 1u].id == 0x32u && psoc.log[no + 1u].p0 == 0x10u);
+		CHECK(no != ~0u && psoc.log[no].order > last);
+		CHECK(sent_at(0x6Bu, 0xFF, on + 1u) == ~0u);
+	}
 	off = poweroff_order();
 	CHECK(psoc.off_sent && psoc.off_order > host.done_at && off > psoc.off_order);
 	/* the limit steps again once the write has ended */

@@ -45,7 +45,7 @@ static const struct fr_dev_gpio gpio_op1f[] = {
 
 const struct fr_dev fr_dev_opxy = {
 	.id = FR_HO_DEV_OPXY,
-	.flags = FR_DEV_F_STRAPS | FR_DEV_F_GAMMA | FR_DEV_F_KEY_LEDS,
+	.flags = FR_DEV_F_STRAPS | FR_DEV_F_GAMMA | FR_DEV_F_KEY_LEDS | FR_DEV_F_OFF_WAIT,
 	.fs_n = 0x86C0u,
 	.fs_c = 0xF3C93780u,
 	.mux = { 0x30002000u, FR_PORTB_MUX, 0x00855100u },

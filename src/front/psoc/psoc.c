@@ -40,6 +40,7 @@
 #define ID_KEY_STATUS 0x41u
 #define ID_SUBSCRIBE 0x43u
 #define ID_REPORT 0x51u
+#define ID_OFF_WAIT 0x6Bu
 #define ID_RESET  0x97u
 
 /* S-07.021 (S-07.082): the PSoC bootloader's exit command. */
@@ -465,6 +466,19 @@ static int power_off(struct fr_psoc *p, uint8_t s)
 	return FR_PSOC_OFF;
 }
 
+/* S-07.092: the wait before a power-down, in 100 ms, and the state that
+ * makes the PSoC wait it out; or no wait, and running. */
+static void off_wait(struct fr_psoc *p, bool on)
+{
+	const uint8_t wait = on ? 0xFFu : 0x00u;
+	const uint8_t state = on ? FR_POWER_ENDING : FR_POWER_ON;
+
+	if (!fr_dev_has(p->dev, FR_DEV_F_OFF_WAIT))
+		return;
+	fr_psoc_send(p, ID_OFF_WAIT, &wait, 1);
+	fr_psoc_send(p, ID_POWER_32, &state, 1);
+}
+
 /* S-07.050, S-07.051 */
 static int power_state(struct fr_psoc *p, uint8_t s)
 {
@@ -475,6 +489,10 @@ static int power_state(struct fr_psoc *p, uint8_t s)
 	/* S-07.051: the switch is on again: a kept power-off is dropped. */
 	if (s == FR_POWER_ON)
 		p->off_due = false;
+	/* S-07.092: the PSoC counts as running again; the next switch-off
+	 * waits only when asked anew */
+	if (s == FR_POWER_BACK && p->hold_off)
+		off_wait(p, true);
 	if (!(s == FR_POWER_OFF || (s == FR_POWER_CHARGE && from_on)))
 		return FR_PSOC_OK;
 	if (p->hold_off) {
@@ -490,11 +508,13 @@ int fr_psoc_hold(struct fr_psoc *p, bool on)
 {
 	if (p->off)
 		return FR_PSOC_OFF;
-	p->hold_off = on;
 	if (!on && p->off_due) {
-		p->off_due = false;
+		p->hold_off = p->off_due = false;
 		return power_off(p, p->off_state);
 	}
+	if (on != p->hold_off)
+		off_wait(p, on);
+	p->hold_off = on;
 	return FR_PSOC_OK;
 }
 
