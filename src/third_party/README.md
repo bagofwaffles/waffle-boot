@@ -17,7 +17,7 @@ under `src/glue/`.
 | micro-ecc | <https://github.com/kmackay/micro-ecc> | 1.2, `541b3a78026420a3e369c4c9281c396b5e531113` | BSD-2-Clause | none; P-224 only, by `-D` options |
 | BearSSL (subset) | <https://www.bearssl.org/git/BearSSL>, from FreeBSD's vendor import | `79c060e` (2023-02-20), freebsd-src `d84e570b54961e8874bbd8de25635eb96be0977e` | MIT | none |
 | Spleen (8x16 font) | <https://github.com/fcambus/spleen> | 2.2.0, `0493c34e22791824767c618fed42c434b477662c` | BSD-2-Clause | none; `spleen-8x16.bdf` only, turned into `src/core/display/font.c` by `tools/bdf2c.py` |
-| Inter (smooth font) | <https://github.com/rsms/inter> | 4.1, the static TrueType files `Inter-Regular`, `Inter-Medium` and `Inter-Bold` | OFL-1.1 (`inter/LICENSE.txt`) | rasterized: glyph files only, no font file (`inter/README.md`), turned into `src/core/display/font_inter.c` by `tools/gray2c.py` |
+| Inter (smooth font) | <https://github.com/rsms/inter> | 4.1, the static TrueType files `Inter-Regular`, `Inter-Medium` and `Inter-Bold` | OFL-1.1 (`inter/LICENSE.txt`) | rasterized: glyph files only, no font file (`inter/README.md`), turned into `src/core/display/font_inter.c` and the front's `src/front/display/font.c` by `tools/gray2c.py` |
 | TinyUSB (device stack) | <https://github.com/hathach/tinyusb> | 0.21.0, `dae3f9a366bfcddbf9dcf1b48d7500286a849539` | MIT | none; configured by `src/glue/tinyusb/tusb_config.h`. `src/drivers/bf70x/usb_dcd.c` is ours, after its `portable/mentor/musb/dcd_musb.c` |
 
 CRC-16/XMODEM, the S-06 CRC-8 and the PSoC CRC-16 are ours (`src/glue/crc`), not
@@ -26,7 +26,9 @@ vendored; CRC-32 is zlib's `crc32()`.
 Every license above is compatible with GPL-2.0-or-later. The OFL allows Inter's glyphs to be embedded in the
 image, provided each copy carries Inter's copyright notice and license (`inter/LICENSE.txt`): the image holds
 both (`tools/gray2c.py` copies them into `src/core/display/font_inter.c`) and writes them, after the list of
-components, into `systeminfo/licenses.txt` on the boot menu's disk. yaffs2 is GPL-2.0
+components, into `systeminfo/licenses.txt` on the boot menu's disk. That covers the front's glyphs in a whole
+image; the front streamed alone (`make front-image`) holds glyphs and no notice, so give it out only with
+`inter/LICENSE.txt` beside it. yaffs2 is GPL-2.0
 only, so a bootloader image that contains it is distributed under GPL-2.0,
 which GPL-2.0-or-later code allows; Aleph One also states that
 GPL-3.0-compatible use is fine.

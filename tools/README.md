@@ -11,9 +11,9 @@ Run them from the repository root. The Python tools need only the standard libra
 | `elf32.py` | Reads ELF32 files: sections, symbols, relocations, load addresses | the other image tools |
 | `layout.py` | Checks the image's size, placement and layout | `make image`, `make cross` |
 | `front_image.py` | The frozen front's checks: pin, include boundary, init, stack | `make cross`, [The Front](https://github.com/bagofwaffles/waffle-boot/wiki/The-Front) |
-| `bdf2c.py` | Writes the display font, and the front's copy, from the Spleen BDF file | `check/generated` |
+| `bdf2c.py` | Writes the console look's font from the Spleen BDF file | `check/generated` |
 | `ttf2gray.py` | Rasterizes a TrueType face at a pixel size into a glyph file of `src/third_party/inter/`; needs Pillow | by hand, when a face or size changes |
-| `gray2c.py` | Writes the smooth faces, `src/core/display/font_inter.c`, from those glyph files | `check/generated`, `regen.py` |
+| `gray2c.py` | Writes the smooth faces, `src/core/display/font_inter.c`, from those glyph files; with `--front` the front's two, `src/front/display/font.c` | `check/generated`, `regen.py` |
 | `png2logo.py` | Turns a PNG into the hand-over frame's image | `make image LOGO=…` |
 | `regen.py` | Runs the test data generators under `tests/oracle/` and the source generators (`gray2c.py`); `--check` fails on a stale file | `make regen`, `conformance.sh` |
 | `bump_version.py` | Raises the bootloader's patch version | `make bump-version` |

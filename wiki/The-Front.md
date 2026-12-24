@@ -10,8 +10,9 @@ removes the last image the unit can start, except an in-place write the user ask
 ## Changing it
 
 A front that fails before its key read takes recovery with it, and only an external flash programmer
-brings the unit back. So the SHA-256 of its loaded bytes is pinned in `src/front/front.pin`, and every cross
-build fails when they change. A change needs the maintainer's sign-off. Then `make front-pin`
+brings the unit back. So the SHA-256 of its loaded bytes is pinned in `src/front/front.pin`, with their number and the front's
+version, and every cross build fails when any of them changes. A change needs the maintainer's sign-off and a new
+`FR_FRONT_VERSION` (`src/front/recovery/proto.h`). Then `make front-pin`
 records the new pin, the `host`, `cross`, `repro` and `conformance` jobs must pass, and the new front goes
 through a recovery round on a unit ([Recovery Reference](Recovery-Reference)) before that build is committed to a slot.
 

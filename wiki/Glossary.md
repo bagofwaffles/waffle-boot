@@ -14,7 +14,7 @@
 | **Bootloader type** | `WB` (waffle-boot), `TE` (a TE bootloader) or `??`, shown for each checked or tried slot |
 | **Running slot** | The slot this start came from. Usually the boot slot |
 | **Front** | The small first part of every waffle-boot image: start-up to the key read, and recovery. Frozen and pinned |
-| **Front pin** | The SHA-256 of the front's bytes, kept in `src/front/front.pin` |
+| **Front pin** | The SHA-256 of the front's bytes, kept in `src/front/front.pin` with their number and the front's version |
 | **Main image** | The rest of a waffle-boot image: the boot menu, the OS load, installs. Stored deflated in the slot |
 | **Stub** | The small part after the front that inflates the main image into memory and starts it |
 | **Try, trial start** | A slot started once without being trusted. If it does not come up, the next start boots the old slot |
@@ -24,7 +24,7 @@
 | **Put back** | Make a tried slot's record pass its check again, undoing a try |
 | **Start log** | The last sector of a slot. Counts starts that did not finish; three in a row open recovery |
 | **Settings sector** | The SPI flash sector below each slot's start log (`0x86000`, `0xFE000`) that holds the settings of that slot's image |
-| **Countdown** | The 15 s before recovery writes for a computer. Switching off in it stops the write |
+| **Countdown** | The 15 s before recovery writes for a computer. `Cancel` on the unit, or switching off, stops the write |
 | **In-place write** | A write of the running slot while the other slot's check failed. The one write with nothing to fall back on |
 | **Protected writes** | A boot menu setting, until the next restart, that lets installs write the slots. No install writes the first stage |
 | **The eMMC** | The flash memory chip soldered on the board. Holds the OS and the internal drive |
