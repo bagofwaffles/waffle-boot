@@ -57,8 +57,10 @@ static void test_profiles(void)
 		CHECK(fr_dev_has(fr, FR_DEV_F_STRAPS) == wb_has(wb, WB_F_STRAPS));
 		CHECK(fr_dev_has(fr, FR_DEV_F_GAMMA) == wb_has(wb, WB_F_DIGITAL_GAMMA));
 		CHECK(fr_dev_has(fr, FR_DEV_F_KEY_LEDS) == wb_has(wb, WB_F_KEY_LEDS));
-		CHECK((fr->flags & ~(unsigned)(FR_DEV_F_STRAPS | FR_DEV_F_GAMMA |
-					       FR_DEV_F_KEY_LEDS)) == 0u);
+		/* S-07.092 */
+		CHECK(fr_dev_has(fr, FR_DEV_F_OFF_WAIT) == (wb->id == WB_DEV_OPXY));
+		CHECK((fr->flags & ~(unsigned)(FR_DEV_F_STRAPS | FR_DEV_F_GAMMA | FR_DEV_F_KEY_LEDS |
+					       FR_DEV_F_OFF_WAIT)) == 0u);
 		/* pins (S-13b.003) and the panel's D/C (S-13c.001), a pin of port A */
 		for (unsigned i = 0; i < 3u; i++) {
 			CHECK(fr->mux[i] == wb->pins.mux[i] && fr->mux[i] == p->mux[i]);
