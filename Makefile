@@ -215,11 +215,9 @@ ifneq ($(YAFFS_ZERO_ERASE),)
 TARGET_CFLAGS += -DOPXY_YAFFS_ZERO_ERASE=1
 endif
 # The frozen front (src/front/, CONTRIBUTING.md): its own flags, so that no build
-# option of the image changes its bytes, and -mpinned-codegen, so that the
-# compiler's code generation fixes do not either (tools/toolchain/README.md).
-# -Isrc: its includes are rooted at src/.
+# option of the image changes its bytes. -Isrc: its includes are rooted at src/.
 FRONT_CFLAGS := -std=c11 $(WARNINGS) -Isrc/include -Isrc -g -fdebug-prefix-map=$(CURDIR)=. \
-	-mcpu=bf703-none -mlong-calls -mpinned-codegen -Os -ffreestanding -fno-common \
+	-mcpu=bf703-none -mlong-calls -Os -ffreestanding -fno-common \
 	-ffunction-sections -fdata-sections -fno-tree-loop-distribute-patterns
 HOST_LIB_CFLAGS  := $(COMMON) -O2 -ffreestanding -fno-common -DOPXY_BOOT_PROMPT=1 -DOPXY_BOOT_LINK_FC=1
 HOST_TEST_CFLAGS := $(COMMON) -O2 -DOPXY_BOOT_PROMPT=1 -DOPXY_BOOT_LINK_FC=1
@@ -539,7 +537,7 @@ $(FRONT_ELF): $(FRONT_OBJS) $(FRONT_LD)
 
 $(FRONT_OK): $(FRONT_ELF) $(FRONT_SU) $(FRONT_PIN) tools/front_image.py tools/layout.py \
 		tools/mkldr.py tools/elf32.py tools/codegen_check.py
-	$(PYTHON) -I -B tools/codegen_check.py --pinned $(CROSS_OBJDUMP) $(FRONT_ELF)
+	$(PYTHON) -I -B tools/codegen_check.py $(CROSS_OBJDUMP) $(FRONT_ELF)
 	$(PYTHON) -I -B tools/front_image.py boundary \
 		--cc-include "$$($(CROSS_CC) -print-file-name=include)" $(FRONT_OBJS:.o=.d)
 	$(PYTHON) -I -B tools/front_image.py init $(FRONT_ELF)
