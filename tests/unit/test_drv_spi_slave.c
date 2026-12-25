@@ -109,6 +109,7 @@ static struct {
 	uint32_t dma_addr[2], dma_xcnt[2];	/* the first descriptor's once it is
 						 * fetched, then as each word leaves them */
 	unsigned fetch, fetching[2];	/* accesses a descriptor's fetch takes */
+	bool late_cur;		/* the current registers load with the first word */
 	bool dma_stall;		/* DMA9 takes nothing */
 } m;
 
@@ -215,8 +216,10 @@ static void dma_tick(unsigned c)
 	if (m.fetching[c] != 0u) {
 		if (--m.fetching[c] != 0u)
 			return;
-		m.dma_addr[c] = a->d[0].addr;
-		m.dma_xcnt[c] = a->d[0].count;
+		if (!m.late_cur) {
+			m.dma_addr[c] = a->d[0].addr;
+			m.dma_xcnt[c] = a->d[0].count;
+		}
 	}
 	if (c == 1u && m.dma_stall)
 		return;
@@ -391,7 +394,7 @@ static bool hook(void *ctx, enum fake_mmr_op op, unsigned width,
 		} else if (op == FAKE_MMR_WRITE && a == DMA_STAT(ch)) {
 			m.dma_stat[c] &= ~*v;
 		} else if (op == FAKE_MMR_READ && a == DMA_STAT(ch)) {
-			*v = m.dma_stat[c] | (m.fetching[c] != 0u ? DMA_STAT_RUN_FETCH : 0u);
+			*v = m.dma_stat[c];
 		} else if (op == FAKE_MMR_READ && a == DMA_XCNT_CUR(ch)) {
 			*v = m.dma_xcnt[c];
 		} else if (op == FAKE_MMR_READ && a == DMA_ADDR_CUR(ch)) {
@@ -964,19 +967,25 @@ static void test_listen(void)
 	CHECK(handover_ok());
 
 	/* the channel slow to fetch its descriptor, its current registers an
-	 * earlier work unit's until then: nothing is heard before the word */
-	up(&s);
-	m.fetch = 100u;
-	m.dma_addr[1] = 0x1234u;
-	m.dma_xcnt[1] = 9u;
-	CHECK(wb_spi_slave_listen(&s, RX, 12u, false, 1000) == WB_SPI_OK);
-	for (i = 0; i < 1000u; i++)
-		CHECK(!wb_spi_slave_heard(&s));
-	req(3u, 12u, 0u);
-	for (i = 0; i < 100u && !wb_spi_slave_heard(&s); i++)
-		;
-	CHECK(wb_spi_slave_heard(&s));
-	CHECK(wb_spi_slave_request(&s, 64u, hdr_len, NULL, &kept, 1000) == WB_SPI_OK);
+	 * earlier work unit's until then, or until its first word (late_cur):
+	 * nothing is heard before the word; the last round's old values are
+	 * those the first word leaves */
+	for (lag = 0; lag < 3u; lag++) {
+		up(&s);
+		m.fetch = 100u;
+		m.late_cur = lag != 0u;
+		m.dma_addr[1] = lag == 2u ? wb_spi_rx_array.d[0].addr + 4u : 0x1234u;
+		m.dma_xcnt[1] = lag == 2u ? 2u : 9u;
+		CHECK(wb_spi_slave_listen(&s, RX, 12u, false, 1000) == WB_SPI_OK);
+		for (i = 0; i < 1000u; i++)
+			CHECK(!wb_spi_slave_heard(&s));
+		req(3u, 12u, 0u);
+		for (i = 0; i < 100u && !wb_spi_slave_heard(&s); i++)
+			;
+		CHECK(wb_spi_slave_heard(&s));
+		CHECK(wb_spi_slave_request(&s, 64u, hdr_len, NULL, &kept, 1000) == WB_SPI_OK);
+		CHECK(kept == 12u && rx_is(kept));
+	}
 
 	/* PB15 low: no hand-over, PA4 a GPIO driven high, DMA9 disabled */
 	up(&s);

@@ -77,7 +77,6 @@
 #define DMA_STAT_ERRC_SHIFT 4u
 #define DMA_STAT_ERRC_MASK  (7u << 4)
 #define DMA_STAT_RUN_MASK   (7u << 8)
-#define DMA_STAT_RUN_FETCH  (1u << 8)	/* fetching a descriptor */
 #define DMA_STAT_FIFOFILL_MASK (7u << 16)	/* 0: the channel's FIFO empty */
 
 /* Element sizes, as log2 of the bytes. */

@@ -1423,13 +1423,15 @@ static int slave_end(const struct wb_spi_slave *s, int rc, bool reply)
 	return slave_fail(s, rc, reply, WB_SPI_STAGE_NONE, 0u);
 }
 
-/* The listen's buffer for the request's first part, and its length; and the
- * address and count of the first part's first descriptor, which DMA9's
- * current ones leave with the first word the channel takes
+/* The listen's buffer for the request's first part, and its length; and what
+ * DMA9's current address and count may read before its first word: what they
+ * held before the channel started, and the first descriptor's
  * (wb_spi_slave_heard()). */
 static uint8_t *listen_rx[WB_SPI_COUNT];
 static size_t listen_head[WB_SPI_COUNT];
-static uint32_t listen_at[WB_SPI_COUNT][2];
+static struct {
+	uint32_t addr[2], count[2];
+} listen_at[WB_SPI_COUNT];
 
 /*
  * S-13b.083's request set-up, ctl the request's SPI_CTL without EN: SPI2
@@ -1450,6 +1452,8 @@ static void request_setup(const struct wb_spi *p, uint32_t ctl, bool en_first)
 	wb_mmr_write32(SPI_TXCTL(p->n), 0u);	/* only the receive channel */
 	wb_dma_stop_idle(ch, p->t);
 	wb_mmr_write32(SPI_IMSK_CLR(p->n), SPI_STAT_RF);
+	listen_at[p->n].addr[0] = wb_mmr_read32(DMA_ADDR_CUR(ch));
+	listen_at[p->n].count[0] = wb_mmr_read32(DMA_XCNT_CUR(ch));
 	wb_dma_array_start(ch, wb_spi_rx_array.d, WB_DMA_ARRAY_RECV);
 	wb_mmr_write32(SPI_RXCTL(p->n), SLAVE_RXCTL);
 	if (!en_first)
@@ -1468,8 +1472,8 @@ static bool head_array(const struct wb_spi *p, uint8_t *rx, size_t head)
 	arr_done(&wb_spi_rx_array);
 	listen_rx[p->n] = rx;
 	listen_head[p->n] = head;
-	listen_at[p->n][0] = wb_spi_rx_array.d[0].addr;
-	listen_at[p->n][1] = wb_spi_rx_array.d[0].count;
+	listen_at[p->n].addr[1] = wb_spi_rx_array.d[0].addr;
+	listen_at[p->n].count[1] = wb_spi_rx_array.d[0].count;
 	return true;
 }
 
@@ -1499,21 +1503,25 @@ void wb_spi_slave_unlisten(const struct wb_spi_slave *s)
 }
 
 /* A word in: the receive FIFO not empty, the channel's FIFO holding one,
- * its done or error status, or its current address or count past the first
- * descriptor's (a word the channel took on to memory). While the channel
- * fetches a descriptor its current registers are an earlier one's. */
+ * its done or error status, or its current address or count moved (a word the
+ * channel took on to memory). The current registers are not valid until the
+ * channel's first memory access (HRM, DMA Channel Operation Flow): until then
+ * each holds what it held before the start or the first descriptor's value,
+ * and neither means a word. */
 bool wb_spi_slave_heard(const struct wb_spi_slave *s)
 {
 	const unsigned n = s->spi.n, ch = WB_DMA_SPI0_RX + 2u * n;
-	const uint32_t stat = wb_mmr_read32(DMA_STAT(ch));
+	uint32_t v;
 
-	if ((stat & (DMA_STAT_IRQDONE | DMA_STAT_IRQERR | DMA_STAT_FIFOFILL_MASK)) != 0u ||
+	if ((wb_mmr_read32(DMA_STAT(ch)) &
+	     (DMA_STAT_IRQDONE | DMA_STAT_IRQERR | DMA_STAT_FIFOFILL_MASK)) != 0u ||
 	    !(wb_mmr_read32(SPI_STAT(n)) & SPI_STAT_RFE))
 		return true;
-	if ((stat & DMA_STAT_RUN_MASK) == DMA_STAT_RUN_FETCH)
-		return false;
-	return wb_mmr_read32(DMA_ADDR_CUR(ch)) != listen_at[n][0] ||
-	       wb_mmr_read32(DMA_XCNT_CUR(ch)) != listen_at[n][1];
+	v = wb_mmr_read32(DMA_ADDR_CUR(ch));
+	if (v != listen_at[n].addr[0] && v != listen_at[n].addr[1])
+		return true;
+	v = wb_mmr_read32(DMA_XCNT_CUR(ch));
+	return v != listen_at[n].count[0] && v != listen_at[n].count[1];
 }
 
 /* The bytes still to come of the part under way: the current descriptor's
