@@ -60,6 +60,7 @@ struct dev {
 	size_t flen;
 	uint8_t mem[FLASH_SIZE];
 	bool wel, wip, stuck;
+	unsigned wren_lost;	/* the next so many WRENs are not taken */
 	unsigned busy_polls, busy_set;
 	uint8_t ops[64];
 	uint8_t last_op;
@@ -70,7 +71,7 @@ static struct dev dev;
 
 static uint8_t flash_status(const struct dev *d)
 {
-	return d->wip ? WB_SPIFLASH_WIP : 0;
+	return (d->wip ? WB_SPIFLASH_WIP : 0u) | (d->wel || d->wip ? WB_SPIFLASH_WEL : 0u);
 }
 
 static uint32_t flash_reply(struct dev *d, uint32_t tx)
@@ -130,7 +131,10 @@ static void flash_end_frame(struct dev *d)
 	case WB_SPIFLASH_WREN:
 		if (d->flen != 1)
 			d->violations++;
-		d->wel = true;
+		if (d->wren_lost > 0u)
+			d->wren_lost--;
+		else
+			d->wel = true;
 		break;
 	case WB_SPIFLASH_SE:
 	case WB_SPIFLASH_PP:
@@ -343,6 +347,10 @@ static void test_init(void)
 		{ SPI_CTL_SIZE_MASK, 3, 0, 0 },
 		{ SPI_CTL_MIOM_MASK, 3, 0, 0 },
 		{ SPI_CTL_MMSE, 3, 0, 0 },	/* S-13b.019 */
+		{ 1u << 11, 3, 0, 0 },		/* reserved: 11, 19, 29:23 */
+		{ 1u << 19, 3, 0, 0 },
+		{ 1u << 23, 3, 0, 0 },
+		{ 1u << 29, 3, 0, 0 },
 		{ 0, 0x10000u, 0, 0 },
 		{ 0, 0, 0x400u, 0 },
 		{ 0, 0, 0, 8 },
@@ -388,10 +396,10 @@ static void test_flash_write(void)
 {
 	static const uint8_t data[4] = { 0x12, 0x34, 0x56, 0x78 };
 	static const uint8_t want[] = {
-		/* WIP reads 1 twice, then 0. */
-		WB_SPIFLASH_WREN, WB_SPIFLASH_SE, WB_SPIFLASH_RDSR,
-		WB_SPIFLASH_RDSR, WB_SPIFLASH_RDSR,
-		WB_SPIFLASH_WREN, WB_SPIFLASH_PP, WB_SPIFLASH_RDSR,
+		/* WEL read after each WREN; WIP reads 1 twice, then 0. */
+		WB_SPIFLASH_WREN, WB_SPIFLASH_RDSR, WB_SPIFLASH_SE,
+		WB_SPIFLASH_RDSR, WB_SPIFLASH_RDSR, WB_SPIFLASH_RDSR,
+		WB_SPIFLASH_WREN, WB_SPIFLASH_RDSR, WB_SPIFLASH_PP, WB_SPIFLASH_RDSR,
 		WB_SPIFLASH_RDSR, WB_SPIFLASH_RDSR,
 	};
 	struct wb_spi s;
@@ -525,7 +533,7 @@ static void test_flash_retry(void)
 	dev.fail_left = 1;
 	CHECK(wb_spiflash_erase(&f, 0x3000u) == WB_SPIFLASH_OK);
 	CHECK(dev.mem[0x3000] == 0xFF);
-	CHECK(ops_are("WESSSWESSS"));
+	CHECK(ops_are("WSESSSWSESSS"));
 	CHECK(dev.violations == 0 && !f.busy);
 
 	/* A PP failing once. */
@@ -535,7 +543,7 @@ static void test_flash_retry(void)
 	dev.fail_left = 1;
 	CHECK(wb_spiflash_program(&f, 0x3010u, data, 2) == WB_SPIFLASH_OK);
 	CHECK(dev.mem[0x3010] == 0x12 && dev.mem[0x3011] == 0x34);
-	CHECK(ops_are("WPSSSWPSSS"));
+	CHECK(ops_are("WSPSSSWSPSSS"));
 	CHECK(dev.violations == 0);
 
 	/* A WREN failing once: RDSR, then the WREN and its SE. */
@@ -544,7 +552,7 @@ static void test_flash_retry(void)
 	dev.fail_op = WB_SPIFLASH_WREN;
 	dev.fail_left = 1;
 	CHECK(wb_spiflash_erase(&f, 0x3000u) == WB_SPIFLASH_OK);
-	CHECK(ops_are("WSWESSS"));
+	CHECK(ops_are("WSWSESSS"));
 	CHECK(dev.violations == 0);
 
 	/* An SE failing on every try: three, each after WIP = 0 but the
@@ -554,12 +562,12 @@ static void test_flash_retry(void)
 	dev.fail_op = WB_SPIFLASH_SE;
 	dev.fail_left = 100;
 	CHECK(wb_spiflash_erase(&f, 0x3000u) == WB_SPIFLASH_ERR_HW);
-	CHECK(ops_are("WESSSWESSSWE"));
+	CHECK(ops_are("WSESSSWSESSSWSE"));
 	CHECK(dev.violations == 0 && f.busy);
 	/* The next operation waits for WIP = 0 first (S-13b.015). */
 	dev.fail_left = 0;
 	CHECK(wb_spiflash_read(&f, 0, buf, 1) == WB_SPIFLASH_OK);
-	CHECK(ops_are("WESSSWESSSWESSSR"));
+	CHECK(ops_are("WSESSSWSESSSWSESSSR"));
 	CHECK(dev.violations == 0);
 
 	/* A READ failing on every try. */
@@ -581,7 +589,7 @@ static void test_flash_retry(void)
 	dev.fail_op = WB_SPIFLASH_PP;
 	dev.fail_left = 1;
 	CHECK(wb_spiflash_program(&f, 0, data, 1) == WB_SPIFLASH_ERR_HW);
-	CHECK(ops_are("WP"));
+	CHECK(ops_are("WSP"));
 	CHECK(f.busy);
 
 	/* A timeout is not a controller error: no second try. */
@@ -590,6 +598,94 @@ static void test_flash_retry(void)
 	dev.mute = true;
 	CHECK(wb_spiflash_read(&f, 0, buf, 1) == WB_SPIFLASH_ERR_IO);
 	CHECK(dev.tfifo == 1u);
+}
+
+/*
+ * S-13b.014: a WREN the part has not taken (WEL reads 0) is sent again; after
+ * the third the operation fails and no SE or PP has been sent.
+ */
+static void test_flash_wren_lost(void)
+{
+	static const uint8_t data[1] = { 0x5A };
+	struct wb_spi s;
+	struct wb_spiflash f;
+
+	flash_setup(&s, &f);
+	dev.mem[0x3000] = 0;
+	dev.wren_lost = 2;
+	CHECK(wb_spiflash_erase(&f, 0x3000u) == WB_SPIFLASH_OK);
+	CHECK(dev.mem[0x3000] == 0xFF);
+	CHECK(ops_are("WSWSWSESSS"));
+	CHECK(dev.violations == 0 && !f.busy);
+
+	flash_setup(&s, &f);
+	f.tries = 3;		/* not a controller error: no more tries */
+	dev.wren_lost = 100;
+	CHECK(wb_spiflash_program(&f, 0x3000u, data, 1) == WB_SPIFLASH_ERR_IO);
+	CHECK(dev.mem[0x3000] == 0xFF);
+	CHECK(ops_are("WSWSWS"));
+	CHECK(dev.violations == 0);
+	dev.wren_lost = 0;
+	CHECK(wb_spiflash_program(&f, 0x3000u, data, 1) == WB_SPIFLASH_OK);
+	CHECK(dev.mem[0x3000] == 0x5A && dev.violations == 0);
+}
+
+/* The log's last entries. */
+static bool log_ends(const struct fake_mmr_access *want, size_t n)
+{
+	const size_t have = fake_mmr_count();
+	const struct fake_mmr_access *l = fake_mmr_log();
+	size_t i;
+
+	if (have < n)
+		return false;
+	for (i = 0; i < n; i++)
+		if (l[have - n + i].op != want[i].op || l[have - n + i].addr != want[i].addr ||
+		    l[have - n + i].value != want[i].value)
+			return false;
+	return true;
+}
+
+/*
+ * A polled transfer that times out: both channels off, the select high, then
+ * the controller disabled and enabled, which empties its FIFOs, its control
+ * value kept.
+ */
+static void test_timeout_empties(void)
+{
+	static const uint8_t tx[4] = { 1, 2, 3, 4 };
+	struct wb_spi s;
+	struct wb_spiflash f;
+	unsigned i;
+
+	for (i = 0; i < 2u; i++) {
+		const uint32_t en = flash_cfg.ctl | (i != 0u ? SPI_CTL_FMODE : 0u) | SPI_CTL_EN;
+		const struct fake_mmr_access want[] = {
+			FAKE_W32(SPI_RXCTL(2), 0),
+			FAKE_W32(SPI_TXCTL(2), 0),
+			FAKE_W32(SPI_STAT(2), 0),
+			FAKE_SYNC,
+			FAKE_R32(SPI_SLVSEL(2), 0xFC02u),
+			FAKE_W32(SPI_SLVSEL(2), 0xFE02u),
+			FAKE_W32(SPI_SLVSEL(2), 0xFE02u),
+			FAKE_SYNC,
+			FAKE_R32(SPI_CTL(2), en),
+			FAKE_W32(SPI_CTL(2), en & ~SPI_CTL_EN),
+			FAKE_SYNC,
+			FAKE_W32(SPI_CTL(2), en),
+			FAKE_SYNC,
+		};
+
+		flash_setup(&s, &f);
+		CHECK(wb_spi_clock(&s, 3u, i != 0u) == WB_SPI_OK);
+		wb_spi_select(&s, true);
+		dev.mute = true;
+		fake_core_set_cycle_step(4000u);	/* a short log */
+		CHECK(wb_spi_xfer(&s, tx, NULL, sizeof(tx)) == WB_SPI_TIMEOUT);
+		CHECK(fake_mmr_errors() == 0);
+		CHECK(log_ends(want, ARRAY_LEN(want)));
+		CHECK(!dev.selected);
+	}
 }
 
 /* S-13b.015: a flash marked busy at the start sends an RDSR that reads
@@ -609,9 +705,9 @@ static void test_flash_first_frame(void)
 	CHECK(dev.violations == 0);
 }
 
-/* S-13b.011, .013, .019: a slot's stream read at SCLK0 / 2. READ frames
- * only, each with its address, the data by the receive channel's count;
- * the bus back at SCLK0 / 4 afterwards, for every other command. */
+/* S-13b.011, .013, .019: a stream read at SCLK0 / 2, the fastest allowed.
+ * READ frames only, each with its address, the data by the receive channel's
+ * count; the bus back at SCLK0 / 4 afterwards, for every other command. */
 static void test_flash_read_fast(void)
 {
 	static uint8_t buf[0x12345u];
@@ -753,6 +849,8 @@ static bool rxd_hook(void *ctx, enum fake_mmr_op op, unsigned width, wb_mmr_addr
 			rxd.starts++;
 			rxd.done = 0;
 			rxd.stat = 0;
+		} else if ((dev.rxctl & SPI_XCTL_EN) != 0u) {
+			rxd.bad++;	/* stopped with its requester on */
 		}
 		return true;
 	}
@@ -820,9 +918,10 @@ static void rxd_setup(struct wb_spi *s, struct wb_spiflash *f, uint8_t *base)
 }
 
 /*
- * S-13b.011, S-13b.080: the slot's stream read at 50 MHz with each frame's
- * data moved by DMA9: the same frames and bytes as the core's read, no word
- * taken from the receive FIFO by the core, the channel started before the
+ * S-13b.011, S-13b.080: the slot's stream read at 33 MHz with each frame's
+ * data moved by DMA9: the same bytes as the core's read, no word of a whole
+ * cache line taken from the receive FIFO by the core, what is left after the
+ * last one read by the core in a frame of its own, the channel started before the
  * receive channel for each frame at the frame's place, stopped after, and
  * the bus at its usual rate again. A device that stops, and a DMA error,
  * fail within a word's bound with the channel stopped and the bus put back,
@@ -831,7 +930,7 @@ static void rxd_setup(struct wb_spi *s, struct wb_spiflash *f, uint8_t *base)
  */
 static void test_flash_read_dma(void)
 {
-	static uint8_t buf[0x12345u];
+	static _Alignas(32) uint8_t buf[0x12345u];
 	const uint32_t at = 0x10000u, n = sizeof(buf);
 	struct wb_spi s;
 	struct wb_spiflash f;
@@ -839,38 +938,53 @@ static void test_flash_read_dma(void)
 	uint32_t i;
 
 	rxd_setup(&s, &f, buf);
-	dev.slowest = 1u;
+	dev.slowest = 2u;
 	for (i = 0; i < FLASH_SIZE; i++)
 		dev.mem[i] = (uint8_t)(i * 29u + (i >> 8) * 5u + (i >> 16));
 	memset(buf, 0, sizeof(buf));
-	CHECK(wb_spiflash_read_dma(&f, 1u, at, buf, n) == WB_SPIFLASH_OK);
+	CHECK(wb_spiflash_read_dma(&f, 2u, at, buf, n) == WB_SPIFLASH_OK);
 	CHECK(memcmp(buf, dev.mem + at, n) == 0);
-	CHECK(dev.nops == 3u && dev.nreads == 3u && dev.fast_frames == 3u);
+	/* three frames by the DMA, and the last 5 bytes in one by the core */
+	CHECK(dev.nops == 4u && dev.nreads == 4u && dev.fast_frames == 4u);
 	CHECK(dev.read_addr[0] == at && dev.read_addr[1] == at + WB_SPIFLASH_FAST_FRAME &&
-	      dev.read_addr[2] == at + 2u * WB_SPIFLASH_FAST_FRAME);
+	      dev.read_addr[2] == at + 2u * WB_SPIFLASH_FAST_FRAME &&
+	      dev.read_addr[3] == at + (n & ~31u));
 	CHECK(rxd.starts == 3u && rxd.bad == 0u && rxd.core_reads == 0u);
 	for (i = 0; i < 3u; i++)
 		CHECK(rxd.first_addr[i] == (uint32_t)(uintptr_t)(buf + i * WB_SPIFLASH_FAST_FRAME));
 	CHECK(!wb_dma_enabled(RXD_CH) && !rxd.on);
 	CHECK(dev.violations == 0 && dev.too_fast == 0 && !dev.selected);
-	CHECK(dev.tfifo == 3u * 4u);
+	CHECK(dev.tfifo == 4u * 4u);
 	CHECK(fake_mmr_get(SPI_CLK(2)) == 3u);
 	CHECK(fake_mmr_get(SPI_CTL(2)) == (flash_cfg.ctl | SPI_CTL_EN));
 	CHECK(dev.rxctl == 0 && dev.txctl == 0);
 	CHECK(wb_spiflash_read(&f, at + 5u, b, 4) == WB_SPIFLASH_OK);
 	CHECK(memcmp(b, dev.mem + at + 5u, 4) == 0);
 
-	/* a frame's worth, less and one more, from an odd place */
+	/* a frame's worth, less and one more, from an odd place in the flash */
 	for (i = 0; i < 3u; i++) {
 		const uint32_t len = WB_SPIFLASH_FAST_FRAME - 1u + i;
 
 		rxd_setup(&s, &f, buf);
 		for (uint32_t k = 0; k < len; k++)
 			dev.mem[0x20003u + k] = (uint8_t)(k * 7u + i);
-		CHECK(wb_spiflash_read_dma(&f, 1u, 0x20003u, buf + 1, len) == WB_SPIFLASH_OK);
-		CHECK(memcmp(buf + 1, dev.mem + 0x20003u, len) == 0);
-		CHECK(dev.nreads == (i == 2u ? 2u : 1u) && rxd.bad == 0u && rxd.core_reads == 0u);
+		CHECK(wb_spiflash_read_dma(&f, 2u, 0x20003u, buf + 32, len) == WB_SPIFLASH_OK);
+		CHECK(memcmp(buf + 32, dev.mem + 0x20003u, len) == 0);
+		CHECK(dev.nreads == (i == 1u ? 1u : 2u) && rxd.starts == 1u);
+		CHECK(rxd.bad == 0u && rxd.core_reads == 0u);
 	}
+
+	/* a buffer that starts inside a line: the core reads it */
+	rxd_setup(&s, &f, buf);
+	CHECK(wb_spiflash_read_dma(&f, 2u, 0x20005u, buf + 1, 100u) == WB_SPIFLASH_OK);
+	CHECK(memcmp(buf + 1, dev.mem + 0x20005u, 100u) == 0);
+	CHECK(rxd.starts == 0u && rxd.bad == 0u);
+
+	/* a buffer or a length that is not whole cache lines: refused */
+	rxd_setup(&s, &f, buf);
+	CHECK(wb_spi_recv_dma(&s, buf + 1, 64u) == WB_SPI_ERR_ARG);
+	CHECK(wb_spi_recv_dma(&s, buf, 63u) == WB_SPI_ERR_ARG);
+	CHECK(rxd.starts == 0u);
 
 	/* the channel stops moving, or reports an error: a failure soon */
 	for (i = 0; i < 2u; i++) {
@@ -881,9 +995,9 @@ static void test_flash_read_dma(void)
 			rxd.error = true;
 		fake_core_set_cycle_step(1);
 		fake_core_set_cycles(0);
-		CHECK(wb_spiflash_read_dma(&f, 1u, at, buf, n) == WB_SPIFLASH_ERR_IO);
+		CHECK(wb_spiflash_read_dma(&f, 2u, at, buf, n) == WB_SPIFLASH_ERR_IO);
 		CHECK(fake_core_peek_cycles() <= 400u * 400u);
-		CHECK(rxd.starts == 1u && !wb_dma_enabled(RXD_CH) && !rxd.on);
+		CHECK(rxd.starts == 1u && !wb_dma_enabled(RXD_CH) && !rxd.on && rxd.bad == 0u);
 		CHECK(fake_mmr_get(SPI_CLK(2)) == 3u);
 		CHECK(fake_mmr_get(SPI_CTL(2)) == (flash_cfg.ctl | SPI_CTL_EN));
 		CHECK(!dev.selected && dev.rxctl == 0 && dev.txctl == 0);
@@ -896,12 +1010,12 @@ static void test_flash_read_dma(void)
 	/* a channel left enabled: idle, stopped and used; running, refused */
 	rxd_setup(&s, &f, buf);
 	fake_mmr_set(DMA_CFG(RXD_CH), DMA_CFG_EN);
-	CHECK(wb_spiflash_read_dma(&f, 1u, at, buf, 64u) == WB_SPIFLASH_OK);
+	CHECK(wb_spiflash_read_dma(&f, 2u, at, buf, 64u) == WB_SPIFLASH_OK);
 	CHECK(rxd.starts == 1u && memcmp(buf, dev.mem + at, 64u) == 0);
 	rxd_setup(&s, &f, buf);
 	fake_mmr_set(DMA_CFG(RXD_CH), DMA_CFG_EN);
 	rxd.running = true;
-	CHECK(wb_spiflash_read_dma(&f, 1u, at, buf, 64u) == WB_SPIFLASH_ERR_IO);
+	CHECK(wb_spiflash_read_dma(&f, 2u, at, buf, 64u) == WB_SPIFLASH_ERR_IO);
 	CHECK(rxd.starts == 0u && !dev.selected);
 	CHECK(fake_mmr_get(SPI_CLK(2)) == 3u);
 }
@@ -916,7 +1030,7 @@ static void test_flash_read_dma(void)
  */
 static void test_flash_read_dma_checks(void)
 {
-	static uint8_t buf[0x9000u];
+	static _Alignas(32) uint8_t buf[0x9000u];
 	const uint32_t at = 0x10000u, n = sizeof(buf);
 	struct wb_spi s;
 	struct wb_spiflash f;
@@ -936,11 +1050,11 @@ static void test_flash_read_dma_checks(void)
 		else if (c == 3u)
 			rxd.extra = 200u;	/* more than the drain's bound */
 		if (c == 0u) {
-			CHECK(wb_spiflash_read_dma(&f, 1u, at, buf, n) == WB_SPIFLASH_OK);
+			CHECK(wb_spiflash_read_dma(&f, 2u, at, buf, n) == WB_SPIFLASH_OK);
 			CHECK(memcmp(buf, dev.mem + at, n) == 0);
 			CHECK(wb_spi_recv_dma_drained(&s) == 0u && rxd.core_reads == 0u);
 		} else {
-			CHECK(wb_spiflash_read_dma(&f, 1u, at, buf, n) == WB_SPIFLASH_ERR_IO);
+			CHECK(wb_spiflash_read_dma(&f, 2u, at, buf, n) == WB_SPIFLASH_ERR_IO);
 			wb_spi_last_fault(&s, &fault);
 			CHECK(fault.rc == WB_SPI_ERR_HW);
 			CHECK(fault.stage == (c == 1u ? WB_SPI_STAGE_DMA_UNMOVED : WB_SPI_STAGE_DMA_LEFT));
@@ -975,14 +1089,14 @@ static uint32_t crc32_bits(uint32_t crc, const uint8_t *p, uint32_t n)
 	return ~crc;
 }
 
-static int read_dma_50(void *ctx, uint32_t off, uint8_t *buf, uint32_t len)
+static int read_dma_33(void *ctx, uint32_t off, uint8_t *buf, uint32_t len)
 {
-	return wb_spiflash_read_dma(ctx, 1u, off, buf, len);
+	return wb_spiflash_read_dma(ctx, 2u, off, buf, len);
 }
 
 static void test_flash_read_dma_fallback(void)
 {
-	static uint8_t buf[0x9000u];
+	static _Alignas(32) uint8_t buf[0x9000u];
 	static uint8_t scratch[512];
 	const uint32_t len = 0x8C21u;
 	struct wb_spi s;
@@ -1010,7 +1124,7 @@ static void test_flash_read_dma_fallback(void)
 		};
 		env = (struct s02_env){ &ops, crc32_bits, scratch, sizeof(scratch), NULL, 0 };
 		memset(buf, 0, sizeof(buf));
-		s02_image_init(&im, buf, sizeof(buf), read_dma_50, &f);
+		s02_image_init(&im, buf, sizeof(buf), read_dma_33, &f);
 		CHECK(s02_image_read(&env, 0u, &im) == S02_OK);
 		CHECK(im.by_fast == (c == 0u) && im.len == len);
 		CHECK(s02_image_check(&env, &im) == S02_OK);
@@ -1608,6 +1722,7 @@ static struct {
 	uint32_t stat[2];
 	unsigned stall, hold;
 	bool error, no_tf, ror;
+	bool bad_stop;		/* a channel disabled with SPI0's still on */
 	uint32_t errc;
 	uint32_t imsk, ilat;
 	uint32_t fifo[2];	/* the controller's transmit FIFO */
@@ -1708,6 +1823,8 @@ static bool bm_hook(void *ctx, enum fake_mmr_op op, unsigned width,
 			if (bm.on[c]) {
 				bm.at[c] = 0;
 				bm.off[c] = 0;
+			} else if (((c == 0u ? dev.txctl : dev.rxctl) & SPI_XCTL_EN) != 0u) {
+				bm.bad_stop = true;	/* stopped with its requester on */
 			}
 		} else if (op == FAKE_MMR_WRITE && addr == DMA_STAT(ch)) {
 			bm.stat[c] &= ~*value;
@@ -1948,10 +2065,11 @@ static bool fresh_state(void)
 }
 
 /* After a failed transfer (S-13b.083): its channel disabled, its status
- * acknowledged, TF masked, both channels off, EN clear. */
+ * acknowledged, TF masked, both channels off, and off before the DMA's
+ * channel; EN clear. */
 static bool failed_left(unsigned c)
 {
-	return !bm.on[c] && (bm.stat[c] & 7u) == 0u && !(bm.imsk & SPI_STAT_TF) &&
+	return !bm.bad_stop && !bm.on[c] && (bm.stat[c] & 7u) == 0u && !(bm.imsk & SPI_STAT_TF) &&
 	       bm.ilat == 0u && dev.txctl == 0u && dev.rxctl == 0u &&
 	       !(fake_mmr_get(SPI_CTL(0)) & SPI_CTL_EN);
 }
@@ -2220,6 +2338,8 @@ int main(void)
 	RUN(test_flash_stuck);
 	RUN(test_flash_retry);
 	RUN(test_flash_first_frame);
+	RUN(test_flash_wren_lost);
+	RUN(test_timeout_empties);
 	RUN(test_flash_read_fast);
 	RUN(test_flash_read_dma);
 	RUN(test_flash_read_dma_checks);

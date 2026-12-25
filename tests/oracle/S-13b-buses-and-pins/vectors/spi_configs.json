@@ -65,6 +65,13 @@
    "ok": false
   },
   {
+   "clk": 5,
+   "ctl": 19,
+   "kind": "slave_boot",
+   "name": "slave_boot_17mhz",
+   "ok": true
+  },
+  {
    "clk": 1,
    "ctl": 19,
    "kind": "slave_boot",
@@ -118,6 +125,27 @@
    "ctl": 9619,
    "kind": "bridge_master_pre",
    "name": "bridge_master_pre_fast",
+   "ok": false
+  },
+  {
+   "clk": 3,
+   "ctl": 271763,
+   "kind": "bridge_master_reply",
+   "name": "bridge_master_reply",
+   "ok": true
+  },
+  {
+   "clk": 3,
+   "ctl": 9619,
+   "kind": "bridge_master_reply",
+   "name": "bridge_master_reply_no_fast_mode",
+   "ok": false
+  },
+  {
+   "clk": 1,
+   "ctl": 271763,
+   "kind": "bridge_master_reply",
+   "name": "bridge_master_reply_50mhz",
    "ok": false
   },
   {

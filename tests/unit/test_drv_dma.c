@@ -320,14 +320,20 @@ static void test_desc_array(void)
  * interrupts masked and the mask put back. */
 static void test_cache(void)
 {
+	static const struct fake_mmr_access syncs[] = { FAKE_SYNC, FAKE_SYNC };
+
 	reset();
 	fake_core_set_imask(0xFFE0u);
 	wb_dma_cache_send(0x11900000u, 4096u);
 	wb_dma_cache_recv(0x11800000u, 4096u);
 	CHECK(fake_core_flushes() == 0u && fake_core_flushinvs() == 0u);
+	fake_mmr_clear_log();
 	wb_dma_cache_send(0x8803D010u, 64u);
+	CHECK(fake_mmr_expect("send", syncs, 2));	/* one before the lines too */
 	CHECK(fake_core_flushes() == 3u && fake_core_flushinvs() == 0u);
+	fake_mmr_clear_log();
 	wb_dma_cache_recv(0x8803D020u, 96u);
+	CHECK(fake_mmr_expect("receive", syncs, 2));
 	CHECK(fake_core_flushinvs() == 3u && fake_core_last_line() == 0x8803D060u);
 	CHECK(fake_core_imask() == 0xFFE0u);
 	CHECK(wb_dma_in_l1(0x11800000u) && wb_dma_in_l1(0x11BFFFFFu) && !wb_dma_in_l1(0x11C00000u) &&

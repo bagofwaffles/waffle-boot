@@ -4,6 +4,8 @@
 
 #include <stddef.h>
 
+#include "waffle/drivers/bf70x/cplb.h"
+
 /*
  * One frame: select, send head, then move len data bytes (out of tx or
  * into rx; neither for a head-only frame), deselect. WB_SPIFLASH_ERR_HW
@@ -139,15 +141,22 @@ static int read_fast(void *ctx, uint32_t clk, uint32_t off, uint8_t *buf, uint32
 	if (wb_spi_clock(f->spi, clk, true) != WB_SPI_OK)
 		return WB_SPIFLASH_ERR_ARG;
 	while (len != 0u && rc == WB_SPI_OK) {
-		const uint32_t k = len < WB_SPIFLASH_FAST_FRAME ? len : WB_SPIFLASH_FAST_FRAME;
+		uint32_t k = len < WB_SPIFLASH_FAST_FRAME ? len : WB_SPIFLASH_FAST_FRAME;
+		/* the DMA takes whole cache lines; what is left of the last one
+		 * is a frame of its own, read by the core, as is a buffer that
+		 * starts inside a line */
+		const bool lines = dma && k >= WB_DCACHE_LINE &&
+				   ((uintptr_t)buf & (WB_DCACHE_LINE - 1u)) == 0u;
 		const uint8_t head[4] = {
 			WB_SPIFLASH_READ, (uint8_t)(off >> 16), (uint8_t)(off >> 8), (uint8_t)off,
 		};
 
+		if (lines)
+			k &= ~(WB_DCACHE_LINE - 1u);
 		wb_spi_select(f->spi, true);
 		rc = wb_spi_xfer(f->spi, head, NULL, sizeof(head));
 		if (rc == WB_SPI_OK)
-			rc = dma ? wb_spi_recv_dma(f->spi, buf, k) : wb_spi_recv(f->spi, buf, k);
+			rc = lines ? wb_spi_recv_dma(f->spi, buf, k) : wb_spi_recv(f->spi, buf, k);
 		wb_spi_select(f->spi, false);
 		off += k;
 		buf += k;
@@ -172,12 +181,36 @@ int wb_spiflash_read_dma(void *ctx, uint32_t clk, uint32_t off, uint8_t *buf,
 	return read_fast(ctx, clk, off, buf, len, true);
 }
 
-/* WREN, the write frame, then wait (S-13b.014, .015); a failed try is
- * repeated from its WREN (S-13b.017). */
+/*
+ * WREN, then one RDSR: the part has taken it when WEL reads 1 (S-13b.014).
+ * A WREN not taken is sent again, WREN_TRIES in all; then the operation
+ * fails with no SE or PP sent, which the part would ignore.
+ */
+#define WREN_TRIES 3u
+
+static int write_enable(const struct wb_spiflash *f)
+{
+	static const uint8_t wren = WB_SPIFLASH_WREN;
+	uint8_t sr = 0;
+	unsigned i;
+
+	for (i = 0; i < WREN_TRIES; i++) {
+		int rc = frame(f, &wren, 1, NULL, NULL, 0);
+		if (rc == WB_SPIFLASH_OK)
+			rc = wb_spiflash_status(f, &sr);
+		if (rc != WB_SPIFLASH_OK)
+			return rc;
+		if (sr & WB_SPIFLASH_WEL)
+			return WB_SPIFLASH_OK;
+	}
+	return WB_SPIFLASH_ERR_IO;
+}
+
+/* The write enable, the write frame, then wait (S-13b.014, .015); a failed
+ * try is repeated from its WREN (S-13b.017). */
 static int write_op(struct wb_spiflash *f, uint8_t op, uint32_t off,
 		    const uint8_t *buf, uint32_t len)
 {
-	static const uint8_t wren = WB_SPIFLASH_WREN;
 	unsigned n = 1;
 	int rc;
 
@@ -185,7 +218,7 @@ static int write_op(struct wb_spiflash *f, uint8_t op, uint32_t off,
 	if (rc != WB_SPIFLASH_OK)
 		return rc;
 	do {
-		rc = frame(f, &wren, 1, NULL, NULL, 0);
+		rc = write_enable(f);
 		if (rc == WB_SPIFLASH_OK)
 			rc = frame_addr(f, op, off, buf, NULL, len);
 		if (rc == WB_SPIFLASH_OK)

@@ -177,7 +177,7 @@ static void test_bus_ops(void)
 	CHECK(ops.send(ops.ctx, w, 4));
 	CHECK(fake_mmr_get(DMA_CFG(4)) == 0u && !(fake_mmr_get(SPI_CTL(0)) & SPI_CTL_EN));
 	CHECK(ops.recv(ops.ctx, w, 4));
-	CHECK(fake_mmr_get(SPI_CTL(0)) == 0x00002593u);	/* EN set last, the part done */
+	CHECK(fake_mmr_get(SPI_CTL(0)) == 0x00042593u);	/* EN set last, the part done */
 	ops.end(ops.ctx);
 	CHECK(fake_mmr_get(SPI_CTL(0)) == 0x00002592u && fake_mmr_get(DMA_CFG(5)) == 0u);
 	CHECK(!ops.send(ops.ctx, w, 3));	/* not a whole word */
@@ -193,9 +193,9 @@ static void test_boot_ops(void)
 	const struct s09_boot_ops ops = {
 		&spi0, bus_ready, boot_select, boot_xfer, NULL, NULL,
 	};
-	/* S-13b.020/.021: mode 1, 8-bit, SEL3, SCLK0 / 3. */
+	/* S-13b.020/.021: mode 1, 8-bit, SEL3, SCLK0 / 6. */
 	static const struct wb_spi_config link = {
-		SPI_CTL_MSTR | SPI_CTL_CPHA, 2u, 0u, 3u,
+		SPI_CTL_MSTR | SPI_CTL_CPHA, 5u, 0u, 3u,
 	};
 
 	fake_mmr_reset();
@@ -305,7 +305,7 @@ static void test_boot_ops_fc(void)
 		&spi0, bus_ready, fc_select, fc_xfer, fc_send, NULL,
 	};
 	static const struct wb_spi_config link = {
-		SPI_CTL_MSTR | SPI_CTL_CPHA, 2u, 0u, 3u,
+		SPI_CTL_MSTR | SPI_CTL_CPHA, 5u, 0u, 3u,
 	};
 	static const uint8_t block[20] = {
 		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,

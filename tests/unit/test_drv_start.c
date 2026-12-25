@@ -18,6 +18,7 @@
 
 #include "waffle/drivers/bf70x/coremmr.h"
 #include "waffle/drivers/bf70x/cplb.h"
+#include "waffle/board/boot.h"
 #include "waffle/drivers/bf70x/rcu.h"
 
 #define START_S "src/drivers/bf70x/start.S"
@@ -233,7 +234,7 @@ static void test_handover_entry(void)
 		"R1 = SYSCFG;", "BITCLR(R1, BPEN_BIT);", "SYSCFG = R1;",
 		"P0 = BPCLR_TURNS (Z);", ".Lbpclr:", "P0 += -1;", "CC = P0 == 0;",
 		"IF !CC JUMP .Lbpclr;", "BITSET(R1, BPEN_BIT);", "SYSCFG = R1;",
-		"CSYNC;", "P0.L = 0x0008;", "P0.H = 0x0400;", "CALL (P0);",
+		"CSYNC;", "P0.L = KERNEL_LO;", "P0.H = KERNEL_HI;", "CALL (P0);",
 	};
 	static const char *const svect[] = {
 		".p2align 3", ".global _opxy_ho_svect_read", "_opxy_ho_svect_read:",
@@ -262,6 +263,79 @@ static void test_handover_entry(void)
 	CHECK(!has_word(strstr(s, "\n_opxy_handover_enter:"), q, "R0"));
 	p = strstr(q, ".p2align 3");
 	CHECK(p != NULL && in_order(p, svect, ARRAY_LEN(svect)) != NULL);
+}
+
+/* The names handover_entry.S gives its addresses. */
+static void test_handover_names(void)
+{
+	const char *s = load_file(HANDOVER_S);
+
+	CHECK(s != NULL);
+	if (s == NULL)
+		return;
+	CHECK((define(s, "ICU_HI") << 16 | define(s, "EVT2_LO")) == (long)ICU_EVT(2));
+	CHECK((define(s, "ICU_HI") << 16 | define(s, "ILAT_LO")) == (long)ICU_ILAT);
+	CHECK((define(s, "SVECT0_HI") << 16 | define(s, "SVECT0_LO")) == (long)RCU0_SVECT0);
+	CHECK((define(s, "KERNEL_HI") << 16 | define(s, "KERNEL_LO")) == 0x04000008L);
+	CHECK(define(s, "OS_EVTS") == (long)OPXY_OS_EVTS);
+}
+
+/*
+ * The test OS's entries write the image's DDR lines back, with the misses
+ * allowed, before the first of them turns the data cache off.
+ */
+static void test_testos_write_back(void)
+{
+	static const char *const steps[] = {
+		"CLI R2;", "P0.L = DCTL_LO;", "P0.H = CTL_HI;", "SSYNC;", "R0 = [P0];",
+		"R1 = R0;", "BITCLR(R1, DCTL_ENCPLB_BIT);", "[P0] = R1;", "SSYNC;",
+		"R1 = [P0 + DFLT_FROM_DCTL];", "BITSET(R1, DFLT_SYSEOM_BIT);",
+		"[P0 + DFLT_FROM_DCTL] = R1;", "CSYNC;", "[P0] = R0;", "SSYNC;",
+		"P1.L = _wb_ddr_image_start;", "P1.H = _wb_ddr_image_start;",
+		"P2.L = _wb_ddr_load_end;", "P2.H = _wb_ddr_load_end;",
+		".Lflush\\@:", "FLUSH [P1++];", "CC = P1 < P2 (IU);",
+		"IF CC JUMP .Lflush\\@;", "SSYNC;", "STI R2;", ".endm",
+	};
+	static const char *const off[] = {
+		"DCACHE_WRITE_BACK", "P0.L = DCTL_LO;", "P0.H = CTL_HI;", "SSYNC;", "R0 = [P0];",
+		"R1.L = DCTL_KEEP_L;", "R1.H = DCTL_KEEP_H;", "R0 = R0 & R1;", "[P0] = R0;",
+	};
+	static const char *const entries[] = { "\n_wb_testos_entry:", "\n_wb_testos_l1_entry:" };
+	const char *s = load_file("src/testos/testos_entry.S");
+	const char *p;
+	size_t i;
+
+	CHECK(s != NULL);
+	if (s == NULL)
+		return;
+	CHECK(L1DM_DCTL + (unsigned long)define(s, "DFLT_FROM_DCTL") == L1DM_DCPLB_DFLT);
+	CHECK(1ul << define(s, "DCTL_ENCPLB_BIT") == L1DM_DCTL_ENCPLB);
+	CHECK(define(s, "DFLT_SYSEOM_BIT") == 4);
+	p = strstr(s, ".macro DCACHE_WRITE_BACK");
+	CHECK(p != NULL);
+	if (p != NULL)
+		(void)in_order(p + strlen(".macro DCACHE_WRITE_BACK"), steps, ARRAY_LEN(steps));
+	for (i = 0; i < ARRAY_LEN(entries); i++) {
+		p = predictor_steps(s, entries[i]);
+		if (p != NULL)
+			(void)in_order(p, off, ARRAY_LEN(off));
+	}
+}
+
+/* PRM, "Extended Data Access": an SSYNC and a CSYNC after ENX is set, before
+ * the first read of L1 code. */
+static void test_l1check_enx(void)
+{
+	static const char *const steps[] = {
+		"wb_mmr_write32(L1DM_DCTL, saved | L1DM_DCTL_ENX);", "wb_mmr_sync();",
+		"wb_core_csync();", "ok = opxy_l1_check(mark, l1_word);",
+	};
+	const char *s = load_file("src/board/boot/l1check.c");
+	const char *p = s == NULL ? NULL : strstr(s, steps[0]);
+
+	CHECK(p != NULL);
+	if (p != NULL)
+		(void)in_order(p, steps, ARRAY_LEN(steps));
 }
 
 /* S-13b.040: the bridge's select, PC11, is a GPIO driven high before the
@@ -444,6 +518,9 @@ int main(void)
 	RUN(test_testos_entry);
 	RUN(test_front_entry);
 	RUN(test_handover_entry);
+	RUN(test_handover_names);
+	RUN(test_testos_write_back);
+	RUN(test_l1check_enx);
 	RUN(test_bridge_select);
 	RUN(test_masks);
 	RUN(test_testos_masks);
