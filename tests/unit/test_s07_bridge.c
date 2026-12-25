@@ -145,6 +145,7 @@ static void test_leave(void)
 		if (!rig.item[i].raw && rig.item[i].id == ID_REPORT)
 			CHECK_MEM(rig.item[i].d, rig.item[i].len,
 				  ((const uint8_t[]){ 0x3C, 0x80, 0x02 }), 3u);
+	CHECK_EQ(count_id(0, ID_GREET_OK), 0u);		/* its answer, not a greeting */
 
 	t_case = "leave: a silent PSoC, 3 s, no exit packet";
 	setup();
@@ -157,6 +158,21 @@ static void test_leave(void)
 	CHECK(rig.sim.now - t0 < S06_MS(3300));
 	CHECK_EQ(count_raw(0), 0u);
 	CHECK_EQ(count_id(0, ID_SUBSCRIBE), 0u);
+
+	/* S-07.024: one that comes while the master greets ends its
+	 * sequence and is answered last, once */
+	t_case = "leave: the PSoC's own greeting during the master's";
+	setup();
+	(void)s07_bridge_enter(&rig.psoc, false);
+	rig.nitems = 0;
+	t_rig_from_psoc(rig.sim.now + S06_MS(20), 0x41, ID_GREET,
+			(const uint8_t[]){ 0x01, 0x04 }, 2);
+	CHECK_EQ(s07_bridge_leave(&rig.psoc, &greeted), S07_OK);
+	CHECK(greeted);
+	CHECK_EQ(count_id(0, ID_REPORT), 1u);
+	CHECK_EQ(count_id(0, ID_SUBSCRIBE), 1u);
+	CHECK_EQ(count_id(0, ID_GREET_OK), 1u);
+	CHECK(rig.nitems != 0u && rig.item[rig.nitems - 1u].id == ID_GREET_OK);
 
 	t_case = "leave: the PSoC's own greeting ends the wait";
 	setup();

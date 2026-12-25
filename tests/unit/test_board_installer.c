@@ -27,6 +27,24 @@ static uint32_t crc_of(uint32_t crc, const uint8_t *p, size_t n)
 	return wire_crc32(crc, p, (uint32_t)n);
 }
 
+/* The slot a write used, which the selector names once a trial or a commit
+ * is written; for a read alone, the one that is not selected. */
+static void test_target(void)
+{
+	uint8_t eng[OPXY_INSTALL_REPLY] = { 0 };
+
+	eng[2] = 0x01u;		/* the selector after a trial in slot index 1 */
+	eng[6] = 1u;
+	CHECK(inst_target_of(eng) == 1u);
+	eng[2] = 0x00u;
+	eng[6] = 0u;
+	CHECK(inst_target_of(eng) == 0u);
+	eng[6] = 2u;		/* no write */
+	CHECK(inst_target_of(eng) == s02_other_slot(0x00u));
+	eng[2] = 0x01u;
+	CHECK(inst_target_of(eng) == s02_other_slot(0x01u));
+}
+
 /* --- the screens --- */
 
 static void test_screens(void)
@@ -1078,6 +1096,7 @@ static void test_device_role(void)
 
 int main(void)
 {
+	RUN(test_target);
 	RUN(test_screens);
 	RUN(test_lock);
 	RUN(test_keeps_factory);

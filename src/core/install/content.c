@@ -81,10 +81,16 @@ static bool exists(const struct s11_fs_ops *fs, const char *path)
 	return fs->stat(fs->ctx, path, &dir, &size);
 }
 
+/*
+ * The two walks below take a name buffer per folder on the stack, so
+ * neither goes deeper than the check allows a member to lie (S-11.031);
+ * depth: the folders from content/ down to the one listed.
+ */
+
 /* ---- the partial marker (S-11.040) ---- */
 
 static bool partial_in(const struct s11_fs_ops *fs, struct path *src,
-		       size_t rel)
+		       size_t rel, unsigned depth)
 {
 	char name[S11_PATH_MAX];
 	bool dir, found = false;
@@ -98,8 +104,8 @@ static bool partial_in(const struct s11_fs_ops *fs, struct path *src,
 		old = path_push(src, name);
 		if (old == 0)
 			continue;
-		found = dir ? partial_in(fs, src, rel) :
-			      contains(src->buf + rel, MARKER);
+		found = !dir ? contains(src->buf + rel, MARKER) :
+			depth < S11_CONTENT_DEPTH && partial_in(fs, src, rel, depth + 1u);
 		path_pop(src, old);
 	}
 	return found;
@@ -110,7 +116,7 @@ bool s11_content_partial(const struct s11_fs_ops *fs)
 	struct path src;
 
 	(void)path_set(&src, STAGED_CONTENT);
-	return partial_in(fs, &src, src.len + 1);
+	return partial_in(fs, &src, src.len + 1, 0u);
 }
 
 /* ---- the content step ---- */
@@ -125,7 +131,7 @@ struct walk {
 /* S-11.079: every file but the markers, moved to /yaffs2/content/R. A file
  * that leaves the staging area leaves the listing, so the same index then
  * names the next entry. */
-static bool install_dir(struct walk *w)
+static bool install_dir(struct walk *w, unsigned depth)
 {
 	char name[S11_PATH_MAX];
 	bool dir;
@@ -144,7 +150,7 @@ static bool install_dir(struct walk *w)
 		if (so == 0 || dold == 0)
 			return false;
 		if (dir) {
-			ok = install_dir(w);
+			ok = depth < S11_CONTENT_DEPTH && install_dir(w, depth + 1u);
 		} else if (!contains(w->src.buf + w->rel, MARKER)) {
 			ok = w->fs->move(w->fs->ctx, w->src.buf, w->dst.buf);
 			moved = ok;
@@ -249,7 +255,7 @@ enum s11_result s11_install_content(const struct wb_device *dev,
 	(void)path_set(&w.src, STAGED_CONTENT);
 	(void)path_set(&w.dst, "content");
 	w.rel = w.src.len + 1;
-	if (!install_dir(&w))
+	if (!install_dir(&w, 0u))
 		return S11_FAILURE;
 	/* S-11.078 */
 	if (!content_only && exists(fs, "upgrade/" S11_FW_VERSION))
@@ -471,8 +477,12 @@ void s11_pack_name(const struct wb_device *dev, const struct s11_fs_ops *fs,
 		if (!dir || dot_or_dotdot(entry))
 			continue;
 		old = path_push(&p, entry);
-		if (old == 0 || path_push(&p, "manifest.json") == 0)
+		if (old == 0)
 			continue;
+		if (path_push(&p, "manifest.json") == 0) {
+			path_pop(&p, old);
+			continue;
+		}
 		if (fs->stat(fs->ctx, p.buf, &fdir, &size) && !fdir && size != 0) {
 			size_t n = fs->read(fs->ctx, p.buf, buf, sizeof(buf));
 			json_name(buf, n, &o);

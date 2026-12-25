@@ -417,6 +417,8 @@ def image_problem(text, max_arrays=None):
         b = bytes.fromhex(l[1:])
         if len(b) < 6 or int.from_bytes(b[3:5], 'big') + 6 != len(b):
             return 'line length'
+        if sum(b) % 256:
+            return 'line check'
         arrays.add(b[0])
     if max_arrays is not None and len(arrays) > max_arrays:
         return 'arrays'

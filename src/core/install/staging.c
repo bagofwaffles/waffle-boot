@@ -64,12 +64,27 @@ static bool component_ok(const char *c, size_t n, bool last)
 	return c[0] != '.' || (n != 1 && (n != 2 || c[1] != '.'));
 }
 
-/* S-11.031: canonical names only. */
+/* The folders a member's path makes below content/: 0 for one elsewhere. */
+static unsigned content_depth(const char *name)
+{
+	const char *d = S11_CONTENT_DIR;
+	unsigned n = 0;
+
+	for (; *d != '\0'; d++, name++)
+		if (*name != *d)
+			return 0;
+	for (; *name != '\0'; name++)
+		n += *name == '/';
+	return n;
+}
+
+/* S-11.031: canonical names only, and no deeper than the content step's
+ * walks go. */
 bool s11_member_name_ok(const char *name)
 {
 	const char *c = name;
 
-	if (name[0] == '\0')
+	if (name[0] == '\0' || content_depth(name) > S11_CONTENT_DEPTH)
 		return false;
 	for (const char *p = name;; p++) {
 		if (*p == '\\')

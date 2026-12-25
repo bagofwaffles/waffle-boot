@@ -30,6 +30,7 @@
 #include "waffle/install/content.h"
 #include "waffle/install/package.h"
 #include "waffle/ui/select.h"
+#include "waffle/util/bytes.h"
 #include "waffle/util/crc.h"
 
 #define STAGE "upgrade/"
@@ -81,6 +82,7 @@ static struct {
 	 * says it all. */
 	char cause[S15_CAUSE_MAX + 1];
 	enum s15_note note;	/* S-11.069, S-11.070: under the failure */
+	bool keys_lost;		/* the PSoC step ended with no greeting */
 } cur;
 
 static void cause(const char *text)
@@ -210,12 +212,22 @@ static bool meta_before(const struct opxy_master *m, uint8_t before[S04_META_SIZ
  * S-04.043 over S-02.064.  Refused when the record could not be read at boot
  * (m->meta then holds no values to write) or its restore failed.  Factory
  * mode is S-10c.053's, off at each boot until a host unlocks it.
+ *
+ * Refused too when the first stage read at this start goes past 0xB000: the
+ * mirror's erase would take its last bytes, and nothing puts those back
+ * (S-02.064). Neither device's first stage in the table is that long; a
+ * length that was not read is 0.
  */
 bool opxy_meta_write(struct opxy_master *m)
 {
 	uint8_t before[S04_META_SIZE], raw[S04_META_SIZE];
 	int r;
 
+	if (m->fs_n > S02_MIRROR_OFF) {
+		s14_log_str(&m->sv.log, S14_ERROR, S14_TAG("boot"),
+			    "metadata not written: the first stage reaches the mirror");
+		return false;
+	}
 	if (m->meta_failed || m->meta_restore_failed || !meta_before(m, before))
 		return false;
 	s04_meta_build(opxy_dev(m), before, &m->meta, m->sv.host.factory, raw);
@@ -421,6 +433,25 @@ static void step_failed(struct opxy_master *m, unsigned step,
 }
 
 /*
+ * S-11.071: the PSoC's step ended with no greeting from its application: the
+ * keys and the power switch are dead, and only another install brings them
+ * back. For the rest of the power-on the keys count as not readable, so a
+ * package copied again installs unasked (S-11.096), and the PSoC's version
+ * as not known, so its step is not left out as already installed.
+ */
+static void keys_lost(struct opxy_master *m)
+{
+	m->key_status.replied = false;
+	wb_fill((uint8_t *)&m->sv.copro.psoc, 0, sizeof m->sv.copro.psoc);
+	s15_console_add(&m->sv.menu.con, S15_ST_ERROR, "The keys do not answer.");
+	s15_console_add(&m->sv.menu.con, S15_ST_TEXT,
+			"Keep power connected and copy the package again.");
+	s14_log_str(&m->sv.log, S14_ERROR, S14_NO_TAG,
+		    "install: no greeting from the psoc: keep power connected "
+		    "and copy the package again");
+}
+
+/*
  * S-11.057's step with its start and its result on the screen and to the
  * host. The reserved step 6 does nothing and shows nothing, on the screen
  * or to the host.
@@ -444,6 +475,7 @@ static enum s11_result run_step(void *ctx, unsigned step)
 	cur.refusal = S11_OK;
 	cur.cause[0] = '\0';
 	cur.note = S15_NOTE_NONE;
+	cur.keys_lost = false;
 	host_progress(m, 0u, 1u, s10c_step_label(step));
 	s15_up_step_start(menu, (enum s15_step)step);
 	show(m);
@@ -460,6 +492,8 @@ static enum s11_result run_step(void *ctx, unsigned step)
 			   shown(r, s11_result_skip(step, &cur.env, r)),
 			   c >= 0 ? v : NULL, cur.refused_start, cur.cause);
 	s15_up_step_note(menu, cur.note);
+	if (cur.keys_lost)
+		keys_lost(m);
 	show(m);
 	host_progress(m, 1u, 1u, s10c_step_label(step));
 	if (r == S11_SKIPPED) {
@@ -748,6 +782,47 @@ static void transfer_cause(const struct s08_failure *f)
 	}
 }
 
+/*
+ * S-11.071: the battery is read again before a Nordic or the PSoC step, and
+ * must be usable (S-07.053); the PSoC's step also needs external power,
+ * at least 500 mA of it (S-07.054). The limit alone does not show a cable:
+ * the PSoC keeps 500 mA with none, so the USB controller must see VBUS too.
+ * A PSoC that answers nothing may sit in its bootloader, and this install
+ * may be its repair: the steps go on.
+ */
+#define POWER_TRIES 3u
+
+static bool step_power(void *ctx, unsigned step)
+{
+	struct opxy_master *m = ctx;
+	const enum wb_usb_state usb = wb_usb_state();
+	uint8_t st = 0, n = 0;
+	bool got = false;
+
+	for (unsigned i = 0; i < POWER_TRIES && !got; i++) {
+		if (s07_battery_read(&m->psoc, &got) == S07_POWEROFF)
+			opxy_powered_off(m);	/* S-07.051 */
+	}
+	if (!got) {
+		s14_log_str(&m->sv.log, S14_WARNING, S14_NO_TAG,
+			    "install: no battery report, the step goes on");
+		return true;
+	}
+	if (!s07_battery_usable(&m->psoc.batt)) {
+		cause("battery low: charge first");
+		return false;
+	}
+	if (step != S11_STEP_KEYBOARD)
+		return true;
+	got = false;
+	for (unsigned i = 0; i < POWER_TRIES && !got; i++)
+		got = s07_supply_read(&m->psoc, &st, &n);
+	if (got && st == 0u && n >= 50u && usb != WB_USB_DETACHED && usb != WB_USB_ATTACHED)
+		return true;
+	cause("connect USB power first");
+	return false;
+}
+
 /* S-08.042-S-08.047: the staged image with its staged version, the type
  * of its component and this power-on's product word (S-08.045). */
 static bool step_nordic_send(void *ctx, enum s11_component c)
@@ -764,9 +839,9 @@ static bool step_nordic_send(void *ctx, enum s11_component c)
 	image = staged(m, c, &len);
 	if (image == NULL)
 		return false;
-	ok = s08_transfer(&m->nordic, image, len, version,
-			  c == S11_C_BLE ? S08_TYPE_APP : S08_TYPE_BOOTLOADER,
-			  s08_product(&m->nordic));
+	ok = s08_send_image(&m->nordic, image, len, version,
+			    c == S11_C_BLE ? S08_TYPE_APP : S08_TYPE_BOOTLOADER,
+			    s08_product(&m->nordic));
 	free(image);
 	if (!ok)
 		transfer_cause(&m->nordic.failure);
@@ -804,6 +879,7 @@ static bool step_psoc(void *ctx)
 	uint8_t unlock[S07_CY_UNLOCK_LEN];
 	uint32_t len = 0;
 	uint8_t *image;
+	const bool greeted = m->psoc.greeted;
 	bool ok = false;
 	int r;
 
@@ -813,6 +889,8 @@ static bool step_psoc(void *ctx)
 		return false;
 	r = s07_program(&m->psoc, (const char *)image, len, unlock, &ok);
 	free(image);
+	/* greeted before and not after; or never, with the keys dead */
+	cur.keys_lost = (greeted || !m->key_status.replied) && !m->psoc.greeted;
 	/*
 	 * S-11.058: a step a power-off interrupts has no
 	 * result. The power-off of S-07.051 has run; nothing more of the run
@@ -845,6 +923,7 @@ void opxy_install_ops(struct opxy_master *m, struct s11_run_ops *run,
 	step->nordic_send = step_nordic_send;
 	step->nordic_boot_slot = step_nordic_slot;
 	step->psoc_program = step_psoc;
+	step->power = step_power;
 }
 
 /* --- a run's start and end --- */

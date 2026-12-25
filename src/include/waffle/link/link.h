@@ -95,7 +95,7 @@ struct s06_route_entry {
 #define S06_DROP_NO_ROUTE 16	/* S-06.051, S-06.064 */
 #define S06_DROP_NO_ROOM 17	/* S-06.046: whole or absent */
 #define S06_DROP_REFUSED 18	/* forward_ok refused it */
-#define S06_DROP_INBOX 18	/* the inbox was full */
+#define S06_DROP_INBOX 19	/* the inbox was full */
 
 struct s06_node_ops {
 	/* A frame dropped on a link; data/n as s06_rx's buffer (may be NULL). */

@@ -575,6 +575,11 @@ def zip_cases():
     add('name_dot', zipb({'./firmware/blackfin/bin/os.ldr': b'o' * 12000}), 'MEMBER', req='S-11.031')
     add('name_empty_component', zipb({'firmware//blackfin/bin/os.ldr': b'o' * 12000}), 'MEMBER',
         req='S-11.031')
+    deep = 'firmware/blackfin/content/' + 'd/' * m.CONTENT_DEPTH
+    add('content_depth_16', zipb({deep + 'f': b'x'}), req='S-11.031', staged=[deep + 'f'])
+    add('content_depth_17', zipb({deep + 'd/f': b'x'}), 'MEMBER', req='S-11.031')
+    add('content_depth_17_dir', zipb({'firmware/blackfin/bin/os.ldr': os_image(12000), deep + 'd/': b''}), 'MEMBER',
+        req='S-11.031')
     add('outside_firmware', zipb({'readme.txt': b'hi', 'firmware/blackfin/bin/os.ldr': os_image(12000)}),
         req='S-11.031', components=['os'], staged=['firmware/blackfin/bin/os.ldr', 'readme.txt'])
     zd = io.BytesIO()
@@ -1035,6 +1040,19 @@ def step_rows():
                'Already installed' if rel == 'equal' and not forced else 'Skipped' if not sel else
                'OK' if ok else 'Failure')
         rows.append(['keyboard', json.dumps(c, sort_keys=True), exp])
+    # S-11.071: the power, after the step's other reasons to do nothing and before its image check and, for
+    # the Nordic bootloader's, its slot query
+    for step in ('ble', 'ble bootloader', 'keyboard'):
+        carried = dict(present0=1, present1=1, slot=0) if step == 'ble bootloader' else dict(present=1)
+        for power, on, rel, sel, staged in itertools.product(m.POWER, [1, 0], ['equal', 'newer'], [1, 0],
+                                                             ['ok', 'bad']):
+            c = dict(switched_on=on, rel=rel, forced=0, write_ok=1, selected=sel, power=power, **carried)
+            if staged != 'ok':
+                c['staged'] = staged
+            exp = ('Skipped' if not on else 'Already installed' if rel == 'equal' else 'Skipped' if not sel else
+                   'Failure' if power == 'battery' or (power == 'no_cable' and step == 'keyboard') else
+                   'Bad file' if staged == 'bad' else 'OK')
+            rows.append([step, json.dumps(c, sort_keys=True), exp])
     # S-11.095: the check of a staged image, where the step would write, and not where it ends earlier
     for staged, bad in (('bad', 'Bad file'), ('read_error', 'Internal error')):
         for step, c, exp in [
@@ -1095,7 +1113,8 @@ def step_rows():
     out = []
     for step, c, exp in rows:
         d = json.loads(c)
-        end = 'no_exit' if step == 'ble' and exp == 'Failure' and d.get('in_dfu', 1) else 'exit'
+        end = ('no_exit' if step == 'ble' and exp == 'Failure' and d.get('in_dfu', 1)
+               and d.get('power', 'ok') != 'battery' else 'exit')
         assert m.end_nordic(m.STEPS.index(step), d) == end, (step, c, end)
         out.append([step, c, exp, end])
     return out

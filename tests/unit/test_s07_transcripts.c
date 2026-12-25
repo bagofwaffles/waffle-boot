@@ -332,13 +332,13 @@ static void test_refused(void)
 		int no_crc;
 	} cases[] = {
 		{ "refused: header", "2E12306900\r\n", 0 },
-		{ "refused: type 2", "2E1230690002\r\n:0000050003AABBCCF0\r\n", 0 },
+		{ "refused: type 2", "2E1230690002\r\n:0000050003AABBCCC7\r\n", 0 },
 		{ "refused: line 2 malformed",
-		  "2E1230690000\r\n:0000050003AABBCCF0\r\n:000006GG\r\n"
-		  ":0000070003AABBCCEE\r\n", 0 },
+		  "2E1230690000\r\n:0000050003AABBCCC7\r\n:000006GG\r\n"
+		  ":0000070003AABBCCC5\r\n", 0 },
 		{ "refused: no rows", "2E1230690000\r\n", 0 },
 		{ "refused: CRC type, no CRC",
-		  "2E1230690001\r\n:0000050003AABBCCF0\r\n", 1 },
+		  "2E1230690001\r\n:0000050003AABBCCC7\r\n", 1 },
 	};
 
 	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
@@ -367,7 +367,7 @@ static void test_refused(void)
 	rig.ops.log = refusal_log;
 	memset(refused_log, 0, sizeof refused_log);
 	{
-		static const char good[] = "2E1230690000\r\n:0000050003AABBCCF0\r\n";
+		static const char good[] = "2E1230690000\r\n:0000050003AABBCCC7\r\n";
 		bool ok = true;
 
 		CHECK_EQ(s07_program(&rig.psoc, good, sizeof good - 1, 0, &ok),
@@ -383,7 +383,7 @@ static void test_refused(void)
 	t_rig_init(S06_MS(10000));
 	rig.psoc.off = true;
 	{
-		static const char good[] = "2E1230690000\r\n:0000050003AABBCCF0\r\n";
+		static const char good[] = "2E1230690000\r\n:0000050003AABBCCC7\r\n";
 		bool ok = true;
 
 		CHECK_EQ(s07_program(&rig.psoc, good, sizeof good - 1,

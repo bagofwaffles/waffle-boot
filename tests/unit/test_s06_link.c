@@ -196,6 +196,7 @@ static void test_forward_refused(void)
 	s06_node_poll(&node);
 	CHECK_EQ(port[S06_LINK_PSOC].ntx, 0);
 	CHECK_EQ(drops[S06_DROP_REFUSED], 1);
+	CHECK_EQ(drops[S06_DROP_INBOX], 0);
 	CHECK_EQ(fw_calls, 1);
 	CHECK_EQ(fw_link, S06_LINK_CDC);
 	CHECK_EQ(fw_dst, 4);

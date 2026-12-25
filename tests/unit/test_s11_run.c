@@ -196,7 +196,7 @@ static void test_interrupted(void)
 
 struct step_fake {
 	const struct s11v_step *v;
-	unsigned writes, sends, slots, contents;
+	unsigned writes, sends, slots, contents, powers;
 	int sent_slot;
 };
 
@@ -263,9 +263,19 @@ static int s_slot(void *ctx)
 	return S.v->slot == 255 ? -1 : S.v->slot;
 }
 
+/* S-11.071: asked before anything of the step is sent, once */
+static bool s_power(void *ctx, unsigned step)
+{
+	(void)ctx;
+	S.powers++;
+	if (S.sends + S.slots + S.writes != 0u)
+		S.powers += 100u;
+	return S.v->power != 2 && (S.v->power != 1 || step != S11_STEP_KEYBOARD);
+}
+
 static const struct s11_step_ops step_ops = {
 	s_content, s_write, s_sw, s_write, s_failure, s_send, s_slot, s_write,
-	NULL,
+	s_power, NULL,
 };
 
 static void test_steps(void)
@@ -327,6 +337,10 @@ static void test_steps(void)
 		if (v->step == S11_STEP_RESERVED)	/* S-11.057: nothing */
 			CHECK(S.writes == 0 && S.sends == 0 && S.slots == 0,
 			      "row %zu: the reserved step reaches nothing", i);
+		CHECK(S.powers <= 1u, "row %zu: the power first, once", i);
+		if (v->power == 2 || (v->power == 1 && v->step == S11_STEP_KEYBOARD))
+			CHECK(S.writes == 0 && S.sends == 0 && S.slots == 0,
+			      "row %zu: too little power sends nothing", i);
 		if (!v->switched_on)	/* S-11.073: nothing sent, no slot asked */
 			CHECK(S.writes == 0 && S.sends == 0 && S.slots == 0,
 			      "row %zu: a switched-off step reaches nothing", i);
@@ -505,7 +519,7 @@ static bool c_psoc(void *ctx)
 
 static const struct s11_step_ops count_ops = {
 	c_content, c_os, s_sw, c_bootloader, NULL, c_send, c_slot,
-	c_psoc, NULL,
+	c_psoc, NULL, NULL,
 };
 
 /* Every component staged, version 1.2.0, the installed ones older. */

@@ -147,7 +147,8 @@ static size_t arrays_file(char *out, size_t max, unsigned n, const char *tail)
 	int k = snprintf(out, max, "2E1230690000\r\n");
 
 	for (unsigned a = 0; a < n; a++)
-		k += snprintf(out + k, max - (size_t)k, ":%02X000000010000\r\n", a);
+		k += snprintf(out + k, max - (size_t)k, ":%02X0000000100%02X\r\n", a,
+			      (0x100u - a - 1u) & 0xFFu);
 	k += snprintf(out + k, max - (size_t)k, "%s", tail);
 	return (size_t)k;
 }
@@ -155,12 +156,12 @@ static size_t arrays_file(char *out, size_t max, unsigned n, const char *tail)
 /* The whole file read before any packet (S-07.083, s07_cyacd_check) */
 static void test_check(void)
 {
-	static const char good[] = "2E1230690000\r\n:0000050003AABBCCF0\r\n";
+	static const char good[] = "2E1230690000\r\n:0000050003AABBCCC7\r\n";
 	static const char bad_cc[] = "2E1230690000\r\n:0000050003AABBCC00\r\n";
 	static const char header_only[] = "2E1230690000\r\n";
 	static const char mid_bad[] =
-		"2E1230690000\r\n:0000050003AABBCCF0\r\n:000006GG\r\n"
-		":0000070003AABBCCEE\r\n";
+		"2E1230690000\r\n:0000050003AABBCCC7\r\n:000006GG\r\n"
+		":0000070003AABBCCC5\r\n";
 	static const char short_line[] =
 		"2E1230690000\r\n:0000050004AABBCCF0\r\n";
 	char text[512];
@@ -170,9 +171,9 @@ static void test_check(void)
 	t_case = "check";
 	CHECK(s07_cyacd_open(&f, good, sizeof good - 1));
 	CHECK(s07_cyacd_check(&f));
-	/* a wrong line check is the verify row's to find (S-07.083) */
+	/* a wrong line check, here and not once the row is programmed */
 	CHECK(s07_cyacd_open(&f, bad_cc, sizeof bad_cc - 1));
-	CHECK(s07_cyacd_check(&f));
+	CHECK(!s07_cyacd_check(&f));
 	CHECK(s07_cyacd_open(&f, header_only, sizeof header_only - 1));
 	CHECK(!s07_cyacd_check(&f));
 	CHECK(s07_cyacd_open(&f, mid_bad, sizeof mid_bad - 1));
