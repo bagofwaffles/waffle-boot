@@ -805,6 +805,14 @@ static void test_address_given_up(void)
 	CHECK(m.faddr == 5u);
 	CHECK(request(0x80, 8, 0, 0, 1, d) == 1 && m.faddr == 5u);
 
+	/* a new SETUP in place of the status stage, DATAEND set */
+	CHECK(host_setup(set));
+	poll();
+	CHECK(m.dataend && !m.open);
+	CHECK(request(0x80, 8, 0, 0, 1, d) == 1);
+	CHECK(m.faddr == 5u);
+	CHECK(request(0x00, 9, 1, 0, 0, NULL) == 0 && m.faddr == 5u);
+
 	/* the controller answered the status stage with a STALL */
 	CHECK(host_setup(set));
 	poll();

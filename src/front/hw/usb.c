@@ -532,9 +532,9 @@ static void ep0_poll(bool event)
 			ep0_data_out();
 			return;
 		}
-		/* A new SETUP; a status stage before it has ended. */
-		if (state == EP0_STATUS)
-			ep0_done();
+		/* A new SETUP. One that comes while an address waits was
+		 * sent to the old one: that status stage did not complete. */
+		addr_pending = false;
 		ep0_setup();
 		return;
 	}
