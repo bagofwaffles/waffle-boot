@@ -116,7 +116,7 @@ static void engine_run(void)
 			memcpy(p->dst, p->src, p->len);
 	} else {
 		br_aes_big_cbcdec_keys k;
-		uint8_t key[32], iv[16];
+		uint8_t key[32], iv[16], last[16];
 
 		if (p->len % 16u != 0u ||
 		    (p->sa[1] & (7u << 24)) != PKTE_CMD1_KEY_256)
@@ -128,9 +128,13 @@ static void engine_run(void)
 		}
 		for (i = 0; i < 4u; i++)
 			put_le(iv + 4u * i, p->state[i]);
+		memcpy(last, (const uint8_t *)p->dst + p->len - 16u, sizeof(last));
 		memcpy(p->dst, p->src, p->len);
 		br_aes_big_cbcdec_init(&k, key, sizeof(key));
 		br_aes_big_cbcdec_run(&k, iv, p->dst, p->len);
+		/* a pad's bytes are written only when asked for */
+		if (!(p->sa[1] & PKTE_CMD1_COPY_PAD))
+			memcpy((uint8_t *)p->dst + p->len - 16u, last, sizeof(last));
 		if (eng.wrong)
 			((uint8_t *)p->dst)[p->len - 1u] ^= 1u;
 		if (eng.ops == eng.flip_at)

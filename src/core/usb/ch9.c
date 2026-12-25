@@ -128,7 +128,8 @@ static enum s10a_ch9_action standard(struct s10a_ch9 *c, const uint8_t *s,
 			return S10A_CH9_STALL;
 		return feature(c, rcpt, s[1] == REQ_SET_FEATURE, value, index);
 	case REQ_SET_ADDRESS:
-		return rcpt == RCPT_DEVICE && !in ?
+		return rcpt == RCPT_DEVICE && !in && value <= 127u &&
+		       index == 0u && length == 0u ?
 		       S10A_CH9_FORWARD : S10A_CH9_STALL;
 	case REQ_GET_DESCRIPTOR:
 		if (rcpt != RCPT_DEVICE || !in)

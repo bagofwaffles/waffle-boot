@@ -422,8 +422,11 @@ static void test_fifo_alloc(void)
 	CHECK(!wb_usb_fifo_alloc(0, false, 64, false));
 	CHECK(!wb_usb_fifo_alloc(12, false, 64, false));
 	CHECK(!wb_usb_fifo_alloc(1, false, 0, false));
-	CHECK(!wb_usb_fifo_alloc(1, false, 8193, false));
+	CHECK(!wb_usb_fifo_alloc(1, false, 4097, false));	/* SZ 9 is the last */
 	CHECK(fake_mmr_count() == 0);
+	CHECK(wb_usb_fifo_alloc(1, false, 4096, false));
+	CHECK(fake_mmr_get(USB0_TXFIFOSZ) == 9u);
+	wb_usb_fifo_reset();
 
 	wb_usb_fifo_alloc(1, false, 64, false);
 	wb_usb_fifo_reset();
@@ -454,33 +457,37 @@ static void test_endpoint_open(void)
 		FAKE_W8(USB0_INDEX, 7u),
 		FAKE_W8(USB0_TXFIFOSZ, 0x16u),
 		FAKE_W16(USB0_TXFIFOADDR, 8u),
+		/* a stale packet flushed, then the size */
+		FAKE_R16(USB0_EP_TXCSR(7), USB_TXCSR_NEFIFO | USB_TXCSR_TXPKTRDY),
+		FAKE_W16(USB0_EP_TXCSR(7), USB_TXCSR_FLUSHFIFO),
+		FAKE_R16(USB0_EP_TXCSR(7), 0),
 		FAKE_W16(USB0_EP_TXMAXP(7), 512u),
-		FAKE_R16(USB0_EP_TXCSR(7), 0),
-		FAKE_R16(USB0_EP_TXCSR(7), 0),
 		FAKE_W16(USB0_EP_TXCSR(7), 0x40u),	/* DATA0 */
 		FAKE_W16(USB0_INTRTXE, 0x81u),
 		/* bulk OUT 0x08: a stale packet flushed */
 		FAKE_W8(USB0_INDEX, 8u),
 		FAKE_W8(USB0_RXFIFOSZ, 0x16u),
 		FAKE_W16(USB0_RXFIFOADDR, (64u + 1024u) / 8u),
-		FAKE_W16(USB0_EP_RXMAXP(8), 512u),
 		FAKE_R16(USB0_EP_RXCSR(8), 1u),
 		FAKE_W16(USB0_EP_RXCSR(8), 0x10u),
 		FAKE_R16(USB0_EP_RXCSR(8), 0),
+		FAKE_W16(USB0_EP_RXMAXP(8), 512u),
 		FAKE_W16(USB0_EP_RXCSR(8), 0x80u),
 		FAKE_W16(USB0_INTRRXE, 0x100u),
 		/* interrupt IN 0x81: single-buffered */
 		FAKE_W8(USB0_INDEX, 1u),
 		FAKE_W8(USB0_TXFIFOSZ, 0x01u),
 		FAKE_W16(USB0_TXFIFOADDR, (64u + 2048u) / 8u),
+		FAKE_R16(USB0_EP_TXCSR(1), 0),
+		FAKE_R16(USB0_EP_TXCSR(1), 0),
 		FAKE_W16(USB0_EP_TXMAXP(1), 16u),
-		FAKE_R16(USB0_EP_TXCSR(1), 0),
-		FAKE_R16(USB0_EP_TXCSR(1), 0),
 		FAKE_W16(USB0_EP_TXCSR(1), 0x40u),
 		FAKE_W16(USB0_INTRTXE, 0x83u),
 	};
 
 	reset();
+	fake_mmr_queue_read(USB0_EP_TXCSR(7), USB_TXCSR_NEFIFO | USB_TXCSR_TXPKTRDY);
+	fake_mmr_queue_read(USB0_EP_TXCSR(7), 0);
 	fake_mmr_queue_read(USB0_EP_RXCSR(8), 1u);
 	fake_mmr_queue_read(USB0_EP_RXCSR(8), 0);
 	CHECK(dcd_edpt_open(0, &ep_bulk_in));
@@ -512,17 +519,22 @@ static void test_endpoint_open(void)
 /* --- Endpoint 0 ---------------------------------------------------------- */
 
 /* Make the controller hold a SETUP for the next interrupt. */
-static void post_setup(const uint8_t s[8])
+static void post_setup_csr(const uint8_t s[8], uint16_t csr)
 {
 	fake_mmr_queue_read(USB0_IRQ, 0);
 	fake_mmr_queue_read(USB0_INTRTX, 1u);
 	fake_mmr_queue_read(USB0_INTRRX, 0);
-	fake_mmr_queue_read(USB0_EP0_CSR, USB_CSR0_RXPKTRDY);
+	fake_mmr_queue_read(USB0_EP0_CSR, csr);
 	fake_mmr_queue_read(USB0_EP0_CNT, 8u);
 	fake_mmr_queue_read(USB0_FIFO(0), (uint32_t)s[0] | (uint32_t)s[1] << 8 |
 			    (uint32_t)s[2] << 16 | (uint32_t)s[3] << 24);
 	fake_mmr_queue_read(USB0_FIFO(0), (uint32_t)s[4] | (uint32_t)s[5] << 8 |
 			    (uint32_t)s[6] << 16 | (uint32_t)s[7] << 24);
+}
+
+static void post_setup(const uint8_t s[8])
+{
+	post_setup_csr(s, USB_CSR0_RXPKTRDY);
 }
 
 /* An endpoint 0 interrupt with CSR0 reading csr. */
@@ -569,7 +581,7 @@ static void test_ep0_get_descriptor(void)
 			FAKE_W32(USB0_FIFO(0), 0x02010257u),
 			FAKE_W8(USB0_FIFO(0), 3u),
 			FAKE_W8(USB0_FIFO(0), 1u),
-			FAKE_W16(USB0_EP0_CSR, 0x0Au),
+			FAKE_W16(USB0_EP0_CSR, 0x0Bu),	/* RXPKTRDY kept */
 		};
 		CHECK(fake_mmr_expect("ep0 in", want, ARRAY_LEN(want)));
 	}
@@ -608,6 +620,46 @@ static void test_ep0_set_address(void)
 	dcd_int_handler(0);
 	CHECK(fake_mmr_get(USB0_FADDR) == 9u);
 	CHECK(n_events == 2 && events[1].xfer_complete.ep_addr == 0x80);
+
+	/* Address 0 is an address (USB 2.0 9.4.6). */
+	post_setup(set_addr);
+	dcd_int_handler(0);
+	dcd_set_address(0, 0);
+	post_ep0(0);
+	dcd_int_handler(0);
+	CHECK(fake_mmr_get(USB0_FADDR) == 0u);
+}
+
+/* An address whose status stage did not complete is never taken: not at the
+ * end of the next request, whichever way the host gave the first one up. */
+static void test_ep0_address_dropped(void)
+{
+	static const uint8_t set_addr[8] = { 0x00, 5, 9, 0, 0, 0, 0, 0 };
+	static const uint8_t set_cfg[8] = { 0x00, 9, 1, 0, 0, 0, 0, 0 };
+	static const uint16_t end[] = {
+		USB_CSR0_SETUPEND, USB_CSR0_SENTSTALL, USB_CSR0_RXPKTRDY,
+	};
+	unsigned i;
+
+	for (i = 0; i < ARRAY_LEN(end); i++) {
+		dcd_ready();
+		post_setup(set_addr);
+		dcd_int_handler(0);
+		dcd_set_address(0, 9);
+		if (end[i] != USB_CSR0_RXPKTRDY) {
+			post_ep0(end[i]);
+			dcd_int_handler(0);
+		}
+		/* the next SETUP, or one in place of the status stage */
+		post_setup(set_cfg);
+		dcd_int_handler(0);
+		CHECK(events[n_events - 1u].event_id == DCD_EVENT_SETUP_RECEIVED);
+		CHECK(dcd_edpt_xfer(0, 0x80, NULL, 0, false));
+		post_ep0(0);
+		dcd_int_handler(0);
+		CHECK(events[n_events - 1u].event_id == DCD_EVENT_XFER_COMPLETE);
+		CHECK(fake_mmr_get(USB0_FADDR) == 0u);
+	}
 }
 
 static void test_ep0_stall(void)
@@ -626,10 +678,31 @@ static void test_ep0_stall(void)
 	/* SENTSTALL is cleared and the next SETUP is answered. */
 	post_ep0(USB_CSR0_SENTSTALL);
 	dcd_int_handler(0);
-	CHECK(fake_mmr_get(USB0_EP0_CSR) == 0);
+	CHECK(fake_mmr_get(USB0_EP0_CSR) == USB_CSR0_RXPKTRDY);
 	post_setup(vendor);
 	dcd_int_handler(0);
 	CHECK(n_events == 2);
+
+	/* A SETUP that came right after the STALL, seen in the same interrupt:
+	 * kept by the write that clears SENTSTALL, and answered. */
+	dcd_edpt_stall(0, 0x00);
+	fake_mmr_clear_log();
+	post_setup_csr(vendor, USB_CSR0_SENTSTALL | USB_CSR0_RXPKTRDY);
+	dcd_int_handler(0);
+	CHECK(n_events == 3 && events[2].event_id == DCD_EVENT_SETUP_RECEIVED);
+	/* The same after a transfer the host ended early. */
+	dcd_edpt_stall(0, 0x00);
+	fake_mmr_clear_log();
+	post_setup_csr(vendor, USB_CSR0_SETUPEND | USB_CSR0_RXPKTRDY);
+	dcd_int_handler(0);
+	CHECK(n_events == 4 && events[3].event_id == DCD_EVENT_SETUP_RECEIVED);
+	CHECK(fake_mmr_get(USB0_EP0_CSR) == (USB_CSR0_SSETUPEND | USB_CSR0_RXPKTRDY));
+
+	/* A STALL with no packet to service keeps one that comes meanwhile. */
+	dcd_ready();
+	dcd_edpt_stall(0, 0x00);
+	CHECK(fake_mmr_get(USB0_EP0_CSR) ==
+	      (USB_CSR0_SENDSTALL | USB_CSR0_RXPKTRDY));
 }
 
 static unsigned filter_calls;
@@ -677,7 +750,7 @@ static void test_ep0_filter(void)
 			FAKE_W16(USB0_EP0_CSR, USB_CSR0_SPKTRDY),
 			FAKE_W8(USB0_FIFO(0), 0),
 			FAKE_W8(USB0_FIFO(0), 0),
-			FAKE_W16(USB0_EP0_CSR,
+			FAKE_W16(USB0_EP0_CSR, USB_CSR0_RXPKTRDY |
 				 USB_CSR0_TXPKTRDY | USB_CSR0_DATAEND),
 		};
 		struct fake_mmr_access w[8];
@@ -783,7 +856,7 @@ static void test_ep0_coalesced_filter(void)
 	CHECK(n_events == 5 && events[4].xfer_complete.ep_addr == 0x80);
 	CHECK(filter_calls == 4);
 	CHECK(fake_mmr_get(USB0_EP0_CSR) ==
-	      (USB_CSR0_TXPKTRDY | USB_CSR0_DATAEND));
+	      (USB_CSR0_RXPKTRDY | USB_CSR0_TXPKTRDY | USB_CSR0_DATAEND));
 
 	/* Forwarded: the stack sees it as before. */
 	post_ep0(0);
@@ -1018,16 +1091,18 @@ static void test_clear_ends_transfer(void)
 	CHECK(dcd_edpt_xfer(0, 0x87, data, 600, false));
 	CHECK(dcd_edpt_xfer(0, 0x08, buf, 64, false));
 
-	/* Its packet leaves the FIFO and the toggle is reset. */
+	/* Its packet leaves the FIFO, whose flush needs TXPKTRDY set and not
+	 * only a packet inside (HRM Table 28-50), and the toggle is reset. */
 	fake_mmr_clear_log();
+	fake_mmr_queue_read(USB0_EP_TXCSR(7), USB_TXCSR_NEFIFO | USB_TXCSR_TXPKTRDY);
 	fake_mmr_queue_read(USB0_EP_TXCSR(7), USB_TXCSR_NEFIFO);
-	fake_mmr_queue_read(USB0_EP_TXCSR(7), 0);
 	dcd_edpt_clear_stall(0, 0x87);
 	{
 		static const struct fake_mmr_access want[] = {
-			FAKE_R16(USB0_EP_TXCSR(7), USB_TXCSR_NEFIFO),
+			FAKE_R16(USB0_EP_TXCSR(7), USB_TXCSR_NEFIFO |
+				 USB_TXCSR_TXPKTRDY),
 			FAKE_W16(USB0_EP_TXCSR(7), USB_TXCSR_FLUSHFIFO),
-			FAKE_R16(USB0_EP_TXCSR(7), 0),
+			FAKE_R16(USB0_EP_TXCSR(7), USB_TXCSR_NEFIFO),
 			FAKE_W16(USB0_EP_TXCSR(7), USB_TXCSR_CLRDATATGL),
 		};
 		CHECK(fake_mmr_expect("clear in", want, ARRAY_LEN(want)));
@@ -1067,7 +1142,13 @@ static void test_bus_events(void)
 	fake_mmr_queue_read(USB0_IRQ, USB_IRQ_RSTBABBLE);
 	fake_mmr_set(USB0_POWER, USB_POWER_HSEN | USB_POWER_HSMODE |
 		     USB_POWER_SOFTCONN);
+	/* whatever it did to the enables, they are written again (S-10a.030) */
+	fake_mmr_set(USB0_IEN, 0xFFu);
+	fake_mmr_set(USB0_INTRTXE, 0xFFFFu);
+	fake_mmr_set(USB0_INTRRXE, 0xFFFFu);
 	dcd_int_handler(0);
+	CHECK(fake_mmr_get(USB0_IEN) == (USB_IRQ_SUSPEND | USB_IRQ_RESUME |
+					 USB_IRQ_RSTBABBLE | USB_IRQ_DISCON));
 	CHECK(n_events == 1);
 	CHECK(events[0].event_id == DCD_EVENT_BUS_RESET);
 	CHECK(events[0].bus_reset.speed == TUSB_SPEED_HIGH);
@@ -1136,6 +1217,7 @@ int main(void)
 	RUN(test_endpoint_open);
 	RUN(test_ep0_get_descriptor);
 	RUN(test_ep0_set_address);
+	RUN(test_ep0_address_dropped);
 	RUN(test_ep0_stall);
 	RUN(test_ep0_filter);
 	RUN(test_ep0_coalesced_filter);

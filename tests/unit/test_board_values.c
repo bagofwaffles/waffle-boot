@@ -316,6 +316,14 @@ static void test_buses(void)
 	CHECK(opxy_msi.flush_timeout_us > opxy_msi.busy_timeout_us);
 	CHECK(opxy_msi.flush_timeout_us + opxy_msi.busy_timeout_us +
 	      2u * opxy_msi.xfer_timeout_us <= 10000000u);
+	/* The same of an erase's longest DAT0 wait and its CMD13s, after what
+	 * an earlier failure may still take (1.5 s). */
+	CHECK(1500000u + opxy_msi.flush_timeout_us + opxy_msi.busy_timeout_us <= 9500000u);
+	/* Every switch time EXT_CSD can state, 255 x 10 ms, and the CMD13s;
+	 * the bring-up's own bounds stay S-09.018's. */
+	CHECK(opxy_msi.switch_timeout_us > 2550000u &&
+	      1500000u + opxy_msi.switch_timeout_us + opxy_msi.busy_timeout_us <= 9500000u);
+	CHECK(opxy_msi_bringup.switch_timeout_us == 0u && opxy_msi_bringup.flush_timeout_us == 0u);
 	/* S-13b.057: a multi-block write, its data phase whole, then DAT0
 	 * and CMD13, inside a request's T_EXEC (10 s) with 2 s to spare; a
 	 * stall fails on one block's allowance before the whole runs out. */
@@ -569,6 +577,8 @@ static void test_op1f_values(void)
 	CHECK(opxy_msi.emmc_width == 0u && opxy_msi_bringup.emmc_width == 0u);	/* 8 */
 	CHECK(opxy_msi_1f.cmd1_timeout_us == opxy_msi.cmd1_timeout_us &&
 	      opxy_msi_bringup_1f.busy_timeout_us == opxy_msi_bringup.busy_timeout_us);
+	CHECK(opxy_msi_1f.switch_timeout_us == opxy_msi.switch_timeout_us &&
+	      opxy_msi_1f.flush_timeout_us == opxy_msi.flush_timeout_us);
 	for (i = 0; i < OPXY_OS_EVTS; i++)
 		CHECK(opxy_os_entry_op1f.evt[i] == evt[i]);
 	CHECK(opxy_os_entry_op1f.sp == opxy_os_entry_master.sp &&
