@@ -38,6 +38,13 @@
 
 #if !defined(OPXY_TEST_OS)
 
+/* Receive registers of controllers this image does not use (HRM Appendix A). */
+#define TWI0_RXDATA8     0x2004A088u
+#define SPORT_RXPRI_A(n) (0x2004D044u + 0x1000u * (n))
+#define SPORT_RXSEC_A(n) (0x2004D04Cu + 0x1000u * (n))
+#define SPORT_RXPRI_B(n) (0x2004D0C4u + 0x1000u * (n))
+#define SPORT_RXSEC_B(n) (0x2004D0CCu + 0x1000u * (n))
+
 /*
  * S-10c.110: the words a read changes: a receive FIFO gives up its next entry,
  * an interrupt status clears. The MSI's register list ends at MSI_ENSHIFT; the
@@ -56,6 +63,15 @@ static const struct { uint32_t at, end; } read_changes[] = {
 	{ USB0_BASE + 0x364u, USB0_BASE + 0x368u },	/* LPM_IRQ */
 	{ RTC0_STAT, RTC0_STAT + 4u },
 	{ RTC0_INITSTAT, RTC0_INITSTAT + 4u },
+	{ TWI0_RXDATA8, TWI0_RXDATA8 + 8u },		/* and RXDATA16 */
+	{ SPORT_RXPRI_A(0u), SPORT_RXPRI_A(0u) + 4u },
+	{ SPORT_RXSEC_A(0u), SPORT_RXSEC_A(0u) + 4u },
+	{ SPORT_RXPRI_B(0u), SPORT_RXPRI_B(0u) + 4u },
+	{ SPORT_RXSEC_B(0u), SPORT_RXSEC_B(0u) + 4u },
+	{ SPORT_RXPRI_A(1u), SPORT_RXPRI_A(1u) + 4u },
+	{ SPORT_RXSEC_A(1u), SPORT_RXSEC_A(1u) + 4u },
+	{ SPORT_RXPRI_B(1u), SPORT_RXPRI_B(1u) + 4u },
+	{ SPORT_RXSEC_B(1u), SPORT_RXSEC_B(1u) + 4u },
 };
 
 /* This image and its heap, and the registers. The OTP controller takes no
