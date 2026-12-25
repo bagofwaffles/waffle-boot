@@ -33,6 +33,7 @@ struct ep {
 	unsigned ntx, nrx, rrx;		/* loaded; received; read */
 	bool txrdy, rxrdy;
 	bool tx_stall, rx_stall, tx_sent, rx_sent;
+	bool ne;			/* NEFIFO still set after the packet went */
 	unsigned tx_tgl, rx_tgl;	/* the device's data toggles */
 	uint16_t txmaxp, rxmaxp;
 	uint8_t txsz, rxsz;
@@ -49,6 +50,8 @@ static struct {
 	bool hs_host;
 	uint8_t host_addr;		/* the address the host uses */
 	uint64_t us, phy_on, conn_on, conn_off;
+	uint8_t late[8];		/* a SETUP that arrives inside a poll */
+	bool late_armed, late_send;	/* at INTRTX's read; at a FIFO write */
 	unsigned violations;
 } m;
 
@@ -57,6 +60,8 @@ static void bad(const char *what, wb_mmr_addr addr)
 	printf("  model: %s (register 0x%03x)\n", what, (unsigned)(addr - USB0_BASE));
 	m.violations++;
 }
+
+static bool host_setup(const uint8_t s[8]);
 
 /* The width in bits of each register the driver may use (HRM Table A-77
  * and the diagrams); 0 for any other. The FIFOs take 32, 16 and 8. */
@@ -133,6 +138,10 @@ static void csr0_put(uint32_t v, wb_mmr_addr addr)
 			bad("a packet released unread", addr);
 		e->rxrdy = false;
 	}
+	if (e->rxrdy && !(v & 1u << 0)) {
+		bad("a received packet given up", addr);
+		e->rxrdy = false;
+	}
 	if (v & 1u << 7)
 		m.setupend = false;
 	if (!(v & 1u << 2))
@@ -153,6 +162,8 @@ static void csr0_put(uint32_t v, wb_mmr_addr addr)
 static void txcsr_put(struct ep *e, uint32_t v, wb_mmr_addr addr)
 {
 	if (v & 1u << 3) {
+		if (!e->txrdy)
+			bad("a transmit flush without TXPKTRDY", addr);
 		e->txrdy = false;
 		e->ntx = 0;
 	}
@@ -209,6 +220,10 @@ static bool on_read(unsigned width, wb_mmr_addr addr, uint32_t *value)
 	case 0x002:
 		*value = m.intrtx;		/* read clears */
 		m.intrtx = 0;
+		if (m.late_armed) {
+			m.late_armed = false;
+			(void)host_setup(m.late);
+		}
 		return true;
 	case 0x004:
 		*value = m.intrrx;
@@ -234,6 +249,8 @@ static bool on_read(unsigned width, wb_mmr_addr addr, uint32_t *value)
 	case 0x2:
 		*value = (e->txrdy ? 3u : 0u) | (e->tx_stall ? 1u << 4 : 0u) |
 			 (e->tx_sent ? 1u << 5 : 0u);
+		if (e->ne)
+			*value |= 1u << 1;
 		break;
 	case 0x4:
 		*value = e->rxmaxp;
@@ -255,6 +272,10 @@ static bool on_write(unsigned width, wb_mmr_addr addr, uint32_t v)
 	struct ep *e;
 
 	if (off >= 0x20u && off < 0x20u + 4u * EPS) {
+		if (m.late_send) {
+			m.late_send = false;
+			(void)host_setup(m.late);
+		}
 		fifo_push((off - 0x20u) / 4u, addr, width / 8u, v);
 		return true;
 	}
@@ -307,6 +328,8 @@ static bool on_write(unsigned width, wb_mmr_addr addr, uint32_t v)
 	e = &m.ep[(off - 0x100u) / 0x10u];
 	switch (off & 0xFu) {
 	case 0x0:
+		if (e->ntx != 0u)
+			bad("TXMAXP written with data in the FIFO", addr);
 		e->txmaxp = (uint16_t)v;
 		break;
 	case 0x2:
@@ -672,6 +695,25 @@ static void test_enumerate(void)
 	}
 }
 
+/* S-10a.021: the configuration as at the other speed, bDescriptorType 7. */
+static void test_other_speed(void)
+{
+	for (unsigned hs = 0; hs < 2u; hs++) {
+		uint8_t d[128], ref[128];
+
+		addressed(hs != 0u);
+		CHECK(request(0x80, 6, 0x0700, 0, 255, d) == 67);
+		(void)fr_usb_desc_config(hs == 0u, ref, sizeof ref);
+		ref[1] = 7u;
+		CHECK(memcmp(d, ref, 67) == 0);
+		CHECK(request(0x80, 6, 0x0700, 0, 9, d) == 9 && d[1] == 7u && d[2] == 67u);
+		CHECK(request(0x80, 6, 0x0701, 0, 9, d) == STALL);
+		/* the current speed's keeps its type */
+		CHECK(request(0x80, 6, 0x0200, 0, 9, d) == 9 && d[1] == 2u);
+		CHECK(clean());
+	}
+}
+
 /* The configured endpoints: FIFO blocks that lie apart, past endpoint 0's
  * 64 bytes and inside the 16 KB, each no smaller than its packet, which is
  * the speed's (S-10a.021), at DATA0. */
@@ -733,6 +775,110 @@ static void test_address(void)
 	/* back to the default state */
 	CHECK(request(0x00, 5, 0, 0, 0, NULL) == 0 && m.faddr == 0u);
 	CHECK(clean());
+}
+
+/* A status stage that did not complete: the address is not taken, then or
+ * at a later request's end. */
+static void test_address_given_up(void)
+{
+	static const uint8_t set[8] = { 0x00, 5, 9, 0, 0, 0, 0, 0 };
+	uint8_t d[8];
+
+	/* SETUPEND: the host gave the transfer up for a new SETUP */
+	addressed(true);
+	CHECK(host_setup(set));
+	poll();
+	m.dataend = false;
+	m.open = true;			/* the DATAEND write came too late */
+	CHECK(request(0x80, 8, 0, 0, 1, d) == 1);
+	CHECK(m.faddr == 5u);
+	CHECK(request(0x00, 9, 1, 0, 0, NULL) == 0);
+	CHECK(m.faddr == 5u);
+
+	/* the same with nothing after it yet */
+	CHECK(host_setup(set));
+	poll();
+	m.dataend = false;
+	m.setupend = true;
+	m.intrtx |= 1u;
+	poll();
+	CHECK(m.faddr == 5u);
+	CHECK(request(0x80, 8, 0, 0, 1, d) == 1 && m.faddr == 5u);
+
+	/* the controller answered the status stage with a STALL */
+	CHECK(host_setup(set));
+	poll();
+	m.dataend = false;
+	(void)stall0();
+	poll();
+	CHECK(m.faddr == 5u);
+	CHECK(request(0x00, 9, 1, 0, 0, NULL) == 0 && m.faddr == 5u);
+	CHECK(clean());
+}
+
+/* A SETUP that arrives between the driver's reading of the interrupt flags
+ * and of the control register is served in that poll; its flag, read in the
+ * next, is not the status stage's end. */
+static void test_address_flag_race(void)
+{
+	static const uint8_t set[8] = { 0x00, 5, 9, 0, 0, 0, 0, 0 };
+
+	addressed(true);
+	memcpy(m.late, set, 8);
+	m.late_armed = true;
+	poll();
+	CHECK(m.dataend);		/* served */
+	poll();
+	poll();
+	CHECK(m.faddr == 5u);
+	CHECK(host_status(true) == 0);
+	poll();
+	CHECK(m.faddr == 9u);
+	CHECK(clean());
+}
+
+/* S-10a.030: SENTSTALL and SETUPEND cleared with a SETUP waiting keep it. */
+static void test_setup_kept(void)
+{
+	static const uint8_t cfg[8] = { 0x80, 6, 0, 2, 0, 0, 255, 0 };
+	static const uint8_t what[8] = { 0x80, 0x40, 0, 0, 0, 0, 1, 0 };
+	static const uint8_t get[8] = { 0x80, 8, 0, 0, 0, 0, 1, 0 };
+	uint8_t d[64];
+
+	/* given up after the first packet of a data stage */
+	addressed(true);
+	CHECK(host_setup(cfg));
+	poll();
+	CHECK(host_in0(d) == 64);
+	CHECK(control(get, NULL, d) == 1 && d[0] == 0u);
+	/* given up by an early status stage */
+	CHECK(host_setup(cfg));
+	poll();
+	CHECK(host_in0(d) == 64);
+	CHECK(host_status(false) == 0);
+	CHECK(control(get, NULL, d) == 1 && d[0] == 0u);
+	/* a STALL taken and the next SETUP sent between two polls */
+	CHECK(host_setup(what));
+	poll();
+	CHECK(host_in0(d) == STALL);
+	CHECK(host_setup(get));
+	poll();
+	poll();
+	CHECK(host_in0(d) == 1 && d[0] == 0u);
+	poll();
+	CHECK(host_status(false) == 0);
+	poll();
+	CHECK(clean());
+	/* sent while the driver loads a reply's packet, a full or a last one */
+	for (unsigned i = 0; i < 2u; i++) {
+		addressed(true);
+		memcpy(m.late, get, 8);
+		CHECK(host_setup(i ? get : cfg));
+		m.late_send = true;
+		poll();
+		CHECK(!m.late_send && m.ep[0].rxrdy);
+		CHECK(clean());
+	}
 }
 
 /* A packet that is no SETUP is refused, and the next SETUP answered. */
@@ -986,6 +1132,16 @@ static void test_reselect(void)
 	}
 }
 
+/* NEFIFO alone is no reason to flush: FLUSHFIFO is for a packet that is
+ * ready (HRM USB_EP[n]_TXCSR_P). */
+static void test_flush(void)
+{
+	configured(true);
+	m.ep[9].ne = true;
+	CHECK(request(0x00, 9, 1, 0, 0, NULL) == 0);
+	CHECK(clean());
+}
+
 /* A bus reset, and a disconnect: address, configuration and data gone; the
  * next host starts from the default state, at its own speed. */
 static void test_reset(void)
@@ -1025,8 +1181,12 @@ int main(void)
 {
 	RUN(test_attach);
 	RUN(test_enumerate);
+	RUN(test_other_speed);
 	RUN(test_endpoints);
 	RUN(test_address);
+	RUN(test_address_given_up);
+	RUN(test_address_flag_race);
+	RUN(test_setup_kept);
 	RUN(test_not_a_setup);
 	RUN(test_requests);
 	RUN(test_cdc);
@@ -1034,6 +1194,7 @@ int main(void)
 	RUN(test_bulk_in);
 	RUN(test_halt);
 	RUN(test_reselect);
+	RUN(test_flush);
 	RUN(test_reset);
 	return check_summary("test_front_usb_dev");
 }

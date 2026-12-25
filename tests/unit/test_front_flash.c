@@ -7,7 +7,8 @@
  * S-13b.017, a frame whose transfer ends with a controller error (a receive
  * overrun) sent again from its first frame, the WREN included, after an
  * RDSR has read WIP = 0, up to three tries once the front has erased or
- * programmed, one try before; a timeout never tried again. A part that
+ * programmed, one try before; a timeout never tried again, and its late
+ * word not taken for the next frame's. A part that
  * never reads ready: FR_FLASH_BUSY after one bounded wait, and one such
  * wait in the first stage's fingerprint.
  */
@@ -25,13 +26,15 @@
 #define N 2u
 #define SIZE 0x100000u
 
-/* The part and the controller's FIFOs, one word in flight. */
+/* The part and the controller's receive FIFO. */
 static struct {
 	bool selected, mute, wel, wip;
 	uint8_t frame[300];
 	size_t flen;
-	uint32_t rx;
-	bool rx_full;
+	uint32_t rx[8];
+	unsigned nrx;		/* words in it */
+	bool late, held;	/* the next word comes in after its frame */
+	uint32_t ctl;
 	uint32_t stat;
 	unsigned busy_polls;	/* RDSRs that still read WIP = 1 */
 	uint8_t mem[SIZE];
@@ -121,10 +124,11 @@ static bool hook(void *ctx, enum fake_mmr_op op, unsigned width, wb_mmr_addr add
 	(void)width;
 	if (op == FAKE_MMR_READ) {
 		if (addr == SPI_STAT(N))
-			*value = d.stat | (d.rx_full ? 0u : SPI_STAT_RFE);
-		else if (addr == SPI_RFIFO(N) && d.rx_full) {
-			*value = d.rx;
-			d.rx_full = false;
+			*value = d.stat | (d.nrx ? 0u : SPI_STAT_RFE);
+		else if (addr == SPI_RFIFO(N) && d.nrx) {
+			*value = d.rx[0];
+			d.nrx--;
+			memmove(d.rx, d.rx + 1, d.nrx * sizeof d.rx[0]);
 		}
 		return true;
 	}
@@ -137,8 +141,16 @@ static bool hook(void *ctx, enum fake_mmr_op op, unsigned width, wb_mmr_addr add
 			d.violations++;
 		if (d.mute)
 			return true;
-		d.rx = reply((uint8_t)*value);
-		d.rx_full = true;
+		if (!(d.ctl & SPI_CTL_EN) || d.nrx >= ARRAY_LEN(d.rx)) {
+			d.violations++;
+			return true;
+		}
+		d.rx[d.nrx] = reply((uint8_t)*value);
+		if (d.late)
+			d.held = true;
+		else
+			d.nrx++;
+		d.late = false;
 		if (d.fail_left > 0u && d.frame[0] == d.fail_op &&
 		    d.flen - 1u == (d.fail_op == OP_WREN ? 0u : d.fail_op == OP_SE ? 3u : 4u)) {
 			d.stat |= SPI_STAT_ROR;
@@ -148,9 +160,21 @@ static bool hook(void *ctx, enum fake_mmr_op op, unsigned width, wb_mmr_addr add
 		const bool on = (*value & SPI_SLVSEL_SSE(FLASH_SEL)) &&
 				!(*value & SPI_SLVSEL_SSEL(FLASH_SEL));
 
-		if (d.selected && !on)
+		if (d.selected && !on) {
 			end_frame();
+			if (d.held)
+				d.nrx++;
+			d.held = false;
+		}
 		d.selected = on;
+	} else if (addr == SPI_CTL(N)) {
+		/* disabled after having been enabled: the FIFOs are reset */
+		if ((d.ctl & SPI_CTL_EN) && !(*value & SPI_CTL_EN)) {
+			d.nrx = 0;
+			if (d.selected)
+				d.violations++;		/* in a frame */
+		}
+		d.ctl = *value;
 	}
 	return true;
 }
@@ -276,6 +300,39 @@ static void test_timeout(void)
 	}
 }
 
+/* A word that comes in after its frame timed out is no part of the next one:
+ * the controller is off and on again, with the chip select high, before
+ * anything else is sent. Without a timeout it stays on. */
+static void test_timeout_word(void)
+{
+	static const uint8_t data[4] = { 0x11, 0x22, 0x33, 0x44 };
+	uint8_t b[4];
+
+	start();
+	memcpy(d.mem + 0x100u, data, sizeof data);
+	CHECK(f->read(f->ctx, 0x100u, b, 4u) == FR_FLASH_OK);
+	fake_mmr_clear_log();
+	CHECK(f->read(f->ctx, 0x100u, b, 4u) == FR_FLASH_OK);
+	for (size_t i = 0; i < fake_mmr_count(); i++)
+		CHECK(fake_mmr_log()[i].op != FAKE_MMR_WRITE ||
+		      fake_mmr_log()[i].addr != SPI_CTL(N));
+	for (unsigned i = 0; i < 2u; i++) {
+		d.late = true;
+		CHECK(f->read(f->ctx, 0x100u, b, 4u) == FR_FLASH_IO);
+		CHECK(!d.held && d.nrx == 0u);
+		CHECK(d.ctl == (FLASH_CTL | SPI_CTL_EN));
+		memset(b, 0, sizeof b);
+		CHECK(f->read(f->ctx, 0x100u, b, 4u) == FR_FLASH_OK);
+		CHECK(memcmp(b, data, sizeof b) == 0);
+	}
+	/* in a write's first frame: the next write is right */
+	d.late = true;
+	CHECK(f->program(f->ctx, 0x200u, data, 4u) == FR_FLASH_IO);
+	CHECK(f->program(f->ctx, 0x200u, data, 4u) == FR_FLASH_OK);
+	CHECK(memcmp(d.mem + 0x200u, data, sizeof data) == 0);
+	CHECK(d.violations == 0u);
+}
+
 /* READs: one try before the front's first erase or program; afterwards up
  * to three, each after an RDSR that reads WIP = 0. */
 static void test_reads(void)
@@ -347,6 +404,7 @@ int main(void)
 	RUN(test_write_once);
 	RUN(test_write_every_try);
 	RUN(test_timeout);
+	RUN(test_timeout_word);
 	RUN(test_reads);
 	RUN(test_stuck);
 	return check_summary("test_front_flash");

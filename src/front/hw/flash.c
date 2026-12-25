@@ -144,6 +144,14 @@ static bool frame(const uint8_t *head, uint32_t nhead, const uint8_t *tx, uint8_
 	if (ok && len != 0u)
 		ok = xfer(tx, rx, len);
 	chip_select(false);
+	if (!ok && !ctl_err) {
+		/* A timeout: a word may still be on its way. Disabling the
+		 * controller resets its FIFOs, so the next frame starts with
+		 * none. */
+		wb_mmr_write32(SPI_CTL(FLASH_SPI), FLASH_CTL);
+		wb_mmr_write32(SPI_CTL(FLASH_SPI), FLASH_CTL | SPI_CTL_EN);
+		wb_mmr_sync();
+	}
 	return ok;
 }
 

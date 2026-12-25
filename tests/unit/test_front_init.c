@@ -6,7 +6,8 @@
  * reset does; the clock and DDR values it writes are the board's (opxy_cgu,
  * opxy_dmc), which the drivers' checks hold to the data sheet and the HRM
  * (test_board_values.c); and the order and waits of S-13a.008, .009, .018,
- * with no wait on DMC0_STAT.IDLE.
+ * with no wait on DMC0_STAT.IDLE and none that ends the stage for a PLL
+ * found in bypass.
  */
 #include "support/check.h"
 #include "support/fake_core.h"
@@ -202,6 +203,77 @@ static void test_cgu_sequence(void)
 	CHECK(fake_mmr_get(CGU0_CTL) == wb_cgu_ctl_value(&opxy_cgu));
 }
 
+/* A PLL in bypass when the stage starts: until PLLBPCL, or, held, until
+ * the CGU relocks for a new multiplier. In bypass the clocks are not yet
+ * aligned (HRM "Configuring CGU Modes": leaving it clears CLKSALGN). */
+static struct {
+	bool bypass, held;
+	unsigned pllctl;	/* writes to CGU0_PLLCTL */
+	uint32_t asked;		/* the last one's value */
+} pll;
+
+static bool bypass_hook(void *ctx, enum fake_mmr_op op, unsigned width,
+			wb_mmr_addr addr, uint32_t *value)
+{
+	if (op == FAKE_MMR_WRITE && addr == CGU0_PLLCTL) {
+		pll.pllctl++;
+		pll.asked = *value;
+		if ((*value & 2u) && !pll.held)
+			pll.bypass = false;
+	}
+	if (op == FAKE_MMR_WRITE && addr == CGU0_CTL)
+		pll.bypass = false;
+	if (op == FAKE_MMR_READ && addr == CGU0_STAT && pll.bypass) {
+		*value = CGU_STAT_PLLEN | CGU_STAT_PLOCK | CGU_STAT_PLLBP |
+			 (pll.held ? 0u : CGU_STAT_CLKSALGN);
+		return true;
+	}
+	return unit_hook(ctx, op, width, addr, value);
+}
+
+/* S-13a.008: PLLBP at the entry does not stop the stage. It asks the PLL
+ * out of bypass, once and with that request alone, waits a bounded time and
+ * goes on; every CGU value ends as on any start. */
+static void test_bypass_at_entry(void)
+{
+	for (unsigned held = 0; held < 2u; held++) {
+		size_t i, asked = 0, div = 0;
+
+		fake_mmr_reset();
+		fake_core_reset();
+		fake_core_set_cycle_step(100000u);
+		fake_mmr_set(RCU0_STAT, 1u << 8);
+		pll.bypass = true;
+		pll.held = held != 0u;
+		pll.pllctl = 0;
+		pll.asked = 0;
+		fake_mmr_set_hook(bypass_hook, NULL);
+		fr_init_stage(0);
+		CHECK(pll.pllctl == 1u && pll.asked == 2u);
+		for (i = 0; i < fake_mmr_count(); i++) {
+			const struct fake_mmr_access *a = &fake_mmr_log()[i];
+
+			if (a->op == FAKE_MMR_WRITE && a->addr == CGU0_PLLCTL)
+				asked = i + 1u;
+			if (a->op == FAKE_MMR_WRITE && a->addr == CGU0_DIV && !div)
+				div = i + 1u;
+		}
+		CHECK(asked != 0u && asked < div);
+		CHECK(fake_mmr_get(CGU0_DIV) == wb_cgu_div_value(&opxy_cgu));
+		CHECK((fake_mmr_get(CGU0_CTL) & (CGU_CTL_MSEL_MASK | CGU_CTL_DF)) ==
+		      wb_cgu_ctl_value(&opxy_cgu));
+		CHECK((fake_mmr_get(DMC0_CTL) & ~DMC_CTL_INIT) == opxy_dmc.ctl);
+	}
+	/* full-on at the entry: CGU0_PLLCTL is left alone */
+	pll.bypass = false;
+	pll.pllctl = 0;
+	fake_mmr_reset();
+	fake_core_reset();
+	fake_mmr_set_hook(bypass_hook, NULL);
+	fr_init_stage(0);
+	CHECK(pll.pllctl == 0u);
+}
+
 static uint64_t t_cal, t_dll;
 
 static bool stamp_hook(void *ctx, enum fake_mmr_op op, unsigned width,
@@ -237,6 +309,7 @@ int main(void)
 	RUN(test_values);
 	RUN(test_dmc_sequence);
 	RUN(test_cgu_sequence);
+	RUN(test_bypass_at_entry);
 	RUN(test_dll_wait);
 	return check_summary("test_front_init");
 }

@@ -1,11 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * The stored boot logo (handoff.h's format), as the front checks and
- * draws it: every check passes, or the caller draws its own logo. Every
- * loop is bounded by sizes the header check has already limited.
- *
- * SPEC-Q: the stored logo, its slot's choice and its check have no
- * requirement label yet.
+ * The stored boot logo (S-02.109 to S-02.111, handoff.h's format), as the
+ * front checks and draws it: every check passes, or the caller draws its
+ * own logo. Every loop is bounded by sizes the header check has already
+ * limited.
  */
 #ifndef FRONT_DISPLAY_LOGO_H
 #define FRONT_DISPLAY_LOGO_H

@@ -156,6 +156,7 @@ static void test_timing(void)
 	CHECK((wst + wat) * 10u >= 15u);		/* tAST, tDST */
 	CHECK(wht * 10u >= 15u);			/* tAHT, tDHT */
 	CHECK(fake_mmr_get(SMC0_B0CTL) == 1u);		/* asynchronous SRAM, AMS0 */
+	CHECK(((etim >> 16) & 0xFu) >= 2u);		/* PGWS: never 0 or 1 */
 	/* the timing before the enable */
 	CHECK(wrote(SMC0_B0TIM, 0u) != 0u && wrote(SMC0_B0ETIM, 0u) != 0u);
 	CHECK(wrote(SMC0_B0TIM, 0u) < wrote(SMC0_B0CTL, 1u));

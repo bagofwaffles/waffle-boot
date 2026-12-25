@@ -134,8 +134,8 @@ static void test_setup(void)
 		k++;
 	}
 	CHECK(k == ARRAY_LEN(seq) && mask == 1u && sync == n);
-	/* the front polls: neither buffer's nor the line status's interrupt */
-	CHECK((masked & 0x7u) == 0x7u);
+	/* the front polls: every interrupt off (UART_IMSK, bits 0 to 9) */
+	CHECK(masked == 0x3FFu);
 	CHECK(u.violations == 0u && fake_mmr_errors() == 0u);
 }
 

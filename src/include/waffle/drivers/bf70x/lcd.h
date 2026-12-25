@@ -52,6 +52,7 @@
 /* SMC_B0ETIM (HRM Table 10-4). */
 #define SMC_ETIM_TT(n)   ((uint32_t)(n) << 8)	/* 1-7 */
 #define SMC_ETIM_IT(n)   ((uint32_t)(n) << 12)	/* 0-7 */
+#define SMC_ETIM_PGWS(n) ((uint32_t)(n) << 16)	/* never 0 or 1 */
 
 /* SMC bank 0 (data sheet memory map; the CPLB map's 64 MB I/O page). */
 #define WB_LCD_SMC_BANK0 0x70000000u
@@ -61,11 +62,12 @@
  * hold 2, no idle: 70 ns per byte, WR low 30 ns, D[7:0] valid 50 ns
  * before and 20 ns after WR's rising edge (S-13c.003: 66, 15, 15, 15 ns).
  * Reads never go through the bank; their fields are the reset values'
- * order of magnitude.
+ * order of magnitude, and the page wait states the reset value: the bank
+ * is not in page mode.
  */
 #define WB_LCD_B0TIM  (SMC_TIM_WST(2) | SMC_TIM_WAT(3) | SMC_TIM_WHT(2) | \
 		       SMC_TIM_RST(2) | SMC_TIM_RAT(5) | SMC_TIM_RHT(2))
-#define WB_LCD_B0ETIM (SMC_ETIM_TT(2) | SMC_ETIM_IT(0))
+#define WB_LCD_B0ETIM (SMC_ETIM_TT(2) | SMC_ETIM_IT(0) | SMC_ETIM_PGWS(2))
 
 struct wb_lcd_config {
 	uint8_t dc, rd, cs, reset, te;	/* GPIO pins (WB_PIN) */
