@@ -1101,10 +1101,15 @@ static void test_1f_footprint(void)
 	CHECK(s.st.store.emmc(s.st.store.ctx, S09_READ_SECTOR, 0x47FFFFu, 0u, data,
 			      S03_SECTOR) == 0);
 	CHECK(data_cmds() == n + 1u);
-	/* a boot partition's sectors are not the user area's */
+	/* a boot partition ends at its own size (S-13b.054) */
+	CHECK(s.st.emmc.boot_size != 0u);
 	CHECK(s.st.store.emmc(s.st.store.ctx, S09_SELECT, 1u, 0u, NULL, 0u) == 0);
-	CHECK(s.st.store.emmc(s.st.store.ctx, S09_READ_SECTOR, 0x500000u, 0u, data,
-			      S03_SECTOR) == 0);
+	CHECK(s.st.store.emmc(s.st.store.ctx, S09_READ_SECTOR,
+			      s.st.emmc.boot_size / S03_SECTOR - 1u, 0u, data, S03_SECTOR) == 0);
+	n = data_cmds();
+	CHECK(s.st.store.emmc(s.st.store.ctx, S09_READ_SECTOR,
+			      s.st.emmc.boot_size / S03_SECTOR, 0u, data, S03_SECTOR) != 0);
+	CHECK(data_cmds() == n);
 	/* the OP-XY reads its FAT region */
 	reset(GOOD);
 	opxy_storage_init(&s.st, &s.hw, &wb_device_opxy, true);
