@@ -110,7 +110,8 @@ static int32_t f_stage(void *c, uint32_t off, const uint8_t *d, uint32_t n)
 	staged_n = n;
 	if (off > sizeof staged || n > sizeof staged - off)
 		return -1;
-	memcpy(staged + off, d, n);
+	if (n != 0u)
+		memcpy(staged + off, d, n);
 	return 0;
 }
 static uint64_t f_cycles(void *c) { (void)c; return 78187493530ull; }
@@ -932,6 +933,9 @@ static void test_stage_write(void)
 	memset(staged, 0, sizeof staged);
 	staged_calls = 0;
 	CHECK(s09_master_start(&ms));
+	/* the init forgets what an earlier master pushed */
+	CHECK(staged_calls == 1u && staged_off == 0u && staged_n == 0u);
+	staged_calls = 0;
 	/* the plain link: a piece of more than the tunnel's is refused here */
 	CHECK_EQ(s09_master_write_max(&ms), S09_TUNNEL_MAX);
 	CHECK_EQ(s09_master_stage_write(&ms, 0, img, S09_TUNNEL_MAX + 1u, &err), -1);

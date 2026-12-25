@@ -36,7 +36,9 @@
  * CMD36 and CMD38, bounded retries; neither while a boot partition is
  * selected. test_board_yaffs_emmc runs yaffs2 on that device.
  */
+#define _DEFAULT_SOURCE
 #include <string.h>
+#include <sys/mman.h>
 
 #include "support/check.h"
 #include "support/fake_core.h"
@@ -46,6 +48,8 @@
 #include "waffle/drivers/bf70x/msi.h"
 #include "waffle/bridge/records.h"
 #include "waffle/bridge/slave.h"
+#include "waffle/util/crc.h"
+#include "yaffsfs.h"
 
 /* MSI source SCLK0 / 2, as the driver's tests. */
 #define SRC_HZ 50000000u
@@ -721,6 +725,12 @@ static void test_shutdown_unmount(void)
 		CHECK(file_req(S09_STAT, "/yaffs2", &err) == 0);
 	}
 
+	/* a volume yaffs2 does not let go (here one it no longer has): the
+	 * unmount says so (S-09.041), and the next mount works */
+	CHECK(yaffs_unmount("/yaffs2") == 0);
+	CHECK(file_req(S09_UNMOUNT, "", &err) == -1 && err == 0u);
+	CHECK(file_req(S09_MOUNT, "", &err) >= 0 && err == 0u);
+
 	/* An eMMC request after the notification: the bring-up, then the
 	 * select itself. */
 	shutdown_run(0u);
@@ -851,6 +861,85 @@ static void test_user_bd_erase(void)
 	CHECK(!bd.erase_zeroes(bd.ctx));
 	s.st.ext_csd[181] = 0xFEu;
 	CHECK(bd.erase_zeroes(bd.ctx));
+}
+
+/* S-12.057: a format's erase request empties a block as a reclaim does:
+ * one erase, or zeros written on an eMMC whose erase does not leave them;
+ * outside the volume it is the erase whatever the eMMC says. */
+static void test_format_erase(void)
+{
+	const uint32_t block = 7u * S03_GROUP_SECTORS;
+
+	reset(GOOD);
+	opxy_slave_storage(&s);
+	CHECK(s.st.store.emmc(s.st.store.ctx, S09_SELECT, 0u, 0u, NULL, 0u) == 0);
+	s.st.ext_csd[181] = 0u;
+	log_start();
+	CHECK(s.st.store.emmc(s.st.store.ctx, S09_ERASE, block, 0u, NULL, 0u) == 0);
+	CHECK(logged(38) == 1u && logged(25) == 0u);
+	s.st.ext_csd[181] = 1u;
+	log_start();
+	CHECK(s.st.store.emmc(s.st.store.ctx, S09_ERASE, block, 0u, NULL, 0u) == 0);
+	CHECK(logged(38) == 0u && logged(25) == 8u);
+	for (unsigned i = 0, at = 0; i < emmc.log_n; i++)
+		if (emmc.log_idx[i] == 25u)
+			CHECK(emmc.log_arg[i] == block + 128u * at++);
+	log_start();
+	CHECK(s.st.store.emmc(s.st.store.ctx, S09_ERASE, S03_YAFFS2_LAST + 1u, 0u, NULL, 0u) == 0);
+	CHECK(logged(38) == 1u && logged(25) == 0u);
+	/* another argument is refused, not made into zeros (S-09.040) */
+	log_start();
+	CHECK(s.st.store.emmc(s.st.store.ctx, S09_ERASE, block, 1u, NULL, 0u) != 0);
+	CHECK(logged(38) == 0u && logged(25) == 0u);
+}
+
+/* S-09.084: how long a pushed copy counts. The bytes are no OS image, so a
+ * release that judges the copy says "refused", one that finds none "no OS". */
+static void test_pushed_copy(void)
+{
+	static uint8_t img[4096];
+	void *const want = (void *)(uintptr_t)OPXY_STAGING;
+	void *const got = mmap(want, sizeof img, PROT_READ | PROT_WRITE,
+			       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	const uint32_t half = sizeof img / 2u;
+	struct s09_store_ops *op = &s.st.store;
+	uint32_t crc;
+
+	if (got != want) {
+		if (got != MAP_FAILED)
+			(void)munmap(got, sizeof img);
+		printf("test_pushed_copy: skipped, no memory at the staging area\n");
+		return;
+	}
+	for (size_t i = 0; i < sizeof img; i++)
+		img[i] = (uint8_t)(i * 7u + 1u);
+	crc = wire_crc32(0u, img, sizeof img);
+	reset(GOOD);
+	opxy_slave_storage(&s);
+	s.st.emmc.crc32 = wire_crc32;
+	s.st.emmc.crc32_fast = NULL;
+#define PUSH() (op->stage_write(op->ctx, 0u, img, half) == 0 && \
+		op->stage_write(op->ctx, half, img + half, half) == 0)
+	/* the release that judged it, whatever it answered */
+	CHECK(PUSH());
+	CHECK(op->os_status(op->ctx, sizeof img, crc) == 1u && s.staged == S05_FAIL_REFUSED);
+	CHECK(op->os_status(op->ctx, sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
+	CHECK(op->stage_write(op->ctx, sizeof img, img, 4u) != 0);
+	/* the slave's own load over it */
+	CHECK(PUSH());
+	CHECK(op->os_status(op->ctx, 0u, 0u) == 1u);
+	CHECK(op->os_status(op->ctx, sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
+	/* a write at 0 */
+	CHECK(PUSH());
+	CHECK(op->stage_write(op->ctx, 0u, img, half) == 0);
+	CHECK(op->os_status(op->ctx, sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
+	/* an init: no bytes at 0 */
+	CHECK(PUSH());
+	CHECK(op->stage_write(op->ctx, 0u, NULL, 0u) == 0);
+	CHECK(op->stage_write(op->ctx, sizeof img, img, 4u) != 0);
+	CHECK(op->os_status(op->ctx, sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
+#undef PUSH
+	(void)munmap(got, sizeof img);
 }
 
 /* S-03.068: a flush reaches the eMMC only where EXT_CSD shows a cache. */
@@ -1129,6 +1218,8 @@ int main(void)
 	RUN(test_file_release);
 	RUN(test_features_fail);
 	RUN(test_user_bd_erase);
+	RUN(test_format_erase);
+	RUN(test_pushed_copy);
 	RUN(test_flush_needs_cache);
 	RUN(test_user_bd_reliable);
 	RUN(test_geometry_accepted);

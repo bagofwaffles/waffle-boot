@@ -222,8 +222,8 @@ size_t s09_files_read_manifest(struct s09_files *f, const char *dir, uint8_t *bu
 bool s09_files_erase_os_fat(struct s09_files *f);
 /* S-15.072, S-12.057: unmount, select the user area, erase every erase
  * group of the yaffs2 region in order (a failed erase does not stop the
- * rest; a failed select erases nothing), then mount again in every case.
- * False for a failed format: the select or an erase failed. */
+ * rest; a failed unmount or select erases nothing), then mount again in
+ * every case. False for a failed format: one of these failed. */
 bool s09_files_format(struct s09_files *f);
 /*
  * S-05.035, S-15.194: /yaffs2/os.ldr as a file start takes it, by its stat:

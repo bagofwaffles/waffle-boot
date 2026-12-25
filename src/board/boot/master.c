@@ -767,15 +767,16 @@ static bool copy_release(const struct opxy_master *m)
 }
 
 /* S-05.045: the host's image copied to the staging area, and its CRC-32
- * for the release, as a file start's (S-09.084) */
+ * for the release (S-09.084): the software's, since the slave's pushed copy
+ * counts for one release and a second with another value finds none */
 static enum s05_fail stage_ram(struct opxy_master *m, uint32_t *length)
 {
 	uint8_t *staging = (uint8_t *)(uintptr_t)OPXY_STAGING;
 
 	memset(&stage_load, 0, sizeof stage_load);
 	memcpy(staging, m->ram_img, m->ram_len);
-	stage_file_crc = m->emmc.crc32_fast(0u, staging, m->ram_len);
-	stage_crc_peripheral = opxy_crc_fast_used;
+	stage_file_crc = m->emmc.crc32(0u, staging, m->ram_len);
+	stage_crc_peripheral = false;
 	stage_load.length = m->ram_len;
 	*length = m->ram_len;
 	return S05_FAIL_NONE;
