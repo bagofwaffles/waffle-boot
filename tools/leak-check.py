@@ -23,7 +23,8 @@ What it looks for:
   images     no Exif, XMP or IPTC block in a JPEG or PNG: that is where
              a camera puts the place, the time and its serial number
   private    the patterns in ~/.config/bagofwaffles/leak-patterns, one
-             regular expression a line, matched without regard to case
+             regular expression a line, matched without regard to case; the
+             hooks refuse to run without one, the other modes say so
   banned     nothing descended from a commit in
              ~/.config/bagofwaffles/banned-commits is pushed
 
@@ -133,6 +134,18 @@ def patterns():
             except re.error:
                 fail('leak-patterns line %d is not a regular expression' % n)
     return _patterns
+
+
+def need_patterns():
+    """For the hooks: they run where the private patterns belong."""
+    if not patterns():
+        fail('no private pattern: add yours to leak-patterns in the private directory')
+
+
+def note_patterns():
+    """For the other modes: a clone or a container may have none."""
+    if not patterns():
+        print('leak-check: no private patterns here: that rule was not applied', file=sys.stderr)
 
 
 def banned():
@@ -341,6 +354,7 @@ def check_banned(tip, report, cwd=None):
 # ---- modes --------------------------------------------------------------
 
 def mode_tree(args):
+    note_patterns()
     report = Report()
     top = git(['rev-parse', '--show-toplevel']).decode().strip()
     for path in git(['ls-files', '-z'], top).decode('utf-8', 'surrogateescape').split('\0'):
@@ -357,6 +371,7 @@ def mode_tree(args):
 
 
 def mode_history(args):
+    note_patterns()
     report = Report()
     revs = args or ['HEAD']
     shas = set(check_commits(revs, report))
@@ -374,6 +389,7 @@ def mode_history(args):
 
 
 def mode_files(args):
+    note_patterns()
     if not args:
         fail('files: name at least one file')
     report = Report()
@@ -388,6 +404,7 @@ def mode_files(args):
 
 
 def mode_pre_commit(args):
+    need_patterns()
     report = Report()
     idents = []
     for which in ('GIT_AUTHOR_IDENT', 'GIT_COMMITTER_IDENT'):
@@ -405,6 +422,7 @@ def mode_pre_commit(args):
 
 
 def mode_commit_msg(args):
+    need_patterns()
     if len(args) != 1:
         fail('commit-msg: one file')
     report = Report()
@@ -415,6 +433,7 @@ def mode_commit_msg(args):
 
 
 def mode_pre_push(args):
+    need_patterns()
     report = Report()
     remote = args[0] if args else ''
     known = bool(remote) and git_ok(['config', '--get', 'remote.%s.url' % remote])
@@ -571,6 +590,7 @@ def mode_claude_hook(args):
                               stderr=subprocess.DEVNULL).stdout.decode('utf-8', 'replace')
         if PROJECT not in (command + cwd + here).lower():
             return 0
+        need_patterns()
         report = hook_findings(command, cwd)
     except SystemExit:
         return 2

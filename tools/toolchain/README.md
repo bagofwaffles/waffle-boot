@@ -59,8 +59,11 @@ in the install directory records the patches; a toolchain built without them is 
 `gcc-bfin-codegen.patch` fixes two patterns of the target description (`gcc/config/bfin/bfin.md`) that do
 not say what their instructions do:
 
-- **Add with shift.** `Dreg = (Dreg + Dreg) << 1` and `<< 2` saturate, and GCC used them for sums that
-  wrap. Only the pointer register form, which wraps, is left.
+- **Add with shift.** GCC used `Dreg = (Dreg + Dreg) << 1` and `<< 2` for sums that wrap. The processor's
+  Programming Reference contradicts itself on them (32-bit Add then Shift, `AddSubShift`): the instruction
+  "always saturates on overflow" on PDF page 310, and does not saturate on page 311. Only the pointer
+  register form (`DagAddSubShift`, page 395), which wraps on every page, is left, so the output is right
+  whichever page is.
 - **The end of a counted loop.** A loop the hardware counters cannot run ends in a decrement, a comparison
   with 0 and a branch, which overwrite `CC`. The pattern now says so; before, a comparison kept in `CC`
   across the branch was lost.

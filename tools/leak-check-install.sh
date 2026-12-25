@@ -65,7 +65,8 @@ Installed in $shown.
 		"type": "command", "onFailure": "block", "timeout": 20,
 		"command": "python3 -I -B $shown/leak-check.py claude-hook"}]}]}
 
-3. Your patterns, in $shown/leak-patterns.
+3. Your patterns, in $shown/leak-patterns. The hooks refuse to run
+   until there is one.
 
 The state of this clone:
 

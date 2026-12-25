@@ -3,7 +3,8 @@
 #
 # Reproducible-build check: copy the tracked tree into two fresh directories
 # at different paths, build each from clean with a different umask, locale
-# and time zone, and require the outputs to be byte-identical.
+# and time zone, and require the outputs to be byte-identical. The cross
+# build is the bootloader's image, the test OS and the installer.
 #
 # Usage: tools/repro-check.sh [host|cross|all]   (default: host)
 #
@@ -14,8 +15,8 @@ set -euo pipefail
 what=${1:-host}
 case "$what" in
 	host)  targets=(host) ;;
-	cross) targets=(cross) ;;
-	all)   targets=(host cross) ;;
+	cross) targets=(cross test-os installer) ;;
+	all)   targets=(host cross test-os installer) ;;
 	*) echo "usage: $0 [host|cross|all]" >&2; exit 2 ;;
 esac
 
