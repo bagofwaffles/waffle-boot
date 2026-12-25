@@ -53,10 +53,34 @@ class Layering(unittest.TestCase):
             with open(path, 'w') as f:
                 f.write(text)
 
-    def fails(self, allowed=frozenset()):
-        return layering.failures(self.top, allowed)
+    def fails(self, allowed=frozenset(), declared=frozenset()):
+        return layering.failures(self.top, allowed, declared)
 
     def test_clean(self):
+        self.assertEqual(self.fails(), [])
+
+    def test_a_declaration_of_its_own(self):
+        for text in ('int wb_x(int a);\n', 'void wb_x(void (*done)(int),\n\tint a);\n',
+                     'extern int wb_x(int a);\n', 'void f(void)\n{\n\textern char *wb_x;\n}\n',
+                     'extern const char wb_x[4] __attribute__((weak));\n'):
+            for rel in ('src/core/boot/core.c', 'src/drivers/bf70x/x.c'):
+                self.write({rel: text})
+                self.assertEqual(self.fails(), ['%s declares wb_x itself: include its header' % rel], text)
+                self.assertEqual(self.fails(declared={(rel, 'wb_x')}), [])
+                self.write({rel: CLEAN[rel]})
+        self.assertEqual(self.fails(declared={('src/core/boot/core.c', 'wb_x')}),
+                         ['src/core/boot/core.c no longer declares wb_x: remove it from DECLARED'])
+
+    def test_two_objects_in_one_declaration(self):
+        self.write({'src/drivers/bf70x/x.c': 'extern char a_start[], a_end[];\n'})
+        self.assertEqual([f.split()[2] for f in self.fails()], ['a_end', 'a_start'])
+
+    def test_no_declaration_of_its_own(self):
+        self.write({'src/core/boot/core.c': (
+            '/* int wb_x(int a); */\n// extern int wb_x;\nstatic int own(int a);\nint later(int a);\n'
+            'typedef int fn(int a);\nint later(int a)\n{\n\twb_y(a);\n\treturn own(a);\n}\n'
+            'static const char *text = "extern int wb_x;";\n'),
+                    'src/board/boot/a.c': 'int wb_x(int a);\n'})
         self.assertEqual(self.fails(), [])
 
     def test_core_source_includes_board(self):

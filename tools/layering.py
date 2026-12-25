@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The layering of src/, checked on its includes.
+"""The layering of src/, checked on its includes and declarations.
 
     layering.py [TOP]
 
@@ -27,9 +27,13 @@ none of them (a system or vendored header) is not checked. src/front/ has its ow
 boundary), src/stub/ is linked alone (src/stub/stub.ld), and src/glue/ and src/third_party/ are
 not checked.
 
+A core or driver source declares no function or object of another file
+itself, since that would cross a layer with no include to show it: DECLARED
+lists the names that no header gives.
+
 ALLOWED lists the crossings that remain, each with its reason; one that no
-longer occurs fails too, so that the list only shrinks. Exit status 1 on a
-failure.
+longer occurs fails too, as does a name of DECLARED, so that the lists only
+shrink. Exit status 1 on a failure.
 
 Python 3, standard library only.
 """
@@ -40,6 +44,11 @@ import sys
 TOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*([<"])([^>"\n]*)[>"]', re.M)
 SUFFIXES = ('.c', '.h', '.S', '.inc')
+COMMENT = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"', re.S)
+# A prototype at the start of a line, and an extern at any indentation.
+PROTOTYPE = re.compile(r'^(?!static\b|typedef\b|return\b|extern\b|else\b)[A-Za-z_][\w \t*]*?\b(\w+)[ \t]*'
+                       r'\([^;{}()]*(?:\([^;{}()]*\)[^;{}()]*)*\)[^;{}]*;', re.M)
+EXTERN = re.compile(r'^[ \t]*extern\b([^;]*);', re.M)
 
 # (including file, included file), both from the top.
 ALLOWED = {
@@ -55,6 +64,18 @@ ALLOWED = {
     ('src/core/bridge/records.c', 'src/include/waffle/testos.h'),
     ('src/core/bridge/master.c', 'src/include/waffle/testos.h'),
     ('src/core/display/panel.c', 'src/include/waffle/testos.h'),
+}
+
+# (declaring source, name): declarations with no header to take them from.
+DECLARED = {
+    # yaffs2's own, which its headers leave out.
+    ('src/core/fs/checkpoint.c', 'yaffs_remove_device'),
+    ('src/core/fs/yaffs.c', 'yaffs_remove_device'),
+    # The linker script's.
+    ('src/drivers/bf70x/start_bf703.c', 'wb_bss_start'),
+    ('src/drivers/bf70x/start_bf703.c', 'wb_bss_end'),
+    ('src/drivers/bf70x/start_bf703.c', 'wb_l1_bss_start'),
+    ('src/drivers/bf70x/start_bf703.c', 'wb_l1_bss_end'),
 }
 
 # Headers for every layer: the shared byte and string helpers, and the
@@ -123,14 +144,39 @@ def crossings(top=TOP):
     return out
 
 
-def failures(top=TOP, allowed=None):
+def declarations(top=TOP):
+    """[(source, name)] a core or driver source declares and does not define."""
+    out = []
+    for root, dirs, files in os.walk(os.path.join(top, 'src')):
+        dirs.sort()
+        for name in sorted(files):
+            path = os.path.join(root, name)
+            rel = os.path.relpath(path, top).replace(os.sep, '/')
+            if not name.endswith('.c') or layer(rel) not in ('core', 'driver'):
+                continue
+            with open(path, errors='replace') as f:
+                text = COMMENT.sub(' ', f.read())
+            names = [m.group(1) for m in PROTOTYPE.finditer(text)]
+            for m in EXTERN.finditer(text):
+                names += [re.findall(r'\w+', re.split(r'[\[(]', d)[0])[-1]
+                          for d in re.sub(r'\([^()]*\)', '()', m.group(1)).split(',')]
+            out += [(rel, n) for n in names
+                    if not re.search(r'^\w[\w \t*]*\b%s[ \t]*\([^;{}]*\)\s*\{' % n, text, re.M)]
+    return out
+
+
+def failures(top=TOP, allowed=None, declared=None):
     allowed = ALLOWED if allowed is None else allowed
+    declared = DECLARED if declared is None else declared
     found = crossings(top)
     bad = ['%s (%s) includes %s (%s)' % (f, fl, i, il)
            for f, i, fl, il in found if (f, i) not in allowed]
     seen = set(c[:2] for c in found)
     bad += ['%s no longer includes %s: remove it from ALLOWED' % a
             for a in sorted(allowed) if a not in seen]
+    own = set(declarations(top))
+    bad += ['%s declares %s itself: include its header' % d for d in sorted(own - set(declared))]
+    bad += ['%s no longer declares %s: remove it from DECLARED' % d for d in sorted(set(declared) - own)]
     return bad
 
 
@@ -140,7 +186,7 @@ def main(argv):
     if bad:
         sys.stderr.write('layering: a layer is crossed:\n  ' + '\n  '.join(bad) + '\n')
         return 1
-    print('layering ok (%d allowed)' % len(ALLOWED))
+    print('layering ok (%d allowed, %d declared)' % (len(ALLOWED), len(DECLARED)))
     return 0
 
 
