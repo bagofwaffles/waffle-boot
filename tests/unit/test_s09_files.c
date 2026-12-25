@@ -3272,6 +3272,37 @@ static void test_link_late_offer(void)
 }
 
 /*
+ * S-09.013 rule 4: the pull sent again after a request has had its reply. In
+ * the plain mode one that fails may have cost the tunnel's bytes, and left
+ * the slave with a pull the master does not know of: the slave is absent,
+ * though the request itself is in the set. On a rung it is sent again.
+ */
+static void test_link_pull_fails(void)
+{
+	static const uint8_t msg[] = { 1, 2, 3, 4, 5 };
+	struct s09_stat st;
+
+	t_case = "link pull fails";
+	for (unsigned on_rung = 0; on_rung < 2u; on_rung++) {
+		int r;
+
+		fresh_on(&bus, on_rung ? S09_RUNG_TOP : 0u);
+		CHECK_EQ(s09_files_stat(&F, "/yaffs2", &st), 0);
+		/* the bytes take the parked pull; the next pull is the one that fails */
+		s09_slave_tunnel_port.write(&sl, msg, sizeof msg);
+		lb.late_cmd = S09_PULL;
+		r = s09_files_stat(&F, "/yaffs2", &st);
+		CHECK(lb.late_cmd == 0u && ms.rx_n == sizeof msg);
+		if (on_rung) {
+			CHECK(r == 0 && !ms.absent);
+		} else {
+			CHECK(r != 0 && F.err == S09_ENODEV);
+			CHECK(ms.absent);
+		}
+	}
+}
+
+/*
  * A DMA set-up that does not work on a unit (S-13b.083's first test): the
  * send failing on every try on a rung, with no byte of its session clocked,
  * a word, the header, the header and its payload, or all of it (the slave
@@ -4551,6 +4582,7 @@ int main(void)
 			test_link_bench();
 			test_link_feed_fails();
 			test_link_late_offer();
+			test_link_pull_fails();
 			test_link_blank_reply();
 			test_link_all_fail();
 			test_link_tests_heard();

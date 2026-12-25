@@ -926,14 +926,15 @@ static bool recover(struct s09_master *m, struct xreq *x)
  * S-09.013 rule 4: what a failed plain exchange x may have cost, as slots
  * whose replies are to be drained and discarded; false when it may have
  * cost a request outside s09_plain_safe()'s set, the pull's reply among
- * them, or when the request being served is outside it. A poll's reply
+ * them, or when the request being served or x's own is outside it. A poll's reply
  * hands out the oldest finished reply, so a poll that failed before its
  * first word came may have handed out any of them.
  */
 static bool plain_stake(const struct s09_master *m, const struct xreq *x,
 			uint8_t *stale)
 {
-	bool ok = s09_plain_safe(m->cur_cmd) || m->cur_cmd == S09_POLL;
+	bool ok = (s09_plain_safe(m->cur_cmd) || m->cur_cmd == S09_POLL) &&
+		  (s09_plain_safe(x->r.cmd) || x->r.cmd == S09_POLL);
 	unsigned handed = S09_SLOTS;	/* the slot whose reply went: all */
 
 	*stale = 0;

@@ -24,13 +24,14 @@
 #include "waffle/install/staging.h"
 #include "waffle/display/panel.h"
 #include "waffle/install/crypto.h"
+#include "waffle/install/package.h"
 #include "waffle/install/zip.h"
 
 #if !defined(OPXY_TEST_OS)
 
-#define PIECE 0x8000u		/* the check's piece (src/core/install/package.c) */
-
-static _Alignas(4) uint8_t piece[PIECE];
+/* The requests work in the check's own buffer, s11_piece: no check runs
+ * beside one (busy()), and the check timed here is over before its zip is
+ * read. */
 
 /* The dispatcher is reached from inside waits too (the PSoC's service runs
  * USB): no timing request while a long operation holds the menu's keys, a
@@ -83,23 +84,23 @@ size_t opxy_dev_bench(struct opxy_master *m, const uint8_t *req, size_t n,
 	if (sha)
 		ops->sha256_init(&c);
 	t0 = wb_core_cycles();
-	for (done = 0; done < bytes; done += PIECE) {
-		const uint32_t len = bytes - done < PIECE ? bytes - done : PIECE;
+	for (done = 0; done < bytes; done += S11_PIECE) {
+		const uint32_t len = bytes - done < S11_PIECE ? bytes - done : S11_PIECE;
 
 		switch (stage) {
 		case OPXY_BENCH_READ:
-			wb_blockdev_copy(piece, part->mem + done, len);
+			wb_blockdev_copy(s11_piece, part->mem + done, len);
 			break;
 		case OPXY_BENCH_CRC:
-			crc = ops->crc16(&c, crc, piece, len);
+			crc = ops->crc16(&c, crc, s11_piece, len);
 			break;
 		case OPXY_BENCH_SHA:
 		case OPXY_BENCH_SHA_SOFT:
-			ops->sha256_update(&c, piece, len);
+			ops->sha256_update(&c, s11_piece, len);
 			break;
 		case OPXY_BENCH_AES:
 		case OPXY_BENCH_AES_SOFT:
-			ops->aes256_cbc_decrypt(&c, key, iv, piece, piece, len);
+			ops->aes256_cbc_decrypt(&c, key, iv, s11_piece, s11_piece, len);
 			break;
 		default:	/* one whole frame drawn, whatever kib is */
 			ui_view_repaint(&sv->view);
@@ -382,18 +383,18 @@ static bool x_decrypt(const struct opxy_zip_reader *x, uint32_t z,
 	else if (!x_read(x, x->at + (uint32_t)b - 16u, iv, sizeof(iv)))
 		return false;
 	while (b < end) {
-		const uint32_t k = end - b < PIECE ? (uint32_t)(end - b) : PIECE;
+		const uint32_t k = end - b < S11_PIECE ? (uint32_t)(end - b) : S11_PIECE;
 		const uint64_t from = z > b ? z - b : 0u;
 		const uint64_t to = (uint64_t)z + n < b + k ? (uint64_t)z + n - b : k;
 		uint64_t t0;
 
-		if (!x_read(x, x->at + (uint32_t)b, piece, k))
+		if (!x_read(x, x->at + (uint32_t)b, s11_piece, k))
 			return false;
 		t0 = wb_core_cycles();
-		wire_crypto_ops.aes256_cbc_decrypt(&soft, x->key, iv, piece,
-						   piece, k);
+		wire_crypto_ops.aes256_cbc_decrypt(&soft, x->key, iv, s11_piece,
+						   s11_piece, k);
 		ext_took(OPXY_EXTRACT_DECRYPT, t0);
-		memcpy(buf + (size_t)(b + from - z), piece + from,
+		memcpy(buf + (size_t)(b + from - z), s11_piece + from,
 		       (size_t)(to - from));
 		b += k;
 	}
@@ -590,9 +591,9 @@ static bool x_free(void *ctx, uint64_t *bytes)
 	return true;
 }
 
-/* The probes' payload, zeros, never written anywhere: the piece, which
+/* The probes' payload, zeros, never written anywhere: s11_piece, which
  * nothing holds once the extraction is over (probe_all()). */
-_Static_assert(S09_WRITE_MAX <= PIECE, "a probe's payload fits the piece");
+_Static_assert(S09_WRITE_MAX <= S11_PIECE, "a probe's payload fits the piece");
 
 struct batch {
 	uint32_t sent;
@@ -629,7 +630,7 @@ static bool probe(struct s09_files *f, unsigned kind, struct batch *b)
 		} else {
 			uint32_t got;
 
-			r = s09_master_call(f->m, &w, piece, len, NULL, 0u, &got,
+			r = s09_master_call(f->m, &w, s11_piece, len, NULL, 0u, &got,
 					    &err);
 		}
 		if (i == 0u)
@@ -651,7 +652,7 @@ static uint8_t probe_all(struct opxy_master *m,
 	memset(b, 0, sizeof(b[0]) * OPXY_PROBE_BATCHES);
 	if (!m->slave_present || f->m == NULL || f->m->absent)
 		return OPXY_EXTRACT_NO_SLAVE;
-	memset(piece, 0, sizeof(piece));
+	memset(s11_piece, 0, sizeof(s11_piece));
 	for (unsigned k = 0; k < OPXY_PROBE_BATCHES; k++) {
 		if (!probe(f, k, &b[k])) {
 			memset(b, 0, sizeof(b[0]) * OPXY_PROBE_BATCHES);

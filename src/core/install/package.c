@@ -6,8 +6,6 @@
 #include "waffle/flash/layout.h"
 #include "waffle/install/engine.h"
 
-#define CHUNK 0x8000u	/* a multiple of the AES block */
-
 #define PREAMBLE_MAGIC 0xBABECAFEu
 #define HEADER_MAGIC 0xBEEFCAFEu
 
@@ -167,7 +165,7 @@ static bool name_ok(const uint8_t *block, struct s11_check_out *out)
 
 /*
  * The pass: every byte after the TE header is read once, in order, in
- * pieces that start CHUNK-aligned to `zip` (the payload's offset 0x100), so
+ * pieces that start S11_PIECE-aligned to `zip` (the payload's offset 0x100), so
  * no failed read holds bytes of both the zip and what comes before it, and
  * the reads make one count over the package (S-16.038).
  */
@@ -186,7 +184,7 @@ struct pass {
 };
 
 /* Word-aligned: a device may move a sector's bytes by words. */
-static _Alignas(4) uint8_t chunk[CHUNK];
+_Alignas(4) uint8_t s11_piece[S11_PIECE];
 
 /* S-11.020: a read error refuses ZIP in the zip's bytes, SHORT before
  * them. */
@@ -221,11 +219,11 @@ static void take(struct pass *p, uint32_t off, uint8_t *buf, uint32_t n)
 static enum s11_reason read_range(struct pass *p, uint32_t from, uint32_t end)
 {
 	while (from < end) {
-		const uint32_t n = end - from < CHUNK ? end - from : CHUNK;
+		const uint32_t n = end - from < S11_PIECE ? end - from : S11_PIECE;
 
-		if (!p->ops->read(p->ops->ctx, from, chunk, n))
+		if (!p->ops->read(p->ops->ctx, from, s11_piece, n))
 			return read_error(from, p->zip);
-		take(p, from, chunk, n);
+		take(p, from, s11_piece, n);
 		from += n;
 	}
 	return S11_REASON_NONE;
