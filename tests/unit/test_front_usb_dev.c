@@ -47,7 +47,6 @@ static struct {
 	uint8_t irq;
 	uint16_t intrtx, intrrx;
 	uint8_t index, faddr;
-	bool hs_host;
 	uint8_t host_addr;		/* the address the host uses */
 	uint64_t us, phy_on, conn_on, conn_off;
 	uint8_t late[8];		/* a SETUP that arrives inside a poll */

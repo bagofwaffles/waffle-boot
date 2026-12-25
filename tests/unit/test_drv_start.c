@@ -304,12 +304,14 @@ static void test_testos_write_back(void)
 	const char *s = load_file("src/testos/testos_entry.S");
 	const char *p;
 	size_t i;
+	long bit;
 
 	CHECK(s != NULL);
 	if (s == NULL)
 		return;
 	CHECK(L1DM_DCTL + (unsigned long)define(s, "DFLT_FROM_DCTL") == L1DM_DCPLB_DFLT);
-	CHECK(1ul << define(s, "DCTL_ENCPLB_BIT") == L1DM_DCTL_ENCPLB);
+	bit = define(s, "DCTL_ENCPLB_BIT");
+	CHECK(bit >= 0 && 1ul << bit == L1DM_DCTL_ENCPLB);
 	CHECK(define(s, "DFLT_SYSEOM_BIT") == 4);
 	p = strstr(s, ".macro DCACHE_WRITE_BACK");
 	CHECK(p != NULL);

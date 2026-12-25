@@ -565,7 +565,7 @@ static void test_dev_holds(void)
 			const unsigned d = w == 0u ? 2u : 5u;
 			const enum s15_screen at = w == 0u ? S15_SCR_SYSTEM : S15_SCR_FACTORY;
 			const unsigned knob = nav == UI_NAV_TABS ? 1u : 2u;
-			unsigned k, page, in;
+			unsigned page, in;
 
 			begin(&u, (enum ui_nav)nav);
 			(void)s15_menu_goto(&u.m, at == S15_SCR_SYSTEM ? at : S15_SCR_MAIN);
@@ -576,6 +576,8 @@ static void test_dev_holds(void)
 			in = unfolded(&u) ? UI_VIEW_KID | d : d;
 			page = u.v.page;
 			for (unsigned num_key = 0; num_key < 2u; num_key++) {
+				unsigned k;
+
 				c = u;
 				wire(&c);
 				k = num_key != 0u ? num(d) : control(&c, in, knob);

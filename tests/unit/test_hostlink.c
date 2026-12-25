@@ -125,9 +125,11 @@ static int o_list(void *ctx, const struct hl_path *p, uint32_t start, hl_each_fn
 
 	(void)ctx;
 	*end = false;
-	if (V.long_name != NULL && k++ >= start &&
-	    !each(arg, V.long_name, &(struct hl_stat){ 1u, 9u, 0u }))
-		return HL_OK;
+	if (V.long_name != NULL) {
+		if (start == 0u && !each(arg, V.long_name, &(struct hl_stat){ 1u, 9u, 0u }))
+			return HL_OK;
+		k++;
+	}
 	for (int i = 0; i < NFILES; i++) {
 		const struct ffile *f = &V.f[i];
 		struct hl_stat st = { f->dir ? 2u : 1u, f->len, 0 };
