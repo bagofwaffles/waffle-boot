@@ -11,8 +11,9 @@
  *
  * The frames are tools/testos_mon.py's, id OPXY_DEV_REQ_ID. Registers and
  * this image's own memory only (opxy_dev_mem_ok): no write reaches the flash
- * or OTP controller, and no read the OTP or a register that a read changes. The one eMMC access is a read of
- * the yaffs2 region's tags and headers (src/board/dev/yaffs_dump.c).
+ * or OTP controller, and no read the OTP or a register that a read changes.
+ * The one eMMC access is a read of the yaffs2 region's tags and headers
+ * (src/board/dev/yaffs_dump.c).
  */
 #include "waffle/board/boot.h"
 #include "waffle/board/emmc_bridge.h"

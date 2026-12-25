@@ -2087,10 +2087,6 @@ static void restart(struct s15_menu *m)
 	m->env->reset_w7(m->env->ctx);
 }
 
-/* S-15.194: the check, then the restart into a start from the file (name
- * NULL: /yaffs2/os.ldr; S-15.204: an OS file's), its line under the screen
- * shown; from then on no key acts. False when it does not start, *why
- * then the reason for s15_reason_line(). */
 /* S-15.204: /os read again still has the file shown at its place, which is
  * all the next start knows of it (S-04.072, S-05.044). */
 static bool os_place_same(struct s15_menu *m)
@@ -2104,6 +2100,10 @@ static bool os_place_same(struct s15_menu *m)
 			wb_strlen(name) + 1u);
 }
 
+/* S-15.194: the check, then the restart into a start from the file (name
+ * NULL: /yaffs2/os.ldr; S-15.204: an OS file's), its line under the screen
+ * shown; from then on no key acts. False when it does not start, *why
+ * then the reason for s15_reason_line(). */
 static bool os_once_from(struct s15_menu *m, const char *name, struct s15_buf *why)
 {
 	struct s15_os_file file = { S15_OSW_WHY_NONE, 0, 0 };
@@ -2191,7 +2191,7 @@ static void factory_key(struct s15_menu *m, unsigned key)
 		if (d == 8u && m->osw_host)
 			redraw(m, m->osw_back);    /* a host's write: where it began */
 		else if (d == 8u)
-			draw_factory(m, false);           /* back, drawn again */
+			draw_factory(m, false);    /* back, drawn again */
 		else if (d == 6u && m->osw_written)
 			restart_to_os(m);                  /* S-15.190 */
 		return;
