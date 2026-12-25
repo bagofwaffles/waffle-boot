@@ -54,7 +54,7 @@ static void test_cec(void)
 	wb_cec_set_vector(6, 0x11A00100u);
 	CHECK(fake_mmr_get(ICU_EVT(6)) == 0x11A00100u);
 	CHECK(fake_mmr_get(0x1FC02018u) == 0x11A00100u);	/* S-01.012 */
-	CHECK(fake_mmr_get(0x1FE02018u) == 0);	/* not the PRM's misprint */
+	CHECK(fake_mmr_get(0x1FE02018u) == 0);
 }
 
 static void test_init(void)
@@ -86,6 +86,7 @@ static void test_attach_and_dispatch(void)
 {
 	int ctx = 0;
 	static const struct fake_mmr_access want[] = {
+		FAKE_R32(SEC0_CSTAT0, SEC_CSTAT_SIDV),
 		FAKE_R32(SEC0_CSID0, 12u),
 		FAKE_W32(SEC0_CSID0, 12u),
 		FAKE_W32(SEC0_END, 12u),
@@ -106,6 +107,7 @@ static void test_attach_and_dispatch(void)
 	fake_mmr_clear_log();
 	calls = 0;
 	fake_mmr_set(SEC0_CSID0, 12u);
+	fake_mmr_set(SEC0_CSTAT0, SEC_CSTAT_SIDV);
 	wb_sec_dispatch();
 	CHECK(calls == 1 && last_sid == 12u && last_ctx == &ctx);
 	CHECK(fake_mmr_expect("dispatch", want, ARRAY_LEN(want)));
@@ -119,6 +121,7 @@ static void test_spurious(void)
 	reset_fakes();
 	fake_mmr_set(SEC0_SCTL(40), SEC_SCTL_IEN | SEC_SCTL_SEN);
 	fake_mmr_set(SEC0_CSID0, 40u);
+	fake_mmr_set(SEC0_CSTAT0, SEC_CSTAT_SIDV);
 	calls = 0;
 	wb_sec_dispatch();
 	CHECK(calls == 0);
@@ -128,6 +131,42 @@ static void test_spurious(void)
 	fake_mmr_set(SEC0_CSID0, 0xFFu);
 	wb_sec_dispatch();
 	CHECK(fake_mmr_get(SEC0_END) == 0xFFu);
+	CHECK(fake_mmr_errors() == 0);
+}
+
+/* An ID that is not valid is neither acknowledged nor ended, unless its
+ * source is pending. */
+static void test_not_valid(void)
+{
+	static const struct fake_mmr_access want[] = {
+		FAKE_R32(SEC0_CSTAT0, 0u),
+		FAKE_R32(SEC0_CSID0, 12u),
+		FAKE_R32(SEC0_SSTAT(12), 0u),
+	};
+
+	reset_fakes();
+	CHECK(wb_sec_attach(12u, 5, false, handler, NULL) == WB_SEC_OK);
+	fake_mmr_set(SEC0_CSID0, 12u);
+	fake_mmr_clear_log();
+	calls = 0;
+	wb_sec_dispatch();
+	CHECK(calls == 0);
+	CHECK(fake_mmr_expect("not valid", want, ARRAY_LEN(want)));
+
+	fake_mmr_set(SEC0_CSID0, 0xFFu);
+	fake_mmr_clear_log();
+	wb_sec_dispatch();
+	CHECK(fake_mmr_count() == 2u);
+
+	fake_mmr_set(SEC0_CSID0, 12u);
+	fake_mmr_set(SEC0_SSTAT(12), SEC_SSTAT_PND);
+	wb_sec_dispatch();
+	CHECK(calls == 1u && fake_mmr_get(SEC0_END) == 12u);
+	/* The next valid one is served. */
+	fake_mmr_set(SEC0_SSTAT(12), 0u);
+	fake_mmr_set(SEC0_CSTAT0, SEC_CSTAT_SIDV);
+	wb_sec_dispatch();
+	CHECK(calls == 2u);
 	CHECK(fake_mmr_errors() == 0);
 }
 
@@ -156,9 +195,21 @@ static void test_no_reset_after_configuration(void)
 /* S-13a.061: the watchdog's expiry becomes a system reset request. */
 static void test_fault_reset(void)
 {
+	/* The interface first, the source last. */
+	static const struct fake_mmr_access want[] = {
+		FAKE_R32(SEC0_GCTL, 0u),
+		FAKE_W32(SEC0_GCTL, SEC_CTL_EN),
+		FAKE_R32(SEC0_FCTL, 0u),
+		FAKE_W32(SEC0_FCTL, SEC_FCTL_EN | SEC_FCTL_SREN),
+		FAKE_R32(SEC0_SCTL(3), SEC_SCTL_IEN),
+		FAKE_W32(SEC0_SCTL(3), SEC_SCTL_IEN | SEC_SCTL_SEN | SEC_SCTL_FEN),
+		FAKE_SYNC,
+	};
+
 	reset_fakes();
 	fake_mmr_set(SEC0_SCTL(WB_SID_WDOG0), SEC_SCTL_IEN);
 	CHECK(wb_sec_fault_reset(WB_SID_WDOG0) == WB_SEC_OK);
+	CHECK(fake_mmr_expect("fault route", want, ARRAY_LEN(want)));
 	CHECK(fake_mmr_get(SEC0_SCTL(3)) ==
 	      (SEC_SCTL_IEN | SEC_SCTL_SEN | SEC_SCTL_FEN));
 	CHECK(fake_mmr_get(SEC0_FCTL) == (SEC_FCTL_EN | SEC_FCTL_SREN));
@@ -173,6 +224,7 @@ int main(void)
 	RUN(test_init);
 	RUN(test_attach_and_dispatch);
 	RUN(test_spurious);
+	RUN(test_not_valid);
 	RUN(test_bad_sid);
 	RUN(test_no_reset_after_configuration);
 	RUN(test_fault_reset);

@@ -291,8 +291,9 @@ static void test_buses(void)
 	CHECK(opxy_spi_boot_link_fc.clk == opxy_spi_boot_link.clk);
 	CHECK(opxy_spi_boot_link_fc.sel == opxy_spi_boot_link.sel);
 	CHECK(OPXY_SCLK0_HZ / (opxy_spi_boot_link.clk + 1u) <= 33400000u);
-	/* S-13b.011: a slot's stream is read at SCLK0 / 2, 50 MHz, and no faster. */
-	CHECK(OPXY_SPI_FLASH_STREAM_CLK >= 1u);
+	CHECK(opxy_spi_boot_link.clk == 5u);	/* S-13b.021: SCLK0 / 6 */
+	/* S-13b.011: a slot's stream is read at SCLK0 / 3. */
+	CHECK(OPXY_SPI_FLASH_STREAM_CLK == 2u);
 	CHECK(OPXY_SCLK0_HZ / (OPXY_SPI_FLASH_STREAM_CLK + 1u) <= 50000000u);
 	CHECK(OPXY_SCLK0_HZ / (opxy_spi_flash.clk + 1u) <= 50000000u);
 	/* S-13b.017: the flash's busy bound is at least 1 s. */

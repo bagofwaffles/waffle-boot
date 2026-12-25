@@ -88,6 +88,9 @@ static WB_L1_CODE void load_entries(wb_mmr_addr addr0, wb_mmr_addr data0,
 
 WB_FAR_CALL WB_L1_CODE void wb_cplb_disable(void)
 {
+	/* PRM, Data Cache Invalidation: an SSYNC before the cache mode changes
+	 * and after it */
+	wb_mmr_sync();
 	wb_mmr_clear32(L1DM_DCTL, DCTL_OWNED);
 	wb_mmr_sync();
 	wb_mmr_clear32(L1IM_ICTL, ICTL_OWNED);

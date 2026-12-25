@@ -106,7 +106,9 @@ static struct {
 	bool dma_on[2], dma_run[2];	/* enabled; its array not through */
 	unsigned dma_at[2];
 	uint32_t dma_off[2], dma_stat[2];
-	uint32_t dma_addr[2], dma_xcnt[2];	/* as the last word moved left them */
+	uint32_t dma_addr[2], dma_xcnt[2];	/* the first descriptor's once it is
+						 * fetched, then as each word leaves them */
+	unsigned fetch, fetching[2];	/* accesses a descriptor's fetch takes */
 	bool dma_stall;		/* DMA9 takes nothing */
 } m;
 
@@ -208,7 +210,15 @@ static void dma_tick(unsigned c)
 	unsigned i;
 	uint8_t *p;
 
-	if (!m.dma_on[c] || !m.dma_run[c] || (c == 1u && m.dma_stall))
+	if (!m.dma_on[c] || !m.dma_run[c])
+		return;
+	if (m.fetching[c] != 0u) {
+		if (--m.fetching[c] != 0u)
+			return;
+		m.dma_addr[c] = a->d[0].addr;
+		m.dma_xcnt[c] = a->d[0].count;
+	}
+	if (c == 1u && m.dma_stall)
 		return;
 	while (m.dma_at[c] < a->n && m.dma_off[c] == a->bytes[m.dma_at[c]]) {
 		m.dma_at[c]++;
@@ -376,11 +386,12 @@ static bool hook(void *ctx, enum fake_mmr_op op, unsigned width,
 			if (m.dma_on[c]) {
 				m.dma_at[c] = 0;
 				m.dma_off[c] = 0;
+				m.fetching[c] = 1u + m.fetch;
 			}
 		} else if (op == FAKE_MMR_WRITE && a == DMA_STAT(ch)) {
 			m.dma_stat[c] &= ~*v;
 		} else if (op == FAKE_MMR_READ && a == DMA_STAT(ch)) {
-			*v = m.dma_stat[c];
+			*v = m.dma_stat[c] | (m.fetching[c] != 0u ? DMA_STAT_RUN_FETCH : 0u);
 		} else if (op == FAKE_MMR_READ && a == DMA_XCNT_CUR(ch)) {
 			*v = m.dma_xcnt[c];
 		} else if (op == FAKE_MMR_READ && a == DMA_ADDR_CUR(ch)) {
@@ -952,6 +963,21 @@ static void test_listen(void)
 	CHECK(m.sessions == 1u && !m.cs && !m.fer);
 	CHECK(handover_ok());
 
+	/* the channel slow to fetch its descriptor, its current registers an
+	 * earlier work unit's until then: nothing is heard before the word */
+	up(&s);
+	m.fetch = 100u;
+	m.dma_addr[1] = 0x1234u;
+	m.dma_xcnt[1] = 9u;
+	CHECK(wb_spi_slave_listen(&s, RX, 12u, false, 1000) == WB_SPI_OK);
+	for (i = 0; i < 1000u; i++)
+		CHECK(!wb_spi_slave_heard(&s));
+	req(3u, 12u, 0u);
+	for (i = 0; i < 100u && !wb_spi_slave_heard(&s); i++)
+		;
+	CHECK(wb_spi_slave_heard(&s));
+	CHECK(wb_spi_slave_request(&s, 64u, hdr_len, NULL, &kept, 1000) == WB_SPI_OK);
+
 	/* PB15 low: no hand-over, PA4 a GPIO driven high, DMA9 disabled */
 	up(&s);
 	m.hold_cs = true;
@@ -1288,6 +1314,12 @@ static void test_send(void)
 	send_case(WB_SPI_END_COUNT);
 }
 
+/* The cache lines n bytes at p lie in. */
+static unsigned lines(const void *p, size_t n)
+{
+	return (unsigned)(((uintptr_t)p % 32u + n + 31u) / 32u);
+}
+
 /*
  * A master slow to begin, with SPI_TWC counting the word the DMA has
  * loaded before any clock (S-13b.045): the reply waits for the master on
@@ -1295,11 +1327,12 @@ static void test_send(void)
  */
 static void test_send_slow_master(void)
 {
-	static const uint8_t tx_bytes[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+	static const _Alignas(32) uint8_t tx_bytes[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
 	unsigned e;
 
 	for (e = 0; e < 2u; e++) {
 		struct wb_spi_slave s;
+		unsigned flushes;
 
 		up(&s);
 		CHECK(wb_spi_slave_reply_end_set(&s, (enum wb_spi_reply_end)e));
@@ -1307,8 +1340,12 @@ static void test_send_slow_master(void)
 		m.twc_ahead = true;
 		m.lag = 200;
 		trace_reply();
+		flushes = fake_core_flushes();
 		CHECK(wb_spi_slave_send(&s, tx_bytes, sizeof tx_bytes, WB_SPI_SLAVE_SESSION,
 					100000) == WB_SPI_OK);
+		/* the array, the queued words and the reply written back */
+		CHECK(fake_core_flushes() - flushes ==
+		      lines(wb_spi_tx_array.d, 2u * sizeof wb_spi_tx_array.d[0]) + 2u);
 		CHECK(m.done == 2u && m.miso[0] == 0x04030201u && m.miso[1] == 0x08070605u);
 		CHECK(reply_checked(e == 0u ? "reply_factory_slow" : "reply_count_slow", 2u,
 				    S13B_LINK_PRE, e == 0u));

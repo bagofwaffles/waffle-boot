@@ -380,7 +380,7 @@ bool opxy_stream_checked(struct opxy_master *m, unsigned slot, bool running,
 }
 
 /* The running slot by the memory the stream loaded, the descriptor's head
- * first, the stream read at 50 MHz. */
+ * first, the stream read at 33 MHz. */
 static unsigned running_slot(struct opxy_master *m, bool *established)
 {
 	static const struct s02_mem_ops loaded = { NULL, loaded_read };

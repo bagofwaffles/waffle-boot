@@ -99,6 +99,8 @@ SECTIONS
 		_wb_l1_text_end = .;
 	} > l1_code AT> ddr
 	_wb_l1_text_load = LOADADDR(.l1.text);
+	/* the end of what the stream loads into DDR */
+	_wb_ddr_load_end = LOADADDR(.l1.text) + SIZEOF(.l1.text);
 
 	.bss (NOLOAD) :
 	{

@@ -32,6 +32,7 @@ enum {
 	S13B_RECV_PART = 1u << 11,
 	S13B_RECV_END = 1u << 12,
 	S13B_RECV_HEADER = 1u << 13,
+	S13B_RECV_CTL = 1u << 14,
 	/* check_master_sessions */
 	S13B_SPI0_NOT_RESET = 1u << 16,
 	S13B_SPI0_RESET_IN_SESSION = 1u << 17,
@@ -59,6 +60,7 @@ struct s13b_ev {
 #define S13B_CFG_RECV  0x00035023u
 #define S13B_CFG_MSIZE 0x00000700u
 #define S13B_MASTER_XCTL 0x0001001Du
+#define S13B_FMODE       (1u << 18)
 #define S13B_SLAVE_RXCTL 0x00010015u
 #define S13B_TF 0x800u
 #define S13B_RF 0x400u
@@ -238,6 +240,8 @@ static inline unsigned s13b_bridge_dma(enum s13b_kind kind, const struct s13b_ev
 					en = true;
 					ctl = e->val;
 					have_ctl = true;
+					if (!(e->val & S13B_FMODE))
+						out |= S13B_RECV_CTL;
 					if (p == 0u && !running) {
 						running = true;
 						if (ns != 4u)

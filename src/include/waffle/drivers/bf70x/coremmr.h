@@ -8,8 +8,9 @@
  * Blackfin core layout at 0x1FC00000 in place of 0xFFE00000, one 0x1000
  * block each for L1 data, L1 code, events and the core timer.
  *
- * The Programming Reference's event vector table (chapter 4) prints the
- * vectors at 0x1FE02000; a vector written there is never taken (S-01.012).
+ * The Programming Reference's event vector table (chapter 4) has the vectors
+ * at 0x1FE02000. The address here is S-01.012's; the image itself enters
+ * main() through the IVG15 vector written at it (start.S).
  * tests/unit/test_drv_coremmr.c pins every address here to that table.
  */
 

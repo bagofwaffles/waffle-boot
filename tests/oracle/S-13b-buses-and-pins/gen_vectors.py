@@ -409,28 +409,29 @@ def bridge_dma():
     ]
 
     # the master's receive: a poll's reply in two parts (4 bytes, then 520), and an immediate reply in one
-    def part(n, first, cfg=rx, rxctl=C.MASTER_RXCTL, rwc=None):
+    def part(n, first, cfg=rx, rxctl=C.MASTER_RXCTL, rwc=None, ctl=0x42593):
         return [ev('desc', ch=5, bytes=[n]), w('DMA5_DSCPTR_CUR', 0x11800100), w('DMA5_CFG', cfg),
                 w('SPI0_RWC', n // 4 if rwc is None else rwc), w('SPI0_RXCTL', rxctl)] + \
-            ([w('SPI0_CTL', 0x2593)] if first else [])
+            ([w('SPI0_CTL', ctl)] if first else [])
 
     done5 = [r('DMA5_STAT', 1), w('DMA5_STAT', 1), w('SPI0_RXCTL', 0x1001C)]
     end5 = [w('SPI0_CTL', 0x2592), desel]
     one = [sel] + part(8, True) + done5 + end5
     two = [sel] + part(4, True) + done5 + part(520, False) + done5 + end5
-    core_recv = [sel, w('SPI0_RWC', 2), w('SPI0_RXCTL', 0xD), w('SPI0_CTL', 0x2593), r('SPI0_RFIFO', 0),
+    core_recv = [sel, w('SPI0_RWC', 2), w('SPI0_RXCTL', 0xD), w('SPI0_CTL', 0x42593), r('SPI0_RFIFO', 0),
                  r('SPI0_RFIFO', 0), w('SPI0_RXCTL', 0xC), w('SPI0_CTL', 0x2592), desel]
     receives = [
         ('receive', (one, [8]), []),
         ('receive_in_parts', (two, [4, 520]), []),
         ('receive_parts_en_written_again', ([sel] + part(4, True) + done5 + part(520, False)
-                                            + [w('SPI0_CTL', 0x2593)] + done5 + end5, [4, 520]), []),
+                                            + [w('SPI0_CTL', 0x42593)] + done5 + end5, [4, 520]), []),
         ('receive_word_at_a_time', (core_recv, [8]), ['dma_core', 'dma_desc', 'dma_order', 'recv_part',
                                                       'recv_rxctl']),
         ('receive_sync_set', ([sel] + part(8, True, cfg=rx | 4) + done5 + end5, [8]), ['dma_cfg']),
         ('receive_no_count', ([sel] + part(8, True, rxctl=0x10015) + done5 + end5, [8]), ['recv_rxctl']),
         ('receive_rwc_wrong', ([sel] + part(8, True, rwc=3) + done5 + end5, [8]), ['recv_rwc']),
-        ('receive_en_first', ([sel, w('SPI0_CTL', 0x2593)] + part(8, False) + done5 + end5, [8]),
+        ('receive_no_fast_mode', ([sel] + part(8, True, ctl=0x2593) + done5 + end5, [8]), ['recv_ctl']),
+        ('receive_en_first', ([sel, w('SPI0_CTL', 0x42593)] + part(8, False) + done5 + end5, [8]),
          ['dma_enable_last', 'dma_order']),
         ('receive_rwc_before_dma', ([sel] + [part(8, True)[k] for k in (0, 3, 1, 2, 4, 5)] + done5 + end5, [8]),
          ['dma_order']),
@@ -526,6 +527,7 @@ def spi_configs():
         ('flash_lsb_first', 'flash', 0x1003, 3, False), ('flash_mode1', 'flash', 0x0013, 3, False),
         ('flash_disabled_clk0', 'flash', 0x0002, 0, True),
         ('slave_boot', 'slave_boot', 0x0013, 2, True), ('slave_boot_mode0', 'slave_boot', 0x0003, 2, False),
+        ('slave_boot_17mhz', 'slave_boot', 0x0013, 5, True),
         ('slave_boot_50mhz', 'slave_boot', 0x0013, 1, False),
         ('slave_boot_fc', 'slave_boot', 0x2013, 2, True),
         ('slave_boot_fc_active_high', 'slave_boot', 0xA013, 2, False),
@@ -534,6 +536,9 @@ def spi_configs():
         ('bridge_master_post_quad', 'bridge_master_post', 0x242593, 1, False),
         ('bridge_master_post_fast', 'bridge_master_post', 0x2593, 1, False),
         ('bridge_master_pre_fast', 'bridge_master_pre', 0x2593, 1, False),
+        ('bridge_master_reply', 'bridge_master_reply', 0x42593, 3, True),
+        ('bridge_master_reply_no_fast_mode', 'bridge_master_reply', 0x2593, 3, False),
+        ('bridge_master_reply_50mhz', 'bridge_master_reply', 0x42593, 1, False),
         ('bridge_slave_pre', 'bridge_slave_pre', 0x2511, 0, True),
         ('bridge_slave_post', 'bridge_slave_post', 0x2511, 0, True),
         ('bridge_slave_post_quad', 'bridge_slave_post', 0x202511, 0, False),

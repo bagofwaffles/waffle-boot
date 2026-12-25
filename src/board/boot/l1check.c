@@ -79,6 +79,7 @@ bool opxy_l1_code_ok(void)
 	__asm__("" : "+r"(mark));
 
 	wb_mmr_write32(L1DM_DCTL, saved | L1DM_DCTL_ENX);
+	wb_mmr_sync();
 	wb_core_csync();
 	ok = opxy_l1_check(mark, l1_word);
 	wb_mmr_write32(L1DM_DCTL, saved);

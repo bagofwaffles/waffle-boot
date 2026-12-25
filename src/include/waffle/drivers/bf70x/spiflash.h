@@ -10,7 +10,8 @@
  * adapter is an initializer:
  *   { &flash, wb_spiflash_read, wb_spiflash_erase, wb_spiflash_program }
  *
- * Every SE and PP is directly preceded by WREN (S-13b.014) and followed by
+ * Every SE and PP is preceded by WREN and an RDSR that reads WEL = 1
+ * (S-13b.014), without which it is not sent, and followed by
  * RDSR frames until WIP = 0 (S-13b.015), bounded by busy_timeout_us
  * (S-13b.017). If that wait gives up, the flash stays marked busy and
  * every later call first waits for WIP = 0 again, sending nothing else.
@@ -45,6 +46,7 @@
 #define WB_SPIFLASH_REMS   0x90u
 #define WB_SPIFLASH_RDID   0x9Fu
 #define WB_SPIFLASH_WIP    0x01u
+#define WB_SPIFLASH_WEL    0x02u	/* the write enable latch */
 
 struct wb_spiflash {
 	struct wb_spi *spi;	/* 8-bit words, select through wb_spi_select */
@@ -78,8 +80,10 @@ int wb_spiflash_read(void *ctx, uint32_t off, uint8_t *buf, uint32_t len);
 #define WB_SPIFLASH_FAST_FRAME 0x8000u
 int wb_spiflash_read_at(void *ctx, uint32_t clk, uint32_t off, uint8_t *buf,
 			uint32_t len);
-/* wb_spiflash_read_at() with each frame's data moved by the receive DMA
- * channel (wb_spi_recv_dma()) rather than the core. */
+/* wb_spiflash_read_at() with the frames' data moved by the receive DMA
+ * channel (wb_spi_recv_dma()) rather than the core, into a buffer that
+ * starts a cache line; the last bytes, less than a line, are a frame of
+ * their own that the core reads. */
 int wb_spiflash_read_dma(void *ctx, uint32_t clk, uint32_t off, uint8_t *buf,
 			 uint32_t len);
 /* sector_off is the first byte of a 4 KiB sector. */

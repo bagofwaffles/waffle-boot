@@ -193,16 +193,16 @@ const struct wb_spi_config opxy_spi_flash = {
 	SPI_CTL_MSTR | SPI_CTL_CPOL | SPI_CTL_CPHA | SPI_CTL_SIZE8, 3u, 0u, 1u,
 };
 
-/* S-13b.020, .021: BAUD 2 is SCLK0 / 3 = 33.3 MHz. */
+/* S-13b.020, .021: BAUD 5 is SCLK0 / 6 = 16.7 MHz, for the whole stream. */
 const struct wb_spi_config opxy_spi_boot_link = {
-	SPI_CTL_MSTR | SPI_CTL_CPHA | SPI_CTL_SIZE8, 2u, 0u, 3u,
+	SPI_CTL_MSTR | SPI_CTL_CPHA | SPI_CTL_SIZE8, 5u, 0u, 3u,
 };
 
 #if OPXY_BOOT_LINK_FC
 /* S-13b.022: the same link with the controller's ready input on PA6, low
  * for ready, holding off each byte of the stream. */
 const struct wb_spi_config opxy_spi_boot_link_fc = {
-	SPI_CTL_MSTR | SPI_CTL_CPHA | SPI_CTL_SIZE8 | SPI_CTL_FCEN, 2u, 0u, 3u,
+	SPI_CTL_MSTR | SPI_CTL_CPHA | SPI_CTL_SIZE8 | SPI_CTL_FCEN, 5u, 0u, 3u,
 };
 #endif
 
