@@ -19,7 +19,7 @@
 #include "front/slots/slots.h"
 
 /* S-07.021: the longest wait for a PSoC that did not answer the greetings. */
-#define FR_GREET_WAIT_US 1500000u
+#define FR_GREET_WAIT_US 2000000u
 /* S-02.084: how long an action's key is held to start it on the unit. */
 #define FR_HOLD_US       5000000u
 /* Recovery reads the keys this often; after a reading that did not come,

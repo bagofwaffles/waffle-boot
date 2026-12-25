@@ -70,6 +70,8 @@ struct sent {
 static struct model {
 	bool answers;		/* answers greetings and requests */
 	uint64_t greet_at;	/* sends 0x05 at this time; 0 never */
+	uint32_t start_us;	/* this long after the exit packet it answers; 0 never */
+	uint64_t up_at;
 	bool greeted_self;
 	uint8_t state;		/* the power state it reports */
 	uint8_t keys[9];
@@ -174,6 +176,8 @@ static void frame_in(const uint8_t *raw, size_t n)
 			psoc.answer_keys = k->reply;
 		}
 	}
+	if (psoc.up_at != 0u && t_us >= psoc.up_at)
+		psoc.answers = true;
 	if (!psoc.answers)
 		return;
 	if (id == 0x05u) {
@@ -203,6 +207,8 @@ static size_t p_write(void *ctx, const uint8_t *buf, size_t n)
 			/* The exit packet starts the PSoC's application, whose
 			 * receiver starts afresh. */
 			psoc.exit_seen = true;
+			if (psoc.start_us != 0u)
+				psoc.up_at = t_us + psoc.start_us;
 			s06_rx_reset(&psoc.rx);
 			continue;
 		}
@@ -883,10 +889,10 @@ static void test_record_running(void)
 }
 
 /* The bound with a silent PSoC: the panel (<= 121 ms and its writes), ten
- * greetings (<= 200 ms), S-07.021's 1.5 s, two requests and the key
- * request (100 ms each): under 2.2 s. No reply is no chord: the boot goes
+ * greetings (<= 200 ms), S-07.021's 2 s, two requests and the key
+ * request (100 ms each): under 2.7 s. No reply is no chord: the boot goes
  * on, to held mode in the full bootloader (S-16.008). */
-#define SILENT_BOUND_MS 2200u
+#define SILENT_BOUND_MS 2700u
 
 static void test_silent_psoc(void)
 {
@@ -900,7 +906,7 @@ static void test_silent_psoc(void)
 	CHECK((ho.flags & (FR_HO_GREETED | FR_HO_KEYS_REPLIED)) == 0u);
 	CHECK(psoc.keys_at != 0u);
 	CHECK(psoc.keys_at / 1000u < SILENT_BOUND_MS);
-	CHECK(psoc.keys_at / 1000u >= 1500u);	/* the 1.5 s were waited */
+	CHECK(psoc.keys_at / 1000u >= 2000u);	/* the 2 s were waited */
 }
 
 static void test_no_panel(void)
@@ -945,6 +951,26 @@ static void test_greeting_ends_the_wait(void)
 		CHECK(answered);
 	}
 	CHECK(ms(ho.stamps[FR_STAMP_KEYS]) < 1000u);
+}
+
+/* S-07.021: a PSoC left in its bootloader, started by the exit packet, that
+ * speaks only when greeted: the wait's greetings reach it, and Power + M4 is
+ * read in the same start. */
+static void test_wait_greets_the_psoc(void)
+{
+	struct fr_handoff ho;
+
+	model_reset();
+	psoc.start_us = 400000u;
+	psoc.answer_keys = true;
+	psoc.keys[1] = 0x02u;
+	image(true);
+	CHECK(run(true, &ho) == FR_NEXT_RECOVERY);
+	CHECK(st.why == FR_WHY_KEYS);
+	CHECK((ho.flags & FR_HO_GREET_WAITED) != 0u);
+	CHECK((ho.flags & FR_HO_GREETED) != 0u);
+	CHECK((ho.flags & FR_HO_KEYS_REPLIED) != 0u);
+	CHECK(ms(ho.stamps[FR_STAMP_GREETED]) < 1000u);
 }
 
 /* Power + M4 (key 0x09: byte 1, bit 1): recovery whatever else. */
@@ -3174,7 +3200,7 @@ static void test_rec_trial(void)
 		CHECK(!wrote_in(FR_RECORD_OFF(0), FR_RECORD_OFF(0) + FR_SECTOR));
 		CHECK(screen_says(&st.screen, "Done: Slot 2 written for one trial"));
 		CHECK(screen_says(&st.screen, "If it does not start, switch off and on: Slot 1 boots"));
-		CHECK(screen_says(&st.screen, "v1.0.0 F25"));
+		CHECK(screen_says(&st.screen, "v1.0.0 F26"));
 
 		/* the trial start */
 		CHECK(first_stage() == 1u);
@@ -3702,6 +3728,7 @@ int main(void)
 	RUN(test_silent_psoc);
 	RUN(test_no_panel);
 	RUN(test_greeting_ends_the_wait);
+	RUN(test_wait_greets_the_psoc);
 	RUN(test_power4);
 	RUN(test_image_check_fails);
 	RUN(test_reset_wait_floor);

@@ -46,6 +46,7 @@ OVER_LIMIT = {'of': 0x76010, 'make': {'seed': 9}}
 AT_LIMIT = {'of': 0x76000, 'make': {'seed': 9}}
 STRADDLE = {'hex': T.STRADDLE.hex()}
 FILLED = {'hex': T.FILLED.hex()}
+IGNORED_FINAL = {'hex': T.IGNORED_FINAL.hex()}
 NOT_A_STREAM = {'hex': (b'not a stream at all ' * 4).hex()}
 EMPTY = {'hex': ''}
 CHARGED = bytes([2, 40, 25, 0, 0, 0x0F, 0xA0]).hex()
@@ -426,7 +427,7 @@ def main(argv):
         return 0
     images, cases = {}, []
     for spec in (A, B, NEW, OTHER, FOREIGN, BAD_CRC, BAD_PIN, NO_ENTRY, TOO_LARGE, OVER_SLOT,
-                 OVER_LIMIT, AT_LIMIT, STRADDLE, FILLED, NOT_A_STREAM, EMPTY):
+                 OVER_LIMIT, AT_LIMIT, STRADDLE, FILLED, IGNORED_FINAL, NOT_A_STREAM, EMPTY):
         image_key(spec, images)
     for name, spec, steps in all_cases():
         try:

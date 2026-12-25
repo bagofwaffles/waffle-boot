@@ -126,7 +126,7 @@ enum fr_next fr_start_run(struct fr_start *s, const struct fr_start_hw *hw,
 	}
 
 	/* S-07.020, S-07.021: the greeting; its failure wait ends when the PSoC
-	 * greets, at most 1.5 s. */
+	 * greets or answers, at most 2 s. */
 	fr_psoc_init(&s->psoc, s->dev, hw->psoc, hw->clock);
 	s->psoc.on_poweroff = poweroff;
 	s->psoc.ctx = s;

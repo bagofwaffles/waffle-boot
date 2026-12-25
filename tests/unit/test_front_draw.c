@@ -493,7 +493,7 @@ static unsigned nrows;
 static char soft_text[4][3u + FR_SOFT_MAX + 1u];
 
 static const uint16_t v_a[4] = { 1, 2, 3, 0 }, v_b[4] = { 1, 3, 0, 0 };
-static const char *want_foot = "v1.2.3 F25";	/* the running image's, v_a */
+static const char *want_foot = "v1.2.3 F26";	/* the running image's, v_a */
 static bool paint_check = true;		/* rec_draw() checks the painter */
 static struct fr_screen rs_prev;	/* the screen inc holds */
 static bool prev_ok;
@@ -524,7 +524,7 @@ static void rec_base(void)
 	rp.st = &rst;
 	rp.phase = FR_PH_IDLE;
 	rp.w.target = FR_NO_SLOT;
-	want_foot = "v1.2.3 F25";
+	want_foot = "v1.2.3 F26";
 }
 
 /* The screen drawn, and what holds of every one: each text whole, no row
@@ -595,7 +595,7 @@ static void rec_draw(bool usb)
 			CHECK(!s15t_word_in(rows[i], never[w], NULL));
 	{
 		const char *f = laid[rs.nrows - 1u].plain;
-		const char *want = rst.own_desc ? want_foot : "F25";
+		const char *want = rst.own_desc ? want_foot : "F26";
 
 		CHECK(rs.row[rs.nrows - 1u].y == 181u);
 		CHECK(strlen(f) >= strlen(want) && strcmp(f + strlen(f) - strlen(want), want) == 0);
@@ -761,7 +761,7 @@ static void test_rec_long_version(void)
 	memcpy(rst.slot[0].desc.bl_version, vmax, sizeof vmax);
 	memcpy(rst.slot[1].desc.bl_version, vmax, sizeof vmax);
 	memcpy(rst.desc.bl_version, vmax, sizeof vmax);
-	want_foot = "F25";
+	want_foot = "F26";
 	rec_draw(true);
 	CHECK(has("recovery:slot:good", s1) && has("recovery:slot:good", s2));
 	CHECK(line_is("Slot 1 WB checked running boot slot"));
@@ -1517,14 +1517,14 @@ static void test_rec_main(void)
 	ui_base();
 	memcpy(rst.desc.bl_version, v_real, sizeof v_real);
 	memcpy(rst.slot[0].desc.bl_version, v_real, sizeof v_real);
-	want_foot = "USB v1.0.10 F25";
+	want_foot = "USB v1.0.10 F26";
 	rec_draw(true);
 	CHECK(line_is("Slot 1 WB v1.0.10 checked running boot slot"));
 	CHECK(line_is("Slot 2 WB v1.3.0 checked"));
-	CHECK(line_is("USB v1.0.10 F25"));
-	want_foot = "v1.0.10 F25";
+	CHECK(line_is("USB v1.0.10 F26"));
+	want_foot = "v1.0.10 F26";
 	rec_draw(false);
-	CHECK(line_is("v1.0.10 F25"));
+	CHECK(line_is("v1.0.10 F26"));
 	/* tried, tried and started, failed its check, and each kind */
 	rst.slot[1].good = false;
 	rst.slot[1].tried = true;
@@ -1557,7 +1557,7 @@ static void test_rec_main(void)
 	ui_base();
 	rst.own_desc = false;
 	rec_draw(false);
-	CHECK(line_is("F25"));
+	CHECK(line_is("F26"));
 	/* the running slot not known: neither line says running */
 	ui_base();
 	rst.running.established = false;
@@ -1589,7 +1589,7 @@ static void test_rec_menu(void)
 	CHECK(soft_is("Back|Try once|Set boot slot|"));
 	CHECK(has("recovery:action:try", n2) && has("recovery:action:switch", n2) &&
 	      has("recovery:back", NULL) && has("recovery:hold", NULL));
-	CHECK(line_is("Hold a key for 5 s to confirm. USB v1.2.3 F25"));
+	CHECK(line_is("Hold a key for 5 s to confirm. USB v1.2.3 F26"));
 	for (unsigned k = 0; k < 4u; k++)
 		CHECK(rs.soft_ink[k] == FR_INK_TEXT);
 	/* slot 2 tried and started: keep it, which makes it the boot slot, so
@@ -2055,7 +2055,7 @@ static void test_rec_fits(void)
 				memcpy(rst.slot[0].desc.bl_version, v_real, sizeof v_real);
 				memcpy(rst.slot[1].desc.bl_version, v_real, sizeof v_real);
 				memcpy(rst.desc.bl_version, v_real, sizeof v_real);
-				want_foot = "v1.0.10 F25";
+				want_foot = "v1.0.10 F26";
 				fr_rec_target(&rst);
 				rp.made = (v & 1u) != 0u;
 				rp.flags = (v & 2u) ? FR_BEGIN_F_SELECT : 0u;

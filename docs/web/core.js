@@ -609,6 +609,10 @@ function checkStream(data) {
     } catch (e) {
         return { rules: [['parse', false, e.message]], blocks: null };
     }
+    const both = blocks.find((b) => b.flags & LDR_IGNORE && b.flags & LDR_FINAL);
+    if (both)
+        return { rules: [['parse', false,
+            `IGNORE and FINAL in the block at 0x${x(both.offset)}`]], blocks: null };
     const dest = destinations(blocks);
     const out = [];
     const list = (rs) => rs.map(fmt).join(', ');

@@ -386,8 +386,14 @@ test('checkImage: good, bad CRC, too large, no front, another front, foreign', n
     assert.deepEqual(noEntry.problems, ["no waffle-boot front: the entry is not in the front's L2 window"]);
     const junk = await core.checkImage(new TextEncoder().encode('not a stream at all '.repeat(4)));
     assert.match(junk.problems[0], /^stream rule parse failed: bad signature/);
+    // a block that runs into the front, one that fills a part of it, and one with IGNORE and FINAL
+    const words = [];
     for (const name of Object.keys(gen.images).filter((n) => n.startsWith('{"hex"') && n.length > 400))
-        assert.ok((await imageOf(name)).problems.some((p) => p.startsWith('no waffle-boot front: a ')), name);
+        words.push((await imageOf(name)).problems.find((p) => /^(no waffle-boot front: a|stream rule parse)/.test(p)));
+    assert.match(words[0], /^no waffle-boot front: a data block/);
+    assert.match(words[1], /^no waffle-boot front: a FILL block/);
+    assert.match(words[2], /^stream rule parse failed: IGNORE and FINAL in the block/);
+    assert.equal(words.length, 3);
 });
 
 test('HELLO and INFO parse as the Python tool parses them, for every front', needPython, () => {

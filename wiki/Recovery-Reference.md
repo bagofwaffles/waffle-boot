@@ -1,4 +1,4 @@
-Reference for recovery in front version 25: every write, refusal and result. Step-by-step guides are in
+Reference for recovery in front version 26: every write, refusal and result. Step-by-step guides are in
 [How to Recover](How-to-Recover); the safety rules are in [The Front](The-Front#the-failsafes). This page is
 also the reference for the recovery round on a unit that a changed front needs before it is committed to a
 slot ([The Front](The-Front#changing-it)).
@@ -39,7 +39,7 @@ Some failures leave a unit that only an external SPI flash programmer brings bac
 
 It shows each slot's bootloader type and state (`checked`, `check failed`, `tried`, `tried, started`),
 which slot runs (`running`) and which the selector names (`boot slot`), and what a write would replace. The last
-row, small and dim, shows `USB` when connected and the image and front versions (`v1.0.10 F25`).
+row, small and dim, shows `USB` when connected and the image and front versions (`v1.0.10 F26`).
 
 The bar at the bottom names what M1 to M4 do; an empty cell does nothing. The sound key 8 does what M1 does
 wherever that is `Back` or `Cancel`. The knobs are not read. No key acts until a reading has shown every key up,

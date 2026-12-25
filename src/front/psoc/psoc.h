@@ -79,7 +79,7 @@ struct fr_psoc {
 	/* S-07 state */
 	bool greeted;		/* S-07.020 */
 	bool greeting;		/* a greeting sequence runs */
-	bool quiet;		/* S-07.021's wait: only the greeting's answer */
+	bool quiet;		/* S-07.021's wait: no ping is answered */
 	bool started;		/* S-07.025: subscribed */
 	bool off;		/* S-07.051: powered off, nothing more is sent */
 	bool hold_off;		/* fr_psoc_hold(): a power-off waits */
@@ -139,8 +139,9 @@ int fr_psoc_sleep(struct fr_psoc *p, uint32_t us);
 /* S-07.020: up to ten greetings 10 ms apart: 1 once greeted, 0 if not. */
 int fr_psoc_greet(struct fr_psoc *p);
 /* S-07.021 after a greeting sequence that was not answered: the exit
- * packet as raw bytes, then a wait of at most wait_us that ends as soon as
- * the PSoC greets (S-07.024): 1 greeted, 0 not. */
+ * packet and a delimiter as raw bytes, then a wait of at most wait_us with
+ * a greeting every 100 ms, that ends as soon as the PSoC answers one or
+ * greets (S-07.024): 1 greeted, 0 not. */
 int fr_psoc_greet_wait(struct fr_psoc *p, uint32_t wait_us);
 /* S-07.022: 0x30 {} and 0x36 {} as plain messages. */
 void fr_psoc_power_queries(struct fr_psoc *p);
