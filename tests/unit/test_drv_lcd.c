@@ -95,6 +95,7 @@ static void test_timing(void)
 	CHECK((wst + wat + wht + it) * ns >= 66u);	/* tWC */
 	CHECK((wst + wat) * ns >= 15u);			/* tDST */
 	CHECK(wht * ns >= 15u);				/* tDHT */
+	CHECK(((etim >> 16) & 0xFu) >= 2u);		/* PGWS: never 0 or 1 */
 	/* S-13c.018: a frame fits the shortest assumed TE period. */
 	CHECK(215040u * (wst + wat + wht + it) * ns < 15400000u);
 }

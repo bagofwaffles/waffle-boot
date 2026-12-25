@@ -3200,7 +3200,7 @@ static void test_rec_trial(void)
 		CHECK(!wrote_in(FR_RECORD_OFF(0), FR_RECORD_OFF(0) + FR_SECTOR));
 		CHECK(screen_says(&st.screen, "Done: Slot 2 written for one trial"));
 		CHECK(screen_says(&st.screen, "If it does not start, switch off and on: Slot 1 boots"));
-		CHECK(screen_says(&st.screen, "v1.0.0 F26"));
+		CHECK(screen_says(&st.screen, "v1.0.0 F27"));
 
 		/* the trial start */
 		CHECK(first_stage() == 1u);

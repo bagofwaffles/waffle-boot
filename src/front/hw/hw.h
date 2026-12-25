@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * The front's drivers (fr_hw_*.c, target only), each the front's own copy
+ * The drivers of this directory (target only), each the front's own copy
  * of the board's, polled, with every wait bounded. Those that differ by
  * device take the device (start/device.h).
  */

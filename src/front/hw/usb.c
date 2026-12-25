@@ -57,6 +57,8 @@ static uint8_t pkt[FR_USB_BULK_HS];
 
 /* --- Registers ------------------------------------------------------- */
 
+/* S-10a.030: a write without USB_CSR0_RXPKTRDY can give up a received
+ * packet, so one that does not release it with SPKTRDY has the bit set. */
 static void csr0(uint16_t v)
 {
 	wb_mmr_write16(USB0_EP0_CSR, v);
@@ -114,14 +116,15 @@ static void fifo_block(unsigned epn, bool rx, unsigned addr, uint8_t sz)
 	}
 }
 
-/* Empty an endpoint's FIFO; twice, as usb_dcd.c does. */
+/* Empty an endpoint's FIFO, a transmit one only while TXPKTRDY is set
+ * (S-10a.030); twice, as usb_dcd.c does. */
 static void flush(unsigned epn, bool in)
 {
 	unsigned i;
 
 	for (i = 0; i < 2u; i++) {
 		if (in) {
-			if (wb_mmr_read16(USB0_EP_TXCSR(epn)) & USB_TXCSR_NEFIFO)
+			if (wb_mmr_read16(USB0_EP_TXCSR(epn)) & USB_TXCSR_TXPKTRDY)
 				wb_mmr_write16(USB0_EP_TXCSR(epn),
 					       USB_TXCSR_FLUSHFIFO);
 		} else if (wb_mmr_read16(USB0_EP_RXCSR(epn)) &
@@ -156,11 +159,15 @@ static void rings_reset(void)
 }
 
 /* SET_CONFIGURATION(1): FIFO blocks 64 (16 bytes), 128 and 640 (512 bytes
- * each, enough for either speed), the sizes of the current speed. */
+ * each, enough for either speed), the sizes of the current speed, written
+ * with the FIFOs empty. */
 static void endpoints_open(void)
 {
 	const uint16_t mps = (uint16_t)bulk_mps();
 
+	flush(EPN_NOTIFY, true);
+	flush(EPN_IN, true);
+	flush(EPN_OUT, false);
 	fifo_block(EPN_NOTIFY, false, 64u, 1u);
 	fifo_block(EPN_IN, false, 128u, 6u);
 	fifo_block(EPN_OUT, true, 640u, 6u);
@@ -204,10 +211,10 @@ static void ep0_send(void)
 	fifo_write(0, reply + reply_pos, n);
 	reply_pos = (uint16_t)(reply_pos + n);
 	if (last) {
-		csr0(USB_CSR0_TXPKTRDY | USB_CSR0_DATAEND);
+		csr0(USB_CSR0_RXPKTRDY | USB_CSR0_TXPKTRDY | USB_CSR0_DATAEND);
 		state = EP0_STATUS;
 	} else {
-		csr0(USB_CSR0_TXPKTRDY);
+		csr0(USB_CSR0_RXPKTRDY | USB_CSR0_TXPKTRDY);
 	}
 }
 
@@ -250,6 +257,15 @@ static void ep0_done(void)
 	state = EP0_IDLE;
 }
 
+/* The transfer ended before its status stage did: clear what said so. An
+ * address it brought is not taken. */
+static void ep0_abort(uint16_t clear)
+{
+	csr0(USB_CSR0_RXPKTRDY | clear);
+	addr_pending = false;
+	state = EP0_IDLE;
+}
+
 /* The halt flag of an endpoint of the configuration, NULL for none. */
 static bool *halt_of(unsigned addr)
 {
@@ -276,9 +292,11 @@ static bool get_descriptor(unsigned type, unsigned index, unsigned *len)
 		n = fr_usb_desc_device(usb_dev, reply, sizeof reply);
 		break;
 	case 0x02:
+	case 0x07:	/* OTHER_SPEED_CONFIGURATION (S-10a.021) */
 		if (index != 0)
 			return false;
-		n = fr_usb_desc_config(high_speed(), reply, sizeof reply);
+		n = fr_usb_desc_config(high_speed() == (type == 0x02), reply, sizeof reply);
+		reply[1] = (uint8_t)type;
 		break;
 	case 0x03:
 		n = fr_usb_desc_string(usb_dev, index, NULL, reply, sizeof reply);
@@ -286,7 +304,7 @@ static bool get_descriptor(unsigned type, unsigned index, unsigned *len)
 	case 0x06:
 		n = fr_usb_desc_qualifier(reply, sizeof reply);
 		break;
-	default:	/* OTHER_SPEED_CONFIGURATION, BOS and the rest */
+	default:	/* BOS and the rest */
 		return false;
 	}
 	if (n == 0 || n > sizeof reply)
@@ -494,36 +512,33 @@ static void ep0_data_out(void)
 /*
  * Endpoint 0, on every poll. event: its interrupt flag was set, which
  * also marks a sent packet or the end of a status stage (CSR0 shows
- * neither then).
+ * neither then). DATAEND still set: the status stage is to come, and the
+ * flag was the SETUP's own.
  */
 static void ep0_poll(bool event)
 {
 	const uint16_t csr = wb_mmr_read16(USB0_EP0_CSR);
 
 	if (csr & USB_CSR0_SENTSTALL) {
-		csr0(0);
-		state = EP0_IDLE;
+		ep0_abort(0);
 		return;
 	}
 	if (csr & USB_CSR0_SETUPEND) {
 		/* The host ended the transfer early. */
-		csr0(USB_CSR0_SSETUPEND);
-		if (state == EP0_STATUS)
-			ep0_done();
-		state = EP0_IDLE;
+		ep0_abort(USB_CSR0_SSETUPEND);
 	}
 	if (csr & USB_CSR0_RXPKTRDY) {
 		if (state == EP0_OUT) {
 			ep0_data_out();
 			return;
 		}
-		/* A new SETUP; a status stage before it has ended. */
-		if (state == EP0_STATUS)
-			ep0_done();
+		/* A new SETUP. One that comes while an address waits was
+		 * sent to the old one: that status stage did not complete. */
+		addr_pending = false;
 		ep0_setup();
 		return;
 	}
-	if (!event || (csr & USB_CSR0_TXPKTRDY))
+	if (!event || (csr & (USB_CSR0_TXPKTRDY | USB_CSR0_DATAEND)))
 		return;
 	if (state == EP0_IN)
 		ep0_send();

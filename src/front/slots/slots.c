@@ -1855,8 +1855,7 @@ bool fr_writer_step(struct fr_writer *w)
 	case FR_WS_LOGO_ERASE:
 		/* The stored logo's header sector, where the image leaves it
 		 * free, so that the new image starts with the front's own logo
-		 * (display/logo.h); class 1, before the record. SPEC-Q: this erase
-		 * has no label yet. */
+		 * (display/logo.h); class 1, before the record (S-02.113). */
 		if (!w_erase(w, FR_LOGO_OFF(w->target)))
 			return stop(w, FR_WR_FLASH);
 		w->state = FR_WS_SETTINGS_ERASE;

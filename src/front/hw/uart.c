@@ -69,7 +69,7 @@ void fr_hw_uart_start(void)
 	overruns = 0;
 	last_read = wb_core_cycles();
 	wb_mmr_write32(UART_CTL(PSOC_UART), 0);
-	wb_mmr_write32(UART_IMSK_CLR(PSOC_UART), 0xFFu);	/* polled */
+	wb_mmr_write32(UART_IMSK_CLR(PSOC_UART), UART_IMSK_ALL);	/* polled */
 	wb_mmr_write32(UART_CLK(PSOC_UART), PSOC_CLK);
 	wb_mmr_write32(UART_CTL(PSOC_UART), PSOC_CTL | UART_CTL_EN);
 	wb_mmr_write32(UART_STAT(PSOC_UART), UART_STAT_ERRORS);
