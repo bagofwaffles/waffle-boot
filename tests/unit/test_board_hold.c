@@ -115,6 +115,15 @@ static void after(const char *what, uint32_t *withdrawals)
 		printf("  %s\n", what);
 }
 
+static int no_write(void *ctx, uint32_t lba, const void *data, uint32_t count)
+{
+	(void)ctx;
+	(void)lba;
+	(void)data;
+	(void)count;
+	return -1;
+}
+
 static void test_file_operations(void)
 {
 	struct s15_env_ops e;
@@ -136,6 +145,12 @@ static void test_file_operations(void)
 	after("format", &w);
 	e.erase_os_fat(e.ctx);
 	after("erase", &w);
+	/* S-12.018: the export, to a disk that takes no write; the keys held */
+	m.sv.disk.dev.write = no_write;
+	CHECK(!s15_menu_held(&m.sv.menu));
+	e.system_info(e.ctx);
+	CHECK(s15_menu_held(&m.sv.menu));
+	after("system information", &w);
 
 	/* these log nothing: the hold and the disk afterwards only */
 	e.os_write(e.ctx, &end);

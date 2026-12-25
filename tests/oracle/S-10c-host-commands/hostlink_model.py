@@ -6,6 +6,7 @@ import hashlib
 import hmac
 
 SAFE, NEEDS, NEVER, BY_ROOT, HOLD, WARNED = 'safe', 'needs', 'never', 'by root', 'hold', 'warned'
+BRIDGE = 'bridge'
 
 CALLS = {
     0x00: ('HELLO', SAFE), 0x01: ('SESSION', SAFE), 0x02: ('APPROVE', SAFE), 0x03: ('END', SAFE),
@@ -17,9 +18,10 @@ CALLS = {
     0x17: ('REMOVE', NEEDS), 0x18: ('MKDIR', NEEDS), 0x19: ('RENAME', NEEDS),
     0x20: ('RUN', None),                                    # its action's class
     0x21: ('RAM_OPEN', NEEDS), 0x22: ('RAM_DATA', NEEDS), 0x23: ('RAM_END', NEEDS),   # S-10c.135
-    # S-10c.131: the PSoC calls ask for no approval; the unit warns and counts down instead, in every
-    # session, the Developer item's included
-    0x30: ('PSOC_OPEN', WARNED), 0x31: ('PSOC_DATA', WARNED), 0x32: ('PSOC_CLOSE', WARNED),
+    # S-10c.131: OPEN and RESET take the hold while the PSoC has greeted, the Developer item's session not
+    # being enough; for one that has not, the unit warns and counts down instead, in every session but a
+    # trusted one. DATA and CLOSE act on a bridge that is open, and ask nothing more.
+    0x30: ('PSOC_OPEN', WARNED), 0x31: ('PSOC_DATA', BRIDGE), 0x32: ('PSOC_CLOSE', BRIDGE),
     0x33: ('PSOC_STATE', SAFE), 0x34: ('PSOC_RESET', WARNED),
 }
 
@@ -47,16 +49,22 @@ def call_class(call, path_root=None, action=None):
     return cls
 
 
-def gate(session, cls):
+def gate(session, cls, greeted=True):
     """What the approval makes of a request of class cls in a session: 'never' (status 3),
-    'approval' (status 2), or 'past' (the call goes on to its own checks)."""
+    'approval' (status 2), or 'past' (the call goes on to its own checks). greeted: whether the PSoC
+    has, when the request comes; the warned class alone looks at it."""
     if cls == NEVER:
         return 'never'
-    if cls in (SAFE, WARNED):
+    if cls in (SAFE, BRIDGE) or (cls == WARNED and not greeted):
         return 'past'
-    if cls == HOLD:
+    if cls in (HOLD, WARNED):
         return 'past' if session in ('approved', 'trusted') else 'approval'
     return 'past' if session in ('approved', 'approved, no hold', 'trusted') else 'approval'
+
+
+def countdown(session, greeted):
+    """The seconds the warning of a request that is past the gate counts down (S-10c.131, S-10c.140)."""
+    return 0 if greeted or session == 'trusted' else 15
 
 
 def approve(session, no_hold):

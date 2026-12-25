@@ -30,6 +30,8 @@ static bool plain_factory(const struct s15_menu *m)
 {
 	if (m->mtp != S15_MTP_OFF || m->osw != S15_OSW_VIEW_NONE || m->busy)
 		return false;
+	if (m->armed != S15_ARM_NONE)
+		return true;		/* the list, its item held */
 	for (unsigned i = 0; i < m->con.count; i++) {
 		size_t n;
 		const enum s15_style st = s15_console_row_style(&m->con, i);
@@ -378,7 +380,10 @@ static void press_row(struct ui_view *v, const struct ui_row *r, unsigned by)
 	const struct ui_row it = *r;
 
 	if ((it.digit & KID) != 0u) {
-		uv_press(v, it.digit & ~KID);
+		if (uv_hold_digit(v, it.digit & ~KID))
+			uv_hold_start(v, &it, by);
+		else
+			uv_press(v, it.digit & ~KID);
 	} else if (folded(v)) {
 		if (lift(v))
 			uv_act(v, &it, by);

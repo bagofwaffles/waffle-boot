@@ -268,16 +268,34 @@
    "request": "3000",
    "class": "warned",
    "gate": {
+    "none": "approval",
+    "approved, no hold": "approval",
+    "approved": "past",
+    "trusted": "past"
+   },
+   "silent": {
     "none": "past",
     "approved, no hold": "past",
     "approved": "past",
     "trusted": "past"
+   },
+   "countdown": {
+    "gate": {
+     "approved": 0,
+     "trusted": 0
+    },
+    "silent": {
+     "none": 15,
+     "approved, no hold": 15,
+     "approved": 15,
+     "trusted": 0
+    }
    }
   },
   {
    "name": "PSOC_DATA",
    "request": "3100",
-   "class": "warned",
+   "class": "bridge",
    "gate": {
     "none": "past",
     "approved, no hold": "past",
@@ -288,7 +306,7 @@
   {
    "name": "PSOC_CLOSE",
    "request": "32",
-   "class": "warned",
+   "class": "bridge",
    "gate": {
     "none": "past",
     "approved, no hold": "past",
@@ -301,10 +319,28 @@
    "request": "34",
    "class": "warned",
    "gate": {
+    "none": "approval",
+    "approved, no hold": "approval",
+    "approved": "past",
+    "trusted": "past"
+   },
+   "silent": {
     "none": "past",
     "approved, no hold": "past",
     "approved": "past",
     "trusted": "past"
+   },
+   "countdown": {
+    "gate": {
+     "approved": 0,
+     "trusted": 0
+    },
+    "silent": {
+     "none": 15,
+     "approved, no hold": 15,
+     "approved": 15,
+     "trusted": 0
+    }
    }
   },
   {

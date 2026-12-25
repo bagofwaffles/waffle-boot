@@ -39,20 +39,22 @@ menu's serial port, and a command line over it.
     restart, continue-os, restart-mode MODE
     host-link-off         turn the host link off for this start
 
-  The PSoC (the backplane) for a computer's own PSoC bootloader tool. These need Host link on but no
-  approval: the unit shows a warning and counts down 15 s first; switching it off, or its key 8 while
-  keys work, stops it. In a trusted session there is no countdown. While the bridge is open the unit's
-  keys do not work.
+  The PSoC (the backplane) for a computer's own PSoC bootloader tool. While the PSoC has greeted, its
+  keys work, and the bridge and the reset need the hold on the unit: psoc-open and psoc-reset ask for
+  it when the session does not have it, "Host link without hold" or not, and go on at once after it. A
+  PSoC that has not greeted could give no hold: they need no approval then, and the unit shows a warning
+  and counts down 15 s first; switching it off, or its key 8, stops it. A trusted session needs neither.
+  While the bridge is open the unit's keys do not work.
 
-    psoc-open [--no-entry] [S]  give the computer the PSoC link, raw, once the countdown is over: the
-                          unit first sends the PSoC's bootloader-entry message, or with --no-entry
-                          nothing (a PSoC already in its bootloader); wait up to S seconds (default 30)
+    psoc-open [--no-entry] [S]  give the computer the PSoC link, raw: the unit first sends the PSoC's
+                          bootloader-entry message, or with --no-entry nothing (a PSoC already in its
+                          bootloader); wait up to S seconds (default 30), the hold's time not counted
     psoc-raw-tx HEX [S]   send the bytes to the PSoC and print what comes back within S seconds
                           (default 0.5); HEX may hold spaces
     psoc-close            end the bridge: the link framed again and the PSoC greeted. The unit sends no
                           exit packet: send the bootloader's own first if the application is to start
     psoc-state            the bridge's state, its countdown and the bytes lost
-    psoc-reset            reset the PSoC after the countdown, with the plain restart's reset request:
+    psoc-reset            reset the PSoC after the hold or the countdown, with the plain restart's reset request:
                           the whole unit is switched off and on, and the session ends. A PSoC that has
                           not greeted gets the request alone while the unit runs on; if the unit is
                           still running 10 s later the PSoC did not act on it, and the tool says so
@@ -61,10 +63,10 @@ menu's serial port, and a command line over it.
 
 Python 3, standard library only. Changes and every read but list and stat on the drive need the
 session's approval: `approve` first. With Developer mode's "4 Host link without hold" on, the unit
-approves at once ("approved, no hold"); an install still asks for the hold. A computer that knows the
-key paired in the developer menu's 7 Trusted key takes a trusted session with `auth` or `--key`:
-everything a hold allows, installs included, and the PSoC calls with no countdown. The tool never
-prints the key.
+approves at once ("approved, no hold"); an install and the PSoC calls still ask for the hold. A
+computer that knows the key paired in the developer menu's 7 Trusted key takes a trusted session with
+`auth` or `--key`: everything a hold allows, installs and the PSoC calls included, with no countdown.
+The tool never prints the key.
 """
 import getpass
 import glob
@@ -437,18 +439,33 @@ class Client:
         a = bytes([action]) + (bytes([arg]) if arg is not None else b'') + (path.encode() if path else b'')
         return job_record(self.call(RUN, a, 30.0)[1])
 
-    # --- the PSoC (S-10c.131 - S-10c.134): no approval; the unit warns and counts down
+    # --- the PSoC (S-10c.131 - S-10c.134): the hold when it has greeted, else a warning that counts down
 
     def psoc_state(self):
         return psoc_record(self.call(PSOC_STATE)[1])
 
     def psoc_open(self, entry=True):
-        """Asks for the bridge; the record, counting down."""
+        """Asks for the bridge; the record, counting down. Status 2: the hold first (psoc_asked())."""
         return psoc_record(self.call(PSOC_OPEN, bytes([1 if entry else 0]))[1])
 
     def psoc_reset(self):
-        """Asks for the PSoC reset; the record, counting down."""
+        """Asks for the PSoC reset; the record, counting down. Status 2 as psoc_open()."""
         return psoc_record(self.call(PSOC_RESET)[1])
+
+    def psoc_asked(self, ask, asked=None):
+        """ask(), and again after the hold on the unit when it answers that the session needs it. asked()
+        runs when the unit's screen is up."""
+        try:
+            return ask()
+        except HostLinkError as e:
+            if e.status != 2:
+                raise
+        state = self.approve(asked=asked)
+        if state == 'approved, no hold':        # asked again, the unit asks for the hold
+            state = self.approve(asked=asked)
+        if state not in ('approved', 'trusted'):
+            raise PsocError('not allowed on the unit: %s' % state)
+        return ask()
 
     def psoc_data(self, data=b''):
         """(status, record, the PSoC's bytes): status 10 when the bytes found no room on the
@@ -489,12 +506,16 @@ class PsocError(Exception):
     pass
 
 
+def ask_hold():
+    print('hold 1 on the unit to allow, 8 to cancel')
+
+
 class PsocBridge:
     """The unit's PSoC link as a byte pipe, for a computer's own PSoC bootloader tool. The unit checks
     nothing it carries and sends no exit packet of its own.
 
         b = PsocBridge(Client(SerialPort(port)))
-        b.open(entry=True)      # the unit's warning and countdown first; PsocError if it is stopped
+        b.open(entry=True)      # the hold on the unit, or its countdown, first; PsocError if it is stopped
         reply = b.exchange(packet, timeout=1.0, n=None)
         greeted = b.close()
 
@@ -510,8 +531,8 @@ class PsocBridge:
         self.overruns = rec['overruns']
         return rec
 
-    def open(self, entry=True, wait=PSOC_COUNT_S + 15.0):
-        rec = self.c.psoc_open(entry)
+    def open(self, entry=True, wait=PSOC_COUNT_S + 15.0, asked=ask_hold):
+        rec = self.c.psoc_asked(lambda: self.c.psoc_open(entry), asked)
         if rec['state'] != 'open':
             rec = self.c.psoc_wait(('open', 'canceled', 'ended', 'none'), wait, self.every)
         if rec['state'] != 'open':
@@ -595,7 +616,7 @@ def command(c, a):
         print(c.session())
     elif cmd == 'approve':
         state = c.approve(float(a[0]) if a else 70.0,
-                          asked=lambda: print('hold 1 on the unit to allow, 8 to cancel'))
+                          asked=ask_hold)
         print(state)
         return 0 if state in APPROVED else 1
     elif cmd == 'end':
@@ -688,8 +709,9 @@ def show_psoc(rec):
 
 def psoc_countdown(c, rec, wait, states):
     if rec['state'] in states:
-        return rec      # a trusted session: no countdown
-    print('the unit warns and counts down %d s: switching it off, or 8 on it, stops it' % PSOC_COUNT_S)
+        return rec
+    if rec['seconds']:      # none after the hold, or in a trusted session
+        print('the unit warns and counts down %d s: switching it off, or 8 on it, stops it' % PSOC_COUNT_S)
     c.on_psoc = lambda r: print('  %d s' % r['seconds']) if r['state'] == 'counting down' else None
     return c.psoc_wait(states, wait)
 
@@ -701,7 +723,8 @@ def psoc_command(c, cmd, a):
     if cmd == 'psoc-open':
         entry = '--no-entry' not in a
         a = [x for x in a if x != '--no-entry']
-        rec = psoc_countdown(c, c.psoc_open(entry), float(a[0]) if a else PSOC_COUNT_S + 15.0,
+        rec = c.psoc_asked(lambda: c.psoc_open(entry), ask_hold)
+        rec = psoc_countdown(c, rec, float(a[0]) if a else PSOC_COUNT_S + 15.0,
                              ('open', 'canceled', 'ended', 'none'))
         show_psoc(rec)
         if rec['state'] == 'open':
@@ -724,7 +747,8 @@ def psoc_command(c, cmd, a):
     if cmd == 'psoc-reset':
         print('the PSoC reset switches the whole unit off and on; the session ends')
         try:
-            rec = psoc_countdown(c, c.psoc_reset(), PSOC_COUNT_S + 15.0, ('resetting', 'canceled', 'none'))
+            rec = psoc_countdown(c, c.psoc_asked(c.psoc_reset, ask_hold), PSOC_COUNT_S + 15.0,
+                                 ('resetting', 'canceled', 'none'))
             if rec['state'] == 'resetting' and rec['reset_alone']:
                 print('the PSoC had not greeted: the reset request went alone, and the unit runs on; '
                       'waiting up to %d s for the PSoC to act on it' % PSOC_RESET_WAIT_S)
@@ -762,7 +786,7 @@ def main(argv, connect=None):
     except HostLinkError as e:
         print('hostlink: %s' % e)
         return 1
-    except KeyRefused as e:
+    except (KeyRefused, PsocError) as e:
         print('hostlink: %s' % e)
         return 1
 

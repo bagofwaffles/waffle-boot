@@ -24,10 +24,11 @@
  * ends too when the item or Developer mode is turned off.
  *
  * S-10c.131 - S-10c.134: the PSoC calls (the raw bridge and the reset) are
- * the warned class: keys come from the PSoC, so a dead one could approve
- * nothing. They need no approval, and the item above does not change them;
- * the unit shows a warning and counts down HL_PSOC_COUNT_MS first, and its
- * key 8 cancels.
+ * the warned class. While the PSoC has greeted, its keys work, and the calls
+ * need the hold, which the item above does not replace; nothing counts down
+ * after it. A PSoC that has not greeted could give no hold: the calls need no
+ * approval then, the unit shows a warning and counts down HL_PSOC_COUNT_MS
+ * first, and its key 8 cancels.
  *
  * S-10c.138 - S-10c.140: the trusted key. With Developer mode on, a
  * computer offers a key while the unit shows its Trusted Key screen, and a
@@ -97,8 +98,8 @@ enum hl_status {
 /* HL_HOLD: needs an approval given by the hold on the unit, or a trusted
  * session (S-10c.140); a session the Developer item approved
  * (HL_S_NO_HOLD) is not enough (S-10c.137).
- * HL_WARNED: no approval; the unit warns and counts down (S-10c.131), at
- * once in a trusted session (S-10c.140). */
+ * HL_WARNED (S-10c.131): as HL_HOLD while the PSoC has greeted; else no
+ * approval, the unit warns and counts down, at once in a trusted session. */
 enum hl_class { HL_SAFE = 0, HL_NEEDS = 1, HL_NEVER_C = 2, HL_BY_ROOT = 3,
 		HL_HOLD = 4, HL_WARNED = 5 };
 

@@ -1647,9 +1647,17 @@ static void env_volcal(void *ctx)
 	s07_volcal(&m->psoc);
 }
 
+/* A long call as the others are; the export withdraws and offers the disk
+ * itself (S-12.018). */
 static void env_system_info(void *ctx)
 {
-	opxy_system_info(ctx);
+	struct opxy_master *m = ctx;
+
+	opxy_host_hold_begin(m);
+	s15_menu_hold(&m->sv.menu);
+	opxy_menu_show_now(m);
+	opxy_system_info(m);
+	opxy_host_hold_end(m);
 }
 
 /*

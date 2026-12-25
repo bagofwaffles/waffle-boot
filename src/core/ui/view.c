@@ -83,8 +83,9 @@ static const struct uv_entry table[] = {
 	/* System */
 	{ S15_SCR_SYSTEM, 1, UI_ICON_CHIP, 0, 0, "Check", NULL, NULL,
 	  "Shows each key you press", NULL },
-	{ S15_SCR_SYSTEM, 2, UI_ICON_SLIDERS, 0, 1, "Check", NULL, NULL,
-	  "The knob is measured again", "reset" },
+	{ S15_SCR_SYSTEM, 2, UI_ICON_SLIDERS, 0, 1, "Check",
+	  "The volume knob is measured again.", "Reset the calibration?",
+	  "The knob is measured again", NULL },
 	{ S15_SCR_SYSTEM, 3, UI_ICON_WARNING, UV_NEXT, 2, "Erase", NULL, NULL,
 	  "Keeps your projects", NULL },
 	{ S15_SCR_SYSTEM, 5, UI_ICON_WARNING, UV_NEXT, 3, "Erase", NULL, NULL,
@@ -119,8 +120,9 @@ static const struct uv_entry table[] = {
 	  "Writes nothing", "start" },
 	{ S15_SCR_FACTORY, 4, UI_ICON_LINK, 0, 0, NULL, NULL, NULL,
 	  "No key press on the unit", NULL },
-	{ S15_SCR_FACTORY, 5, UI_ICON_INSTALL, 0, 0, NULL, NULL, NULL,
-	  "Becomes the installed OS", "write" },
+	{ S15_SCR_FACTORY, 5, UI_ICON_INSTALL, 0, 0, NULL,
+	  "Replaces the OS at restart.", "Write /os.ldr as the OS?",
+	  "Becomes the installed OS", NULL },
 	{ S15_SCR_FACTORY, 6, UI_ICON_POWER, 0, 0, NULL, NULL, NULL,
 	  "Starts the unit again", "restart" },
 	{ S15_SCR_FACTORY, 7, UI_ICON_LOCK, UV_NEXT, 0, NULL, NULL, NULL,
@@ -1030,7 +1032,9 @@ static void osf_rows(struct ui_view *v)
 	} else if (!m->osf_read) {
 		(void)osf_text(v, S15_ST_ERROR, s15_os_files_unread, wb_strlen(s15_os_files_unread));
 	} else if (l->n == 0u) {
-		(void)osf_text(v, S15_ST_TEXT, s15_os_files_none, wb_strlen(s15_os_files_none));
+		const char *none = l->more != 0u ? s15_os_files_long : s15_os_files_none;
+
+		(void)osf_text(v, S15_ST_TEXT, none, wb_strlen(none));
 		(void)osf_text(v, S15_ST_DIM, s15_os_files_how, wb_strlen(s15_os_files_how));
 	} else {
 		for (unsigned i = 0; i < l->n; i++) {
@@ -1378,8 +1382,10 @@ void ui_view_sync(struct ui_view *v)
 		const unsigned k = m->armed != S15_ARM_NONE ? m->arm_key : v->select->held_key;
 		const unsigned d = s15_digit(v->dev, k);
 
+		/* its row: one of the menu's screen, not of a page around it */
 		for (unsigned i = 0; i < v->nitems; i++)
-			if (v->row[v->item[i]].digit == d && d != 0u) {
+			if ((v->row[v->item[i]].digit & ~UI_VIEW_KID) == d && d != 0u &&
+			    v->row[v->item[i]].value == UI_VAL_HOLD) {
 				open_sheet(v, &v->row[v->item[i]]);
 				break;
 			}
@@ -1618,9 +1624,9 @@ static void open_sheet(struct ui_view *v, const struct ui_row *r)
  * the menu begins no hold. */
 void uv_hold_start(struct ui_view *v, const struct ui_row *r, unsigned by)
 {
-	const unsigned k = key_of(v->dev, r->digit);
+	const unsigned d = r->digit & ~UI_VIEW_KID, k = key_of(v->dev, d);
 
-	if (k == WB_KEY_NONE || !uv_hold_digit(v, r->digit))
+	if (k == WB_KEY_NONE || !uv_hold_digit(v, d))
 		return;
 	open_sheet(v, r);
 	v->held_key = k;

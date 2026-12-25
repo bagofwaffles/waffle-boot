@@ -181,7 +181,8 @@ enum s15_osw_why {
 	S15_OSW_WHY_DISABLED,	/* the test OS (waffle/testos.h) writes nothing */
 	S15_OSW_WHY_FLUSH,	/* S-03.068 */
 	S15_OSW_WHY_READS_DIFFER,	/* the file read differently twice */
-	S15_OSW_WHY_NOT_OS	/* S-05.024 would refuse the image */
+	S15_OSW_WHY_NOT_OS,	/* S-05.024 would refuse the image */
+	S15_OSW_WHY_MOVED	/* S-15.204: its place in /os is another file's now */
 };
 
 /* S-05.035, S-15.194: what a file start found of /yaffs2/os.ldr. */
@@ -445,6 +446,7 @@ void s15_name_text(struct s15_buf *out, const char *name, size_t max);
 extern const char s15_os_files_item[];		/* S15_ST_ITEM, the main screen's digit 6 */
 extern const char s15_os_files_where[];		/* S15_ST_DIM, over the list */
 extern const char s15_os_files_none[];		/* S15_ST_TEXT: an empty list */
+extern const char s15_os_files_long[];		/* S15_ST_TEXT: none that can be listed */
 extern const char s15_os_files_how[];		/* S15_ST_DIM, under it */
 extern const char s15_os_files_unread[];	/* S15_ST_ERROR: /os could not be read */
 extern const char s15_os_once_item[];		/* S15_ST_ITEM, digit 1 */

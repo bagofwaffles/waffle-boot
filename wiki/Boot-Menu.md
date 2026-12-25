@@ -84,7 +84,8 @@ The second tab (M2 on a top page).
 <img src="../docs/ui/view-os-files.png" width="480" alt="Boot's OS files">
 
 The Boot page's last section lists the files in the folder `os` on the internal drive whose names end in
-`.ldr`, in name order, each with its size: the first seven (a line says how many more there are). The
+`.ldr`, in name order, each with its size: the first seven (a line says how many there are in all). A file
+whose name is over 127 characters is counted but cannot be listed. The
 folder is read once the page shows (`Reading /os...` until then) and again each time the page comes back
 from a screen below it. Copy files there with MTP (the developer menu's MTP file transfer) or the host
 link; the folder is not made for you. Choosing a file opens its screen, on **Boot once**, whose **Back**
@@ -98,8 +99,9 @@ returns to Boot:
 | Install | A hold: **Select** or a knob's click held 5 s. Writes the file to the eMMC's inactive boot partition, the same steps as the developer menu's Write /os.ldr to boot partition: the partition is made active only after the copy checks out, so a failed install leaves the OS that was there. After a success, **Restart** restarts into the new OS and **Back** goes back to Boot |
 | Remove | A hold: **Select** or a knob's click held 5 s. Deletes the file from the drive. The OS on the eMMC is not changed |
 
-Boot once names the file by its place in the list, so add, rename or remove nothing in `os` between the
-choice and the restart. DSP2 finds its own copy by the file's length and CRC.
+Boot once names the file by its place in the list. The unit reads the folder again before it restarts: when
+the file is no longer at that place (a computer added, renamed or removed files), nothing starts, and the
+screen says `/os changed; open the file again`. DSP2 finds its own copy by the file's length and CRC.
 
 ## Settings
 
@@ -114,7 +116,7 @@ The third tab (M3 on a top page).
 | Start in boot menu | Every start opens this menu |
 | Developer mode | Off by default. On: shows the developer menu and adds a USB serial port |
 | Protected writes | Lets installs write the bootloader slots (the list of parts offers the bootloader only while it is on), and lets a computer change the unit's serial and identity. Choosing it opens its screen, which says what it allows; there, **Turn on** with **Select** or a knob's click held 5 s turns it on. While it is on, choosing it turns it off. Lasts until the next restart. No install writes the first stage, with or without it |
-| Host link | On by default. On: a computer or a page may use the [host link](Developer-Host-Link) once the unit approves it (**Allow**, held 5 s); its two PSoC requests, the backplane link and the backplane reset, need no hold: the unit warns and counts down 15 s instead (but in a trusted session), and switching it off (or **Cancel** on it) stops them. Off: it is answered only that the link is off, and nothing over USB changes the unit. Its value says `On, no hold` (red) while the developer menu's Host link without hold is on, and `On, trusted` (red) while a computer has a [trusted session](Developer-Host-Link#a-trusted-key) |
+| Host link | On by default. On: a computer or a page may use the [host link](Developer-Host-Link) once the unit approves it (**Allow**, held 5 s); its two PSoC requests, the backplane link and the backplane reset, need that hold too, also with Host link without hold on; when the PSoC has not answered in this start its keys cannot give one, and the unit warns and counts down 15 s instead (but in a trusted session), which switching it off stops. Off: it is answered only that the link is off, and nothing over USB changes the unit. Its value says `On, no hold` (red) while the developer menu's Host link without hold is on, and `On, trusted` (red) while a computer has a [trusted session](Developer-Host-Link#a-trusted-key) |
 | MTP target | macOS or Windows: which MTP interface the developer menu offers |
 
 ### Where they are kept
@@ -124,7 +126,8 @@ These, the ones under Display and the two under Power, are kept in the SPI flash
 has its own, and a new image starts on the defaults (Developer mode off, Color scheme Mono on the OP-XY and Amber on the OP-1F, MTP target macOS, Start in
 boot menu off, Host link on, Confirm power-on and Auto-off off). A change is saved at once, and only by a key pressed on the unit. A key a computer sends
 (a developer request) changes Developer mode, Color scheme, the MTP target or Host link until the next start and saves
-nothing, and leaves Start in boot menu as it is. Nothing is written to the internal drive: a format leaves
+nothing, and leaves Start in boot menu as it is. A later change on the unit saves that one setting, not
+what the computer changed. Nothing is written to the internal drive: a format leaves
 the settings, and a settings file on the drive (`bootloader.settings`) is not read or written.
 
 When a change cannot be saved, the screen it was made on says why. Developer mode, Color scheme and the MTP target keep their new state
@@ -195,7 +198,7 @@ The fourth tab (M4 on a top page).
 | Item | What it does |
 | --- | --- |
 | Key test | Press every key and knob. **Shift + 8** leaves it |
-| Reset volume calibration | Resets the volume knob's calibration, then returns to Boot |
+| Reset volume calibration | A hold: **Select** or a knob's click held 5 s. Resets the volume knob's calibration, then says `Volume calibration reset.`; **Back** returns to System |
 | Remove content packs | Shown when packs are installed. Hold **Select** or a knob's click on a pack for 5 s to remove it |
 | Format drive | Erases the whole internal drive. On its screen, hold **Select** or a knob's click on **Format drive** for 5 s. After the format the unit opens **Install Firmware** |
 | Factory reset | Removes user data ([below](#factory-reset)) |
@@ -245,8 +248,8 @@ With the number keys, from Boot: **5** (sound key 5) opens System, and **7** (so
 | --- | --- |
 | MTP file transfer | Shares the internal drive with the computer, which can copy, delete, move and rename files and folders on it. **Back** turns it off |
 | Start /os.ldr once (does not write) | Restarts the unit, and that one start loads the OS from the file `os.ldr` on the drive instead of the eMMC's boot partition, also with Start in boot menu on. Nothing is written to the eMMC; the start after it loads from the boot partition as before. Without a usable file, or with DSP2 not answering, it does not restart and says why; a file that fails at the start opens the boot menu with the reason |
-| Host link without hold | Off at every start. On (shown in red, and on Settings' Host link row), a computer's host link session is allowed with no hold, for quick testing; an install still asks for the hold. Only this item turns it; Developer mode off turns it off. See [Developer Host Link](Developer-Host-Link#host-link-without-hold) |
-| Write /os.ldr to boot partition | Writes the file `os.ldr` from the drive to the eMMC's inactive boot partition. After a success, **Restart** restarts into the OS |
+| Host link without hold | Off at every start. On (shown in red, and on Settings' Host link row), a computer's host link session is allowed with no hold, for quick testing; an install and the backplane requests still ask for the hold. Only this item turns it; Developer mode off turns it off. See [Developer Host Link](Developer-Host-Link#host-link-without-hold) |
+| Write /os.ldr to boot partition | A hold: **Select** or a knob's click held 5 s. Writes the file `os.ldr` from the drive to the eMMC's inactive boot partition. After a success, **Restart** restarts into the OS |
 | Restart | Restarts the unit |
 | Trusted key | `Set` or `None`. Opens the Trusted Key screen ([below](#trusted-key)) |
 
@@ -255,7 +258,7 @@ With the number keys, from Boot: **5** (sound key 5) opens System, and **7** (so
 <img src="../docs/ui/view-trusted-key.png" width="480" alt="Trusted Key, a computer's offer">
 
 A key that a computer sends once and the unit saves lets that computer use the host link later with nobody at
-the unit: no hold, and no countdown for the backplane requests ([Developer Host Link](Developer-Host-Link#a-trusted-key)).
+the unit: no hold, and no countdown for a silent backplane ([Developer Host Link](Developer-Host-Link#a-trusted-key)).
 The factory reset and Protected writes stay out of its reach.
 
 | Screen shows | Keys |

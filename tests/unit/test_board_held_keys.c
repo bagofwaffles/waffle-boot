@@ -170,14 +170,6 @@ static void press(int key)
 
 static int long_key;		/* the key that started the operation */
 
-/* A key that starts a long operation: its release comes during it. */
-static void press_long(int key)
-{
-	long_key = key;
-	bitmap(key, -1);
-	pass();
-}
-
 /* The clock runs ahead by ms, as held mode's loop finds it. */
 static void clock_ahead(uint32_t ms)
 {
@@ -626,7 +618,7 @@ static void test_restart_after_os_write(void)
 {
 	setup(D_RELEASE);
 	press(0x10);			/* digit 3: the developer menu */
-	press_long(0x12);			/* digit 5: the OS write */
+	hold_long(0x12);		/* digit 5: the OS write */
 	CHECK(m.sv.menu.osw_written);
 	press(0x13);			/* digit 6 */
 	CHECK(continues == 1u && resets == 0u);
@@ -636,7 +628,7 @@ static void test_back_after_os_write(void)
 {
 	setup(D_RELEASE);
 	press(0x10);
-	press_long(0x12);
+	hold_long(0x12);
 	press(0x15);			/* digit 8: back to the developer menu */
 	CHECK(m.sv.menu.osw == S15_OSW_VIEW_NONE);
 	CHECK(strcmp(m.sv.menu.title, "Developer") == 0);
@@ -648,7 +640,7 @@ static void test_press_during_os_write(void)
 {
 	setup(D_PRESS_6);
 	press(0x10);
-	press_long(0x12);
+	hold_long(0x12);
 	pass();
 	CHECK(continues == 0u);
 	press(0x13);
@@ -662,7 +654,7 @@ static void test_backlog_after_os_write(void)
 {
 	setup(D_BACKLOG);
 	press(0x10);
-	press_long(0x12);
+	hold_long(0x12);
 	CHECK(continues == 0u);
 	press(0x13);
 	CHECK(continues == 1u && resets == 0u);
