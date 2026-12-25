@@ -16,7 +16,11 @@
  *   - compare the recorded accesses with an expected sequence.
  *
  * Misaligned accesses, register file or queue overflow and log overflow
- * are counted as errors (fake_mmr_errors), so a test fails on them.
+ * are counted as errors (fake_mmr_errors), so a test fails on them. An
+ * access at a width that is not the register's own ends the test there.
+ *
+ * Not modeled: a register's value at reset (0 here), and any bit that is
+ * cleared, set or ignored on a write, unless the test's hook does it.
  */
 
 #include <stdbool.h>
@@ -66,6 +70,10 @@ void fake_mmr_reset(void);
 /* Set or read a register file entry without recording an access. */
 void fake_mmr_set(wb_mmr_addr addr, uint32_t value);
 uint32_t fake_mmr_get(wb_mmr_addr addr);
+
+/* The one width addr may be accessed at: 32 for every core and system
+ * register but USB0's, which have their own; 0 for memory and a FIFO. */
+unsigned fake_mmr_width(wb_mmr_addr addr);
 
 /* Queue a value for the next not-yet-answered read of addr. */
 void fake_mmr_queue_read(wb_mmr_addr addr, uint32_t value);

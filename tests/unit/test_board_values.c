@@ -491,7 +491,15 @@ static void test_op1f_pins(void)
 		CHECK(pm->port[p].mux == wb_device_opxy.pins.mux[p] &&
 		      pm->port[p].fer == wb_device_opxy.pins.fer[p]);
 	CHECK(wb_lcd_op1f.dc == d->pins.panel_dc && wb_lcd_opxy.dc == wb_device_opxy.pins.panel_dc);
-	CHECK(wb_lcd_op1f.reset == wb_lcd_opxy.reset && wb_lcd_op1f.te == wb_lcd_opxy.te);
+	/* S-13c.001's other rows, the same on both devices */
+	for (i = 0; i < 2u; i++) {
+		const struct wb_lcd_config *c = i ? &wb_lcd_op1f : &wb_lcd_opxy;
+
+		CHECK(c->wr == WB_PIN(WB_PORT_A, 14) && c->rd == WB_PIN(WB_PORT_A, 13));
+		CHECK(c->cs == WB_PIN(WB_PORT_A, 15) && c->reset == WB_PIN(WB_PORT_A, 8));
+		CHECK(c->te == WB_PIN(WB_PORT_A, 7) && c->data_port == WB_PORT_B);
+		CHECK(c->bank == WB_LCD_SMC_BANK0 && c->mdma == 2u);
+	}
 }
 
 /* The profile's kind of a board GPIO direction. */

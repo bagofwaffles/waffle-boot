@@ -2,6 +2,7 @@
 #include "fake_mmr.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define MAX_REGS   512u
@@ -121,10 +122,64 @@ static uint32_t width_mask(unsigned width)
 	return width == 32u ? 0xffffffffu : (1u << width) - 1u;
 }
 
+/* The width of a USB0 register by its offset, 0 where any will do (HRM
+ * chapter 28, the register diagrams). */
+static unsigned usb_width(uint32_t off)
+{
+	static const struct {
+		uint16_t first, last, width;	/* offsets, both ends in */
+	} map[] = {
+		{ 0x000, 0x001, 8 },	/* FADDR, POWER */
+		{ 0x002, 0x009, 16 },	/* INTRTX, INTRRX, INTRTXE, INTRRXE */
+		{ 0x00A, 0x00B, 8 },	/* IRQ, IEN */
+		{ 0x00C, 0x00D, 16 },	/* FRAME */
+		{ 0x00E, 0x00F, 8 },	/* INDEX, TESTMODE */
+		{ 0x020, 0x05F, 0 },	/* FIFO, FIFOH, FIFOB */
+		{ 0x060, 0x063, 8 },	/* DEV_CTL, TXFIFOSZ, RXFIFOSZ */
+		{ 0x064, 0x067, 16 },	/* TXFIFOADDR, RXFIFOADDR */
+		{ 0x078, 0x0FF, 8 },	/* EPINFO to SOFT_RST, MPn */
+		{ 0x200, 0x200, 8 },	/* DMA_IRQ */
+		{ 0x300, 0x361, 16 },	/* RQPKTCNTn, CT_x, LPM_ATTR */
+		{ 0x362, 0x394, 8 },	/* LPM_x, VBUS_CTL, BAT_CHG, PHY_CTL */
+		{ 0x398, 0x399, 16 },	/* PLL_OSC */
+	};
+	size_t i;
+
+	if ((off >= 0x010u && off < 0x020u) || (off >= 0x100u && off < 0x200u))
+		return (off & 0xFu) < 0xAu ? 16u : 8u;	/* EPIn and EPn */
+	if (off >= 0x204u && off < 0x300u)
+		return (off & 0xFu) == 4u ? 16u : 32u;	/* DMAn_CTL, ADDR and CNT */
+	for (i = 0; i < sizeof(map) / sizeof(map[0]); i++)
+		if (off >= map[i].first && off <= map[i].last)
+			return map[i].width;
+	return 32u;
+}
+
+unsigned fake_mmr_width(wb_mmr_addr addr)
+{
+	if (addr < 0x1FC00000u || addr >= 0x30000000u)
+		return 0;	/* memory: PRM, the core and system MMRs' ranges */
+	if (addr >= 0x200D0000u && addr < 0x200D1000u)
+		return usb_width(addr - 0x200D0000u);
+	return 32u;
+}
+
+static void check_width(unsigned width, wb_mmr_addr addr)
+{
+	const unsigned own = fake_mmr_width(addr);
+
+	if (own != 0 && width != own) {
+		fprintf(stderr, "fake_mmr: 0x%08lX accessed as %u bits, not %u\n",
+			(unsigned long)addr, width, own);
+		abort();
+	}
+}
+
 static uint32_t do_read(unsigned width, wb_mmr_addr addr)
 {
 	uint32_t value;
 
+	check_width(width, addr);
 	if (addr % (width / 8u) != 0)
 		errors++;
 	if (!pop_queued(addr, &value))
@@ -140,6 +195,7 @@ static void do_write(unsigned width, wb_mmr_addr addr, uint32_t value)
 {
 	uint32_t stored = value;
 
+	check_width(width, addr);
 	if (addr % (width / 8u) != 0)
 		errors++;
 	record(FAKE_MMR_WRITE, width, addr, value);
