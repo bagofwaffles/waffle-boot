@@ -19,19 +19,27 @@ static char lower(char c)
 	return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
 }
 
-bool s15_os_file_name(const char *name)
+/* The length of an OS file's name, listed or too long to be; else 0. */
+static size_t os_name_len(const char *name)
 {
 	static const char ext[] = ".ldr";
 	size_t n = 0;
 
 	while (name[n] != '\0')
 		n++;
-	if (name[0] == '.' || n < sizeof ext || n >= S15_OS_NAME_MAX)
-		return false;		/* a name that is ".ldr" alone starts with '.' */
+	if (name[0] == '.' || n < sizeof ext)
+		return 0;		/* a name that is ".ldr" alone starts with '.' */
 	for (size_t i = 0; i < sizeof ext - 1u; i++)
 		if (lower(name[n - (sizeof ext - 1u) + i]) != ext[i])
-			return false;
-	return true;
+			return 0;
+	return n;
+}
+
+bool s15_os_file_name(const char *name)
+{
+	const size_t n = os_name_len(name);
+
+	return n != 0u && n < S15_OS_NAME_MAX;
 }
 
 /* Byte order, as unsigned bytes. */
@@ -55,10 +63,15 @@ static void name_copy(char *to, const char *from)
 
 void s15_os_files_offer(struct s15_os_files *l, const char *name)
 {
+	const size_t len = os_name_len(name);
 	unsigned at = 0;
 
-	if (!s15_os_file_name(name))
+	if (len == 0u)
 		return;
+	if (len >= S15_OS_NAME_MAX) {
+		l->more++;		/* counted, never in a place */
+		return;
+	}
 	while (at < l->n && name_cmp(l->name[at], name) <= 0)
 		at++;
 	if (at == S15_OS_FILES_MAX) {

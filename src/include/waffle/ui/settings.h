@@ -44,10 +44,7 @@ enum ui_nav {
 };
 
 /* S-15.173: the color's default on dev, where no setting is stored: on for
- * the OP-1F, off (gray) for the OP-XY and when dev is NULL.
- * SPEC-Q: S-15.172 and S-15.173 give one default, color off, for every
- * device; here the OP-1F's is on. Whether the contract states it by device
- * is the maintainer's to confirm. */
+ * the OP-1F, off (gray) for the OP-XY and when dev is NULL. */
 bool s15_color_default(const struct wb_device *dev);
 /* S-15.173: the scheme's default on dev: Amber where the color's default is
  * on, Mono where it is off. */

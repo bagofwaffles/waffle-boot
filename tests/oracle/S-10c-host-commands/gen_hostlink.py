@@ -53,6 +53,10 @@ def build():
         cls = m.call_class(call, root, action)
         access.append({'name': name, 'request': bytes([call]).hex() + args.hex(), 'class': cls,
                        'gate': {s: m.gate(s, cls) for s in SESSIONS}})
+        if cls == m.WARNED:                     # 'gate' with a PSoC that has greeted, 'silent' with one that has not
+            access[-1]['silent'] = {s: m.gate(s, cls, False) for s in SESSIONS}
+            access[-1]['countdown'] = {k: {s: m.countdown(s, g) for s in SESSIONS if m.gate(s, cls, g) == 'past'}
+                                       for k, g in (('gate', True), ('silent', False))}
     approve = [{'session': s, 'no_hold': nh, 'after': m.approve(s, nh)}
                for s in ('none', 'refused', 'timed out', 'approved, no hold', 'approved', 'trusted')
                for nh in (False, True)]

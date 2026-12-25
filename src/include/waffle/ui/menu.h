@@ -89,7 +89,9 @@ enum s15_arm {
 	S15_ARM_OS_INSTALL, /* installing the OS file shown (S-15.204) */
 	S15_ARM_OS_REMOVE,  /* removing it (S-15.204) */
 	S15_ARM_KEY_TRUST,  /* saving the key a computer offers (S-15.206) */
-	S15_ARM_KEY_FORGET  /* forgetting the stored key (S-15.206) */
+	S15_ARM_KEY_FORGET, /* forgetting the stored key (S-15.206) */
+	S15_ARM_VOLCAL,     /* the volume calibration's reset (S-15.061) */
+	S15_ARM_OS_WRITE    /* the developer menu's OS write (S-15.094) */
 };
 
 /* S-09: the slave's state, for Device Info. */
@@ -407,6 +409,7 @@ struct s15_menu {
 	uint8_t text_size;         /* S-15.220: the view's, enum ui_text_size */
 	bool compact;              /* S-15.221: the view's row spacing Compact */
 	uint8_t nav;               /* S-15.223: enum ui_nav */
+	struct s15_settings saved; /* S-15.193: the settings but for a host's changes */
 
 	/* S-15.206, S-15.207: the trusted key */
 	bool key_set;              /* one is stored */

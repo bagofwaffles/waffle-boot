@@ -177,13 +177,16 @@ static const struct wb_blockdev user_dev = {
 	.ctx = NULL, .n_sectors = S03_FAT_SECTORS, .read = user_read, .write = user_write,
 };
 
+/* EXT_CSD[32] FLUSH_CACHE (JESD84-B51 7.4.112). */
+#define EXT_CSD_FLUSH_CACHE 32u
+
 /* The eMMC's cache to its nonvolatile memory (S-03.068). */
 static int user_flush(void *ctx)
 {
 	const struct opxy_master *m = ctx;
 	const struct s03_emmc_ops *e = m->emmc.ops;
 
-	return e != NULL && e->switch_byte(e->ctx, 32u, 1u) == 0 ? 0 : -1;
+	return e != NULL && e->switch_byte(e->ctx, EXT_CSD_FLUSH_CACHE, 1u) == 0 ? 0 : -1;
 }
 
 /* FatFs's one drive is the RAM disk's while a scan or a transfer has it. */
@@ -678,8 +681,8 @@ static uint8_t key_gen(void *ctx)
 	return m->sv.key_gen;
 }
 
-/* S-10c.139: bytes that never repeat: the cycle counter, the time, a count
- * and the bytes before, hashed. */
+/* S-10c.139: bytes that never repeat and that a host cannot foretell: the cycle
+ * counter, the time, a count, the bytes before and the stored key, hashed. */
 static void key_challenge(void *ctx, uint8_t out[HL_KEY_CHALLENGE_LEN])
 {
 	static uint8_t last[32];
@@ -695,6 +698,7 @@ static void key_challenge(void *ctx, uint8_t out[HL_KEY_CHALLENGE_LEN])
 	br_sha256_init(&c);
 	br_sha256_update(&c, b, sizeof b);
 	br_sha256_update(&c, last, sizeof last);
+	br_sha256_update(&c, m->sv.store.key, m->sv.store.key_len);
 	br_sha256_out(&c, last);
 	wb_copy(out, last, HL_KEY_CHALLENGE_LEN);
 }
@@ -1101,10 +1105,7 @@ static uint32_t now_ms(void *ctx)
 	return (uint32_t)wb_time_ms(&m->hw.time);
 }
 
-/*
- * The warning over a menu with nothing under way, as the approval's. No
- * hold: keys come from the PSoC, which may be the part that is broken.
- */
+/* The warning over a menu with nothing under way, as the approval's. */
 static int psoc_warn(void *ctx, uint8_t what, uint8_t seconds)
 {
 	struct opxy_master *m = ctx;
@@ -1120,10 +1121,10 @@ static int psoc_warn(void *ctx, uint8_t what, uint8_t seconds)
 	if (!s15_menu_warn_open(&m->sv.menu, w, seconds))
 		return HL_E_BUSY;
 	opxy_menu_show(m);
-	/* S-10c.140: a trusted session's starts with no countdown */
+	/* no countdown after the hold, or in a trusted session (S-10c.140) */
 	if (seconds == 0u)
-		psoc_log(m, what == HL_PW_RESET ? "backplane reset asked, trusted: at once" :
-						  "backplane link asked, trusted: at once");
+		psoc_log(m, what == HL_PW_RESET ? "backplane reset asked, allowed: at once" :
+						  "backplane link asked, allowed: at once");
 	else
 		psoc_log(m, what == HL_PW_RESET ? "backplane reset asked, counting down" :
 						  "backplane link asked, counting down");
@@ -1351,13 +1352,13 @@ bool opxy_hostlink_frame(struct opxy_master *m, unsigned link, const struct s06_
 		return false;
 	if (m->sv.hl.ops == NULL)
 		return true;			/* before held mode: not served */
-	/* the link a job's or a PSoC request's events go to */
-	if (f->len >= 1u && (f->payload[0] == HL_RUN || f->payload[0] == HL_PSOC_OPEN ||
-			     f->payload[0] == HL_PSOC_RESET)) {
+	n = hl_request(&m->sv.hl, f->payload, f->len, out);
+	/* the link an accepted job's or PSoC request's events go to */
+	if (out[2] == HL_OK && (out[0] == HL_RUN || out[0] == HL_PSOC_OPEN ||
+				out[0] == HL_PSOC_RESET)) {
 		m->sv.hl_link = (uint8_t)link;
 		m->sv.hl_route = route;
 	}
-	n = hl_request(&m->sv.hl, f->payload, f->len, out);
 	(void)s06_send(&m->node, link, route, HL_FRAME_ID, out, n);
 	return true;
 }

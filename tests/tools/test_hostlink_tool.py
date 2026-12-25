@@ -165,12 +165,16 @@ class Tool(unittest.TestCase):
             self.assertEqual(names[LIB.sim_session()], session)
 
         for case in v['access']:
-            for session, want in case['gate'].items():
-                into(session)
-                st = self.unit.request(bytes([bytes.fromhex(case['request'])[0], 9]) +
-                                       bytes.fromhex(case['request'])[1:])[2]
-                got = {2: 'approval', 3: 'never'}.get(st, 'past')
-                self.assertEqual(got, want, '%s in %s: status %d' % (case['name'], session, st))
+            for psoc in ('gate', 'silent'):            # a PSoC that has greeted, and one that has not
+                for session, want in case.get(psoc, {}).items():
+                    into(session)
+                    LIB.sim_psoc(0, 1 if psoc == 'gate' else 0)
+                    reply = self.unit.request(bytes([bytes.fromhex(case['request'])[0], 9]) +
+                                              bytes.fromhex(case['request'])[1:])
+                    got = {2: 'approval', 3: 'never'}.get(reply[2], 'past')
+                    self.assertEqual(got, want, '%s in %s, %s: status %d' % (case['name'], session, psoc, reply[2]))
+                    if want == 'past' and 'countdown' in case:
+                        self.assertEqual(reply[5], case['countdown'][psoc][session], (case['name'], session, psoc))
         for case in v['approve']:
             into(case['session'], case['no_hold'])
             self.unit.request(bytes([2, 0]))
@@ -333,10 +337,15 @@ class Tool(unittest.TestCase):
         seen = []
         c.on_psoc = seen.append
         b = hl.PsocBridge(c, every=0, poll=0)
-        self.assertEqual(c.session(), 'none')       # no approval asked, none needed
-        rec = b.open(entry=True, wait=5.0)
+        asked = []
+        self.assertEqual(c.session(), 'none')
+        with self.assertRaises(hl.HostLinkError) as e:      # a PSoC that has greeted: the hold first
+            c.psoc_open()
+        self.assertEqual((e.exception.status, c.session()), (2, 'none'))
+        rec = b.open(entry=True, wait=5.0, asked=lambda: asked.append(1))
         self.assertEqual((rec['state'], rec['what']), ('open', 'bridge, entry message first'))
-        self.assertIn('counting down', [r['state'] for r in seen])
+        self.assertEqual((asked, c.session()), ([1], 'approved'))
+        self.assertNotIn('counting down', [r['state'] for r in seen])
         self.assertEqual(LIB.sim_psoc_state(1), 2)
         packet = bytes([0x01, 0x38, 0x06, 0x00, 0xA5, 0xB2, 0x98, 0x32, 0xBB, 0x3E, 0x00, 0x00, 0x17])
         self.assertEqual(b.exchange(packet, 1.0, n=len(packet)), packet)   # the sim's PSoC sends it back
@@ -356,11 +365,35 @@ class Tool(unittest.TestCase):
         self.assertIn('not open', str(e.exception))
         self.assertEqual([x['name'] for x in c.ls('/yaffs2')], ['lost+found'])
 
+    def test_psoc_silent(self):
+        """A PSoC that has not greeted: no hold asked, the countdown."""
+        c = self.client()
+        LIB.sim_psoc(0, 0)
+        seen, asked = [], []
+        c.on_psoc = seen.append
+        rec = hl.PsocBridge(c, every=0).open(True, 5.0, asked=lambda: asked.append(1))
+        self.assertEqual((rec['state'], c.session(), asked), ('open', 'none', []))
+        self.assertIn('counting down', [r['state'] for r in seen])
+
+    def test_psoc_hold(self):
+        """The Developer item's session is asked again for the hold; a refusal on the unit opens nothing."""
+        c = self.client()
+        LIB.sim_no_hold(1)
+        self.assertEqual(c.approve(1.0), 'approved, no hold')
+        self.assertEqual(hl.PsocBridge(c, every=0).open(True, 5.0, asked=None)['state'], 'open')
+        self.assertEqual(c.session(), 'approved')
+        c = self.client(answer=3)
+        with self.assertRaises(hl.PsocError) as e:
+            hl.PsocBridge(c, every=0).open(True, 5.0, asked=None)
+        self.assertIn('refused', str(e.exception))
+        self.assertEqual(c.psoc_state()['state'], 'none')
+
     def test_psoc_canceled(self):
         c = self.client()
+        LIB.sim_psoc(0, 0)
         rec = c.psoc_open(False)
         self.assertEqual((rec['state'], rec['seconds'], rec['greeted_when_asked']),
-                         ('counting down', 15, True))
+                         ('counting down', 15, False))
         LIB.sim_psoc_cancel()
         self.assertEqual(c.psoc_wait(('open', 'canceled'), 5.0, 0)['state'], 'canceled')
         self.assertEqual(LIB.sim_psoc_state(1), 0)
@@ -370,7 +403,7 @@ class Tool(unittest.TestCase):
 
     def test_psoc_reset(self):
         c = self.client()
-        self.assertEqual(c.psoc_reset()['what'], 'reset')
+        self.assertEqual(c.psoc_asked(c.psoc_reset)['what'], 'reset')
         self.assertEqual(c.psoc_wait(('resetting',), 5.0, 0)['state'], 'resetting')
         self.assertEqual(LIB.sim_psoc_state(3), 1)
         self.assertEqual(LIB.sim_psoc_state(1), 0)
@@ -393,6 +426,7 @@ class Tool(unittest.TestCase):
             self.assertEqual(hl.command(c, ['psoc-reset']), 1)
         self.assertIn('did not act on the reset', buf.getvalue())
         self.assertIn('went alone', buf.getvalue())
+        self.assertIn('counts down 15 s', buf.getvalue())
         # refused on the unit: nothing counts down
         c = self.client()
         LIB.sim_psoc(15, 0)
@@ -412,7 +446,8 @@ class Tool(unittest.TestCase):
             self.assertEqual(hl.command(c, ['psoc-state']), 0)
             self.assertEqual(hl.command(c, ['psoc-close']), 0)
         out = buf.getvalue()
-        self.assertIn('counts down 15 s', out)
+        self.assertIn('hold 1 on the unit', out)
+        self.assertNotIn('counts down 15 s', out)
         self.assertIn('01 3b 00 00 c4 ff 17', out)
         self.assertIn('ended', out)
         self.assertIn('the PSoC greeted', out)

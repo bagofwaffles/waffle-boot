@@ -552,6 +552,55 @@ static void test_holds(void)
 	}
 }
 
+/* S-15.061, S-15.094: System's 2 and the developer menu's 5 in every style:
+ * a click does nothing, the control or the number key held 5 s runs it. */
+static void test_dev_holds(void)
+{
+	static struct unit u, c;
+
+	for (unsigned nav = UI_NAV_TABS; nav < UI_NAV_COUNT; nav++) {
+		if (nav == UI_NAV_BUTTONS)
+			continue;	/* the menu's own keys */
+		for (unsigned w = 0; w < 2u; w++) {
+			const unsigned d = w == 0u ? 2u : 5u;
+			const enum s15_screen at = w == 0u ? S15_SCR_SYSTEM : S15_SCR_FACTORY;
+			const unsigned knob = nav == UI_NAV_TABS ? 1u : 2u;
+			unsigned k, page, in;
+
+			begin(&u, (enum ui_nav)nav);
+			(void)s15_menu_goto(&u.m, at == S15_SCR_SYSTEM ? at : S15_SCR_MAIN);
+			ui_view_sync(&u.v);
+			if (w != 0u)
+				press(&u, control(&u, 3, knob));
+			CHECK(u.m.screen == at, "style %u: screen %d", nav, (int)u.m.screen);
+			in = unfolded(&u) ? UI_VIEW_KID | d : d;
+			page = u.v.page;
+			for (unsigned num_key = 0; num_key < 2u; num_key++) {
+				c = u;
+				wire(&c);
+				k = num_key != 0u ? num(d) : control(&c, in, knob);
+				CHECK(item(&c.v, in) != NULL && item(&c.v, in)->value == UI_VAL_HOLD,
+				      "style %u digit %u: named a hold", nav, d);
+				press(&c, k);
+				CHECK(c.m.armed == S15_ARM_NONE && c.r.osw + c.r.volcal == 0u,
+				      "style %u digit %u: no click runs it", nav, d);
+				key(&c, k, true);
+				CHECK(c.m.armed != S15_ARM_NONE && ui_view_sheet(&c.v) == in &&
+				      c.v.page == page, "style %u digit %u: its sheet", nav, d);
+				later(&c, S15_HOLD_MS - 1u);
+				CHECK(c.r.osw + c.r.volcal == 0u && c.v.page == page, "not yet");
+				later(&c, 1);
+				key(&c, k, false);
+				render(&c, &disp_a);
+				CHECK(c.r.volcal == (w == 0u ? 1u : 0u) && c.r.osw == w &&
+				      ui_view_sheet(&c.v) == 0u &&
+				      c.m.screen == (w == 0u ? S15_SCR_RESULT : S15_SCR_FACTORY),
+				      "style %u digit %u: run", nav, d);
+			}
+		}
+	}
+}
+
 /* The upgrade's selection, keyed as the board routes keys to it: the view's
  * through emit(), the number keys beside it. */
 static struct s15_select sel;
@@ -1093,7 +1142,7 @@ static unsigned rnd(unsigned n)
 /* What only a hold may do. */
 static unsigned held_acts(const struct unit *u)
 {
-	return u->r.clears + u->r.format + u->r.removes + u->r.option_on;
+	return u->r.clears + u->r.format + u->r.removes + u->r.option_on + u->r.osw + u->r.volcal;
 }
 
 static void test_random(void)
@@ -1124,8 +1173,6 @@ static void test_random(void)
 			const unsigned acts = held_acts(&u);
 			const unsigned what = u.m.armed != S15_ARM_NONE && rnd(3) == 0u ?
 						      14u : rnd(20);
-			const enum s15_arm was = u.m.armed;
-			const unsigned osw = u.r.osw;
 			bool any = false;
 
 			if (what < 9u) {
@@ -1156,7 +1203,7 @@ static void test_random(void)
 			ui_view_sync(&u.v);
 			for (unsigned k = 0; k < NK; k++)
 				any = any || down[k];
-			if (held_acts(&u) != acts || (was == S15_ARM_OS_INSTALL && u.r.osw != osw)) {
+			if (held_acts(&u) != acts) {
 				holds++;
 				CHECK(last < NK && down[last] && u.now - since >= S15_HOLD_MS,
 				      "run %u op %u: acted %u ms after the last input", run, op,
@@ -1196,6 +1243,7 @@ int main(void)
 	test_buttons_emit();
 	test_walk();
 	test_holds();
+	test_dev_holds();
 	test_select();
 	test_pages_boot();
 	test_pages_keys();

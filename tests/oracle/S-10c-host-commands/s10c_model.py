@@ -549,7 +549,7 @@ class Device:
             self.transfer = None
             return [te_reply(cmd, rid, 0x01, b'buffer overflow')]
         if cmd == 0x01:
-            return [te_reply(cmd, rid, 0x00, self.info.encode('ascii'))]
+            return [te_reply(cmd, rid, 0x00, self.info.encode('ascii')[:242])]
         if cmd == 0x02:
             if len(p) > 242:
                 return [te_reply(cmd, rid, 0x01, b'buffer overflow')]

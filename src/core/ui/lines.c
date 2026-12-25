@@ -1249,6 +1249,7 @@ void s15_osw_reason(struct s15_buf *out, enum s15_osw_why why, unsigned part,
 	case S15_OSW_WHY_NOT_OS:
 		s15_buf_str(out, "not a bootable OS");
 		break;
+	case S15_OSW_WHY_MOVED:	/* an OS file's alone: s15_file_reason() */
 	case S15_OSW_WHY_NONE:
 	default:
 		break;
@@ -1293,6 +1294,7 @@ void s15_osw_emmc_line(struct s15_buf *out, enum s15_style *style,
 const char s15_os_files_item[] = "6 OS files";
 const char s15_os_files_where[] = "/os on the internal drive";
 const char s15_os_files_none[] = "No OS files in /os.";
+const char s15_os_files_long[] = "No OS file listed: names over 127 characters.";
 const char s15_os_files_how[] = "Copy .ldr files there with MTP or the host link.";
 const char s15_os_files_unread[] = "Can't read /os on the drive";
 const char s15_os_once_item[] = "1 Boot once\tWrites nothing";
@@ -1337,6 +1339,9 @@ void s15_file_reason(struct s15_buf *out, enum s15_osw_why why, uint32_t value,
 	} else if (why == S15_OSW_WHY_DIRECTORY) {
 		s15_buf_init(out);
 		s15_buf_str(out, "the name is a directory");
+	} else if (why == S15_OSW_WHY_MOVED) {
+		s15_buf_init(out);
+		s15_buf_str(out, "/os changed; open the file again");
 	} else {
 		s15_osw_reason(out, why, 0u, value, limit);
 	}
