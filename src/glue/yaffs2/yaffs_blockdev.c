@@ -224,23 +224,28 @@ static int zero_sectors(const struct wb_blockdev *bd, uint32_t lba)
 	return 0;
 }
 
+int wb_yaffs_erase_block(const struct wb_blockdev *bd, uint32_t lba)
+{
+	uint32_t i;
+
+	if (bd->erase && (bd->erase_zeroes == NULL || bd->erase_zeroes(bd->ctx)))
+		return bd->erase(bd->ctx, lba, WB_YAFFS_SECTORS_PER_BLOCK);
+	for (i = 0; i < WB_YAFFS_SECTORS_PER_BLOCK; i += WB_YAFFS_ZERO_RUN)
+		if (zero_sectors(bd, lba + i))
+			return -1;
+	return 0;
+}
+
 /* cppcheck-suppress constParameterCallback ; yaffs2 fixes the type */
 static int drv_erase(struct yaffs_dev *dev, int block_no)
 {
-	struct wb_blockdev *bd = bdev(dev);
-	uint32_t lba, i;
+	const struct wb_blockdev *bd = bdev(dev);
 
 	if (block_no < 0 ||
 	    (uint32_t)block_no >= bd->n_sectors / WB_YAFFS_SECTORS_PER_BLOCK)
 		return YAFFS_FAIL;
-	lba = (uint32_t)block_no * WB_YAFFS_SECTORS_PER_BLOCK;
-	if (bd->erase && (bd->erase_zeroes == NULL || bd->erase_zeroes(bd->ctx)))
-		return bd->erase(bd->ctx, lba, WB_YAFFS_SECTORS_PER_BLOCK) ?
-			YAFFS_FAIL : YAFFS_OK;
-	for (i = 0; i < WB_YAFFS_SECTORS_PER_BLOCK; i += WB_YAFFS_ZERO_RUN)
-		if (zero_sectors(bd, lba + i))
-			return YAFFS_FAIL;
-	return YAFFS_OK;
+	return wb_yaffs_erase_block(bd, (uint32_t)block_no * WB_YAFFS_SECTORS_PER_BLOCK) ?
+		       YAFFS_FAIL : YAFFS_OK;
 }
 
 /* The eMMC has no bad blocks (S-03); bad-block marking is disabled. */

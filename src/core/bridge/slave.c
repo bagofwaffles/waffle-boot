@@ -884,8 +884,8 @@ static void execute(struct s09_slave *s, const struct s09_req *rq,
 
 /* S-09.015: a master's init exactly, in the plain mode: whatever an
  * earlier master left (a mode, a fall-back, kept requests and replies,
- * slots and queued replies, the tunnel) is gone; n and the last cause
- * stay (S-09.079). */
+ * slots and queued replies, the tunnel, a pushed copy (S-09.084)) is gone;
+ * n and the last cause stay (S-09.079). */
 static void start_again(struct s09_slave *s)
 {
 	const struct s09_store_ops *ops = s->ops;
@@ -903,6 +903,8 @@ static void start_again(struct s09_slave *s)
 
 	wb_copy((uint8_t *)w, (const uint8_t *)s->why_words, sizeof w);
 	s09_slave_init(s, ops);
+	if (ops->stage_write != NULL)
+		(void)ops->stage_write(ops->ctx, 0, NULL, 0);
 	s->check = check;
 	s->check_ctx = check_ctx;
 	s->fault_words = words;

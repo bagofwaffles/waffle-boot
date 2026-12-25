@@ -198,26 +198,28 @@ bool wire_fat_write_file(struct wire_fat *f, const char *path,
 
 /* ---- reads (S-11.046) ---- */
 
-/* cppcheck-suppress constParameterPointer ; s11_root_fn fixes the type */
+/* The directory stays open between calls, so a walk of ascending indexes
+ * reads it once. */
 bool wire_fat_root(void *ctx, size_t index, char *name, size_t cap,
 		   bool *is_dir)
 {
-	const struct wire_fat *f = ctx;
-	DIR dir;
+	struct wire_fat *f = ctx;
 	FILINFO fno;
-	bool found = false;
 	size_t n;
 
-	if (!f->mounted || cap == 0 || f_opendir(&dir, "") != FR_OK)
+	if (!f->mounted || cap == 0)
 		return false;
-	for (size_t i = 0; i <= index; i++) {
-		found = f_readdir(&dir, &fno) == FR_OK && fno.fname[0] != '\0';
-		if (!found)
-			break;
+	if (f->root_at == 0 || index < f->root_at) {
+		f->root_at = 0;
+		if (f_opendir(&f->root, "") != FR_OK)
+			return false;
 	}
-	(void)f_closedir(&dir);
-	if (!found)
-		return false;
+	do {
+		if (f_readdir(&f->root, &fno) != FR_OK || fno.fname[0] == '\0') {
+			f->root_at = 0;
+			return false;
+		}
+	} while (f->root_at++ < index);
 	n = wb_strlen(fno.fname);
 	if (n >= cap)
 		n = cap - 1;

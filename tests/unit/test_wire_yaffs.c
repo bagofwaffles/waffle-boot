@@ -357,6 +357,116 @@ static void test_ops(void)
 	free(vol);
 }
 
+/* ---- a device that fails its writes, or whose erase leaves 0xFF ---- */
+
+static struct wb_ramdisk erram;
+static bool er_fail, er_ff;
+static unsigned long er_erases;
+
+static int er_write(void *ctx, uint32_t lba, const void *buf, uint32_t count)
+{
+	return er_fail ? -1 : ram_write(ctx, lba, buf, count);
+}
+
+static int er_erase(void *ctx, uint32_t lba, uint32_t count)
+{
+	(void)ctx;
+	er_erases++;
+	memset(erram.mem + (size_t)lba * WB_SECTOR_SIZE, er_ff ? 0xFF : 0,
+	       (size_t)count * WB_SECTOR_SIZE);
+	return 0;
+}
+
+static bool er_zeroes(void *ctx)
+{
+	(void)ctx;
+	return !er_ff;
+}
+
+static bool dirty_file(const char *path, int *fd)
+{
+	*fd = yaffs_open(path, O_CREAT | O_TRUNC | O_WRONLY, 0644);
+	return *fd >= 0 && yaffs_write(*fd, "0123456789", 10) == 10;
+}
+
+/* S-09.041, S-12.057: a file left open does not keep the volume mounted; an
+ * unmount that loses what yaffs2 held says so, and a format after it erases
+ * nothing; the next one works. */
+static void test_unmount(void)
+{
+	const size_t len = (size_t)BLOCKS * 128u * 4096u;
+	uint8_t *vol = calloc(1, len);
+	struct wb_blockdev vbd;
+	size_t used = 0;
+	int fd;
+
+	if (vol == NULL)
+		return;
+	wb_ramdisk_init(&vbd, &erram, vol, BLOCKS * 128u * 8u);
+	ram_write = vbd.write;
+	vbd.write = er_write;
+	vbd.write_reliable = NULL;
+	vbd.erase = er_erase;
+	vbd.erase_zeroes = er_zeroes;
+	CHECK(wire_yaffs_add(&Y, "/yaffs2", &vbd, 0, BLOCKS - 1) &&
+	      wire_yaffs_format(&Y) && er_erases == BLOCKS, "volume");
+
+	CHECK(dirty_file("/yaffs2/open", &fd), "a file open and not flushed");
+	CHECK(wire_yaffs_unmount(&Y), "the unmount drops it");
+	CHECK(yaffs_write(fd, "x", 1) < 0, "its descriptor is gone");
+	CHECK(wire_yaffs_mount(&Y) == WIRE_MOUNT_OK && text_is("open", "0123456789"),
+	      "mounted again, the bytes there");
+	CHECK(dirty_file("/yaffs2/open", &fd) && wire_yaffs_format(&Y) &&
+	      !text_is("open", "0123456789"), "a format with a file left open");
+
+	CHECK(put("kept", "kept") && dirty_file("/yaffs2/lost", &fd), "a file to lose");
+	er_erases = 0;
+	er_fail = true;
+	CHECK(!wire_yaffs_format(&Y) && er_erases == 0u, "nothing erased");
+	er_fail = false;
+	CHECK(Y.mounted && text_is("kept", "kept"), "and mounted again");
+	CHECK(wire_yaffs_unmount(&Y) && wire_yaffs_unmount(&Y), "nothing held: no failure");
+
+	/* S-03.003: zeros where the erase does not leave them */
+	er_ff = true;
+	CHECK(wire_yaffs_format(&Y) && er_erases == 0u, "formatted without the erase");
+	wire_yaffs_detach(&Y);
+	er_ff = false;
+	for (size_t i = 0; i < len; i++)
+		used += vol[i] != 0u;
+	CHECK(used == 0u, "%lu bytes not zero", (unsigned long)used);
+	free(vol);
+}
+
+/* A listed child whose path yaffs2 does not take (over 100 folders deep)
+ * fails the removal; its parent does not list it for ever. */
+static void test_remove_unreadable(void)
+{
+	uint8_t *vol = calloc(BLOCKS, 128u * 4096u);
+	struct wb_blockdev vbd;
+	struct wb_ramdisk vram;
+	char deep[8 + 2 * 60 + 8] = "/yaffs2/p";
+	bool dir;
+	uint32_t size;
+
+	if (vol == NULL)
+		return;
+	for (unsigned i = 0; i < 60u; i++)
+		strcat(deep, "/a");
+	wb_ramdisk_init(&vbd, &vram, vol, BLOCKS * 128u * 8u);
+	CHECK(wire_yaffs_add(&Y, "/yaffs2", &vbd, 0, BLOCKS - 1) && wire_yaffs_format(&Y) &&
+	      wire_yaffs_mkdir(&Y, deep + 8), "volume");
+	deep[8] = 'q';
+	CHECK(wire_yaffs_mkdir(&Y, deep + 8), "a second tree");
+	deep[8] = 'p';
+	strcat(deep, "/q");
+	CHECK(yaffs_rename("/yaffs2/q", deep) == 0, "the one below the other");
+	CHECK(!wire_yaffs_remove(&Y, "p"), "the removal fails");
+	CHECK(wire_yaffs_stat(&Y, "p", &dir, &size) && dir, "and the directory stays");
+	wire_yaffs_detach(&Y);
+	free(vol);
+}
+
 int main(void)
 {
 	FILE *f = tl_open_vectors("yaffs.txt");
@@ -385,5 +495,7 @@ int main(void)
 	fclose(f);
 	free(image);
 	test_ops();
+	test_unmount();
+	test_remove_unreadable();
 	return tl_done("test_wire_yaffs");
 }

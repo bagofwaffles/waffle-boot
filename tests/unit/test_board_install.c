@@ -26,6 +26,7 @@
 #include "s06_fake.h"
 #include "support/fake_core.h"
 #include "support/fake_mmr.h"
+#include "waffle/drivers/bf70x/usb.h"
 #include "waffle/boot/device.h"
 #include "waffle/board/boot.h"
 #include "waffle/board/emmc_bridge.h"
@@ -672,6 +673,31 @@ static void test_meta_from_mirror(void)
 		CHECK(opxy_meta_write(&m));
 		CHECK(flash_mem[S02_META_OFF + 4u] == 0xFFu);
 	}
+}
+
+/* S-02.064: a first stage that reaches the mirror's sector keeps its bytes:
+ * the write is refused with no erase and no program. */
+static void test_meta_long_first_stage(void)
+{
+	static uint8_t before[S02_FLASH_SIZE];
+	uint8_t rec[S04_META_SIZE] = { 0 };
+
+	t_case = "metadata, a long first stage";
+	fresh();
+	wb_put_le32(rec, S04_META_MAGIC);
+	s04_meta_read(opxy_dev(&m), rec, &m.meta);
+	memcpy(flash_mem + S02_META_OFF, rec, sizeof rec);
+	memset(flash_mem + S02_MIRROR_OFF, 0x3C, 64u);
+	memcpy(before, flash_mem, sizeof before);
+	flash_ops_n = 0;
+	m.fs_n = S02_MIRROR_OFF + 1u;
+	CHECK(!opxy_meta_write(&m));
+	CHECK_EQ(flash_ops_n, 0u);
+	CHECK(memcmp(flash_mem, before, sizeof before) == 0);
+	m.fs_n = S02_MIRROR_OFF;		/* the longest that leaves it free */
+	CHECK(opxy_meta_write(&m));
+	m.fs_n = 0;				/* not read */
+	CHECK(opxy_meta_write(&m));
 }
 
 static void test_no_stated_values(void)
@@ -2602,12 +2628,160 @@ static void test_whole_host_and_again(void)
 	whole_end();
 }
 
+/*
+ * A PSoC that answers the battery and the supply requests with bytes the
+ * test sets, or nothing, and nothing else.
+ */
+static struct {
+	uint8_t batt[7], supply[2];
+	bool dead;
+	unsigned asked;			/* requests seen */
+	uint8_t out[S06_MAX_WIRE];
+	size_t out_n;
+} pw;
+
+static void power_write(void *ctx, const uint8_t *data, size_t n)
+{
+	static struct s06_rx rx;
+
+	port_write(ctx, data, n);
+	s06_rx_init(&rx, S06_ADDR_PSOC);
+	for (size_t i = 0; i < n; i++) {
+		if (s06_rx_byte(&rx, data[i], crc8) != S06_RX_DELIVER ||
+		    (rx.buf[2] != 0x36u && rx.buf[2] != 0x33u))
+			continue;
+		pw.asked++;
+		if (pw.dead)
+			continue;
+		pw.out_n = rx.buf[2] == 0x36u ?
+			s06_frame_encode(s06_swap_route(rx.buf[0]), 0, 0x37u, pw.batt,
+					 sizeof pw.batt, crc8, pw.out) :
+			s06_frame_encode(s06_swap_route(rx.buf[0]), 0, 0x35u, pw.supply,
+					 sizeof pw.supply, crc8, pw.out);
+	}
+}
+
+static size_t power_read(void *ctx, uint8_t *buf, size_t max)
+{
+	const size_t n = pw.out_n <= max ? pw.out_n : 0u;
+
+	(void)ctx;
+	memcpy(buf, pw.out, n);
+	pw.out_n -= n;
+	return n;
+}
+
+static const struct s06_port_ops power_port = { power_read, port_room, power_write };
+
+static void power_setup(uint8_t charge, uint16_t mv, uint8_t st, uint8_t n, bool cable)
+{
+	whole_setup();
+	m.link[S06_LINK_PSOC].ops = &power_port;
+	memset(&pw, 0, sizeof pw);
+	pw.batt[1] = charge;
+	pw.batt[0] = 0x01u;			/* present */
+	pw.batt[5] = (uint8_t)(mv >> 8);
+	pw.batt[6] = (uint8_t)mv;
+	pw.supply[0] = st;
+	pw.supply[1] = n;
+	CHECK(wb_usb_attach() == WB_USB_OK);
+	fake_mmr_set(USB0_DEV_CTL, cable ? USB_DEV_CTL_SESSION : 0u);
+	m.psoc.greeted = true;
+	opxy_install_begin(&m, false, S11_SIG_VALID, false, 0xFFu);
+	cdc_n = 0;
+	wire_n = 0;
+}
+
+/*
+ * S-11.071: a Nordic or the PSoC step on a battery that is not usable fails
+ * with nothing sent, and the PSoC's step also without external power; its
+ * row says why. A PSoC that answers nothing is not asked for more: the
+ * install may be its repair.
+ */
+static void test_step_power(void)
+{
+	static const char cyacd[] = "2E1230690000\r\n:0000050003AABBCCC7\r\n";
+	static const struct {
+		const char *name;
+		uint8_t charge;
+		uint16_t mv;
+		uint8_t st, n;
+		bool cable, nordic, psoc;
+	} k[] = {
+		{ "power: battery and cable", 50, 3900, 0, 50, true, true, true },
+		{ "power: 5 %", 5, 3900, 0, 50, true, false, false },
+		{ "power: 3500 mV", 50, 3500, 0, 50, true, false, false },
+		{ "power: no cable", 50, 3900, 0, 50, false, true, false },
+		{ "power: 100 mA", 50, 3900, 0, 10, true, true, false },
+		{ "power: the unit supplies", 50, 3900, 1, 50, true, true, false },
+	};
+
+	for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+		t_case = k[i].name;
+		power_setup(k[i].charge, k[i].mv, k[i].st, k[i].n, k[i].cable);
+		CHECK(m.sv.step.power(&m, S11_STEP_BLE) == k[i].nordic);
+		CHECK(m.sv.step.power(&m, S11_STEP_BLE_BOOTLOADER) == k[i].nordic);
+		CHECK(m.sv.step.power(&m, S11_STEP_KEYBOARD) == k[i].psoc);
+		whole_end();
+	}
+
+	t_case = "power: no answer";
+	power_setup(50, 3900, 0, 50, false);
+	pw.dead = true;
+	CHECK(m.sv.step.power(&m, S11_STEP_KEYBOARD));
+	CHECK(m.sv.step.power(&m, S11_STEP_BLE));
+	CHECK(pw.asked == 6u && cdc_has("no battery report"));
+	whole_end();
+
+	/* through the run's step: a row that says why, nothing sent */
+	t_case = "power: the PSoC's step refused";
+	power_setup(50, 3900, 0, 50, false);
+	CHECK(put("upgrade/firmware/backplane/bin/backplane.cyacd",
+		  (const uint8_t *)cyacd, sizeof cyacd - 1u));
+	opxy_install_begin(&m, false, S11_SIG_VALID, true, 0xFFu);
+	CHECK(m.sv.run.step(&m, S11_STEP_KEYBOARD) == S11_FAILURE);
+	CHECK(cdc_has("connect USB power first"));
+	CHECK(!frame_on(wire, wire_n, 0xEEu, -1));
+	CHECK(m.key_status.replied && !cdc_has("copy the package again"));
+	whole_end();
+
+	/* the PSoC goes silent in its step: no greeting after it, so the keys
+	 * count as not readable and its version as not known (S-11.096) */
+	t_case = "the PSoC's step without a greeting";
+	power_setup(50, 3900, 0, 50, true);
+	CHECK(put("upgrade/firmware/backplane/bin/backplane.cyacd",
+		  (const uint8_t *)cyacd, sizeof cyacd - 1u));
+	memset(&m.sv.extracted_sizes, 0, sizeof m.sv.extracted_sizes);
+	m.sv.extracted_sizes.size[S11_C_BACKPLANE] = sizeof cyacd - 1u;
+	m.sv.extracted_sizes.crc32[S11_C_BACKPLANE] =
+		wire_crc32(0u, (const uint8_t *)cyacd, sizeof cyacd - 1u);
+	m.sv.extracted = true;
+	m.sv.copro.psoc.major = 7u;
+	opxy_install_begin(&m, false, S11_SIG_VALID, true, 0xFFu);
+	CHECK(m.sv.run.step(&m, S11_STEP_KEYBOARD) == S11_FAILURE);
+	CHECK(frame_on(wire, wire_n, 0xEEu, -1));
+	CHECK(!m.key_status.replied && m.sv.copro.psoc.major == 0u);
+	CHECK(cdc_has("keep power connected and copy the package again"));
+	/* the package again in the same power-on: nothing asked, the PSoC's
+	 * step among those that run */
+	{
+		struct s11_install_result res;
+
+		m.link[S06_LINK_PSOC].ops = &psoc_port;
+		whole_install(false, false, &res);
+		CHECK(ks.asks == 0u && !res.canceled &&
+		      (res.selected & S11_STEP_BIT(S11_STEP_KEYBOARD)) != 0u);
+	}
+	whole_end();
+}
+
 int main(void)
 {
 	vol = calloc(1, VOL_LEN);
 	if (vol == NULL)
 		return 2;
 	test_meta_from_mirror();
+	test_meta_long_first_stage();
 	test_host_files();
 	test_no_stated_values();
 	test_extracted_intact();
@@ -2639,6 +2813,7 @@ int main(void)
 	test_whole_signature();
 	test_whole_rerun();
 	test_whole_host_and_again();
+	test_step_power();
 	wire_s09_release(&S);
 	wire_yaffs_detach(&Y);
 	free(vol);

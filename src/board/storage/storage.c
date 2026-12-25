@@ -412,6 +412,16 @@ static int32_t noted(struct opxy_storage *st, uint8_t cmd, uint32_t arg0, uint32
 }
 #endif
 
+/* S-12.057: a format's 0x14 is a yaffs2 block's erase, made as a reclaim's
+ * is: zeros written where an erase does not leave them (S-03.003). */
+static bool volume_zeros(const struct opxy_storage *st, uint8_t cmd, uint32_t arg0,
+			 uint32_t arg1)
+{
+	return cmd == S09_ERASE && arg1 == 0u && st->part == S03_PART_USER &&
+	       arg0 <= S03_YAFFS2_LAST &&
+	       (st->ext_csd[EXT_CSD_ERASED_MEM_CONT] & 1u) != 0u;
+}
+
 /* cppcheck-suppress constParameterCallback ; the ops struct fixes the type */
 static int32_t emmc_command(void *ctx, uint8_t cmd, uint32_t arg0,
 			    uint32_t arg1, uint8_t *data, uint32_t n)
@@ -445,7 +455,14 @@ static int32_t emmc_command(void *ctx, uint8_t cmd, uint32_t arg0,
 		return 0;
 	if (NOTES)
 		wb_msi_fault_clear(&st->hw->msi);
-	rc = emmc_sectors(st, cmd, arg0, arg1, data, n);
+	if (volume_zeros(st, cmd, arg0, arg1)) {
+		struct wb_blockdev bd;
+
+		opxy_storage_user_bd(st, &bd);
+		rc = wb_yaffs_erase_block(&bd, arg0 - arg0 % S03_GROUP_SECTORS);
+	} else {
+		rc = emmc_sectors(st, cmd, arg0, arg1, data, n);
+	}
 	if (cmd == S09_SELECT && arg0 <= S03_PART_BP2)
 		st->part = rc == 0 ? arg0 : OPXY_PART_UNKNOWN;
 	return noted(st, cmd, arg0, arg1,
@@ -478,8 +495,7 @@ static int unmount_volume(void *ctx)
 {
 	(void)ctx;
 	wire_s09_release(&files);
-	wire_yaffs_unmount(&yaffs);
-	return 0;
+	return wire_yaffs_unmount(&yaffs) ? 0 : -1;
 }
 
 /*
@@ -528,7 +544,7 @@ static int32_t file(void *ctx, const struct s09_req *r, const char *path,
 	if (r->cmd == S09_UNMOUNT && yaffs.mounted) {
 		emmc_shutdown(st);
 		*err = 0;
-		return 1;		/* S-09.041 */
+		return yaffs.unmount_failed ? -1 : 1;	/* S-09.041 */
 	}
 #if defined(OPXY_TEST_OS)
 	if (r->cmd == S09_MOUNT) {

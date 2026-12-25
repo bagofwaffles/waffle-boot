@@ -15,7 +15,9 @@ waffle-boot. To install waffle-boot itself, see [How to Install](How-to-Install)
 
 ## Steps
 
-You need a USB cable, a computer, and the firmware package file (its name contains `tfw`).
+You need a USB cable, a computer, and the firmware package file (its name contains `tfw`). For the BLE and
+backplane parts charge the unit first: with a low battery those steps are refused, and the backplane's needs
+USB power too, at least 500 mA, so keep the cable in.
 
 1. Open the [Boot Menu](Boot-Menu), press **M2** (the **Install** tab) and click a knob on **Install firmware**.
 2. A disk appears on the computer. Copy the package file to the disk's top folder.
@@ -94,6 +96,9 @@ stay on the drive until removed (**Remove**, held 5 s). See [the boot menu](Boot
 | `Nothing installed.` after the list | The list, or the signature warning before it, was canceled or ran out of time. Copy the package to the disk again, press **Back** (M1) to go back, or choose **Restart** |
 | `Signature does not match.` | The package's signature does not verify, or the unit's key cannot be read ([Signatures](#signatures)). Hold **Install anyway** to install its other parts anyway |
 | `Upgrade failed.` or `Installation failed.` | A step failed; its row says which. Switch off and on, then install again |
+| `battery low: charge first` | The BLE, BLE bootloader or backplane step was refused, with nothing sent to the chip. Charge the unit, then install again |
+| `connect USB power first` | The backplane step was refused: no USB power, or less than 500 mA. Connect the unit to a computer or a charger, then install again |
+| `The keys do not answer.` | The backplane update did not finish, and the keys and the power switch wait for it. Keep power connected and copy the package to the disk again: it installs without asking |
 | `Last install did not finish.` | The unit stopped mid-install. Install the same package again |
 | `Bootloader  Skipped: written, runs on restart` | The same package was installed again before a restart: its bootloader is already in the other slot and starts after the next restart |
 | `OS needs reinstalling: install a TE firmware update` | The OS on the eMMC is stored encrypted, which waffle-boot cannot load. An install of the OS writes it in a form it can |

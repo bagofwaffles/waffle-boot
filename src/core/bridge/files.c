@@ -932,17 +932,22 @@ bool s09_files_erase_os_fat(struct s09_files *f)
 
 bool s09_files_format(struct s09_files *f)
 {
-	bool ok;
+	bool ok = s09_files_unmount(f);
 
 	/*
-	 * S-12.057: every block in order; a failed select erases nothing, and
-	 * an erase that fails (after S-03's retries, S-16.075) does not stop
-	 * the rest. Either is a failed format. The volume is mounted again
-	 * after every format, and that mount alone sets the refused state
-	 * (S-15.072).
+	 * S-12.057: every block in order; a failed unmount or select erases
+	 * nothing, and an erase that fails (after S-03's retries, S-16.075)
+	 * does not stop the rest. Each is a failed format. The volume is
+	 * mounted again after every format, and that mount alone sets the
+	 * refused state (S-15.072).
+	 *
+	 * ENODEV: another partition is selected, as a failed write leaves it,
+	 * and the unmount was not made (S-09.041). With the user area
+	 * selected it is asked for again.
 	 */
-	(void)s09_files_unmount(f);
-	ok = bridge_select(f, S03_PART_USER) == 0;
+	if (!ok && f->err == S09_ENODEV && bridge_select(f, S03_PART_USER) == 0)
+		ok = s09_files_unmount(f);
+	ok = ok && bridge_select(f, S03_PART_USER) == 0;
 	if (ok)
 		for (uint32_t g = 0; g < S09_FILES_YAFFS2_GROUPS; g++)
 			if (bridge_erase(f, S03_YAFFS2_FIRST +

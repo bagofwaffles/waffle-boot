@@ -634,6 +634,92 @@ static void no_app_rig(void)
 	left_out_logged = 0;
 }
 
+/* The perform refused refuse_n times, then taken. */
+static unsigned refuse_n;
+
+static void refuse_first(void *ctx, struct t_port *p, const uint8_t *d, size_t n)
+{
+	uint8_t raw[256];
+	const size_t k = t_nth_raw(d, n, 0, raw);
+
+	refuse_cmd = 0;
+	if (k >= 5 && raw[2] == 0x0D && raw[4] == S08_DFU_PERFORM && refuse_n != 0u) {
+		refuse_n--;
+		refuse_cmd = S08_DFU_PERFORM;
+		refuse_nth = 1;
+		refuse_seen = 0;
+	}
+	no_app_peer(ctx, p, d, n);
+}
+
+/*
+ * S-08.047: a transfer that fails after its prepare begins again from its
+ * queries and its prepare, three tries at most, for both image types. A
+ * Nordic that has left DFU gets no further prepare, and the failure told
+ * stays the one after the prepare.
+ */
+static bool leaves_dfu;			/* ... at the refused request */
+
+static void again_peer(void *ctx, struct t_port *p, const uint8_t *d, size_t n)
+{
+	const int seen = refuse_seen;
+
+	no_app_peer(ctx, p, d, n);
+	if (leaves_dfu && refuse_seen != seen && refuse_seen == refuse_nth)
+		not_dfu = true;
+}
+
+static void test_send_again(void)
+{
+	static const uint8_t types[2] = { S08_TYPE_APP, S08_TYPE_BOOTLOADER };
+	static uint8_t img[600];
+	static const uint16_t ver[4] = { 1, 1, 0, 0 };
+	uint8_t ids[64], first[64];
+
+	for (unsigned t = 0; t < 2u; t++) {
+		const bool app = types[t] == S08_TYPE_APP;
+
+		for (unsigned fails = 0; fails <= 3u; fails++) {
+			unsigned prepares = 0;
+			size_t k;
+			bool ok;
+
+			t_case = "a transfer again";
+			no_app_rig();
+			nrig.port.on_tx = refuse_first;
+			refuse_n = fails;
+			ok = s08_send_image(&nrig.nordic, img, sizeof img, ver, types[t], 0x00084000);
+			CHECK(ok == (fails < 3u));
+			k = sent_list(ids, first, 64);
+			for (size_t i = 0; i < k; i++)
+				prepares += ids[i] == 0x0D && first[i] == S08_DFU_PREPARE;
+			CHECK_EQ(prepares, fails < 3u ? fails + 1u : 3u);
+			CHECK_EQ(nrig.nordic.no_app, app && !ok);
+			CHECK_EQ(s08_after_prepare(&nrig.nordic.failure), !ok);
+		}
+		t_case = "out of DFU before the second try";
+		no_app_rig();
+		nrig.port.on_tx = again_peer;
+		leaves_dfu = true;
+		refuse_cmd = S08_DFU_CHUNK;
+		refuse_nth = 3;
+		refuse_seen = 0;
+		CHECK(!s08_send_image(&nrig.nordic, img, sizeof img, ver, types[t], 0x00084000));
+		CHECK_EQ(refuse_seen, 3);
+		CHECK_EQ(nrig.nordic.failure.at, S08_AT_CHUNK);
+		CHECK_EQ(nrig.nordic.failure.chunk, 2);
+		CHECK_EQ(nrig.nordic.no_app, app);
+		leaves_dfu = false;
+		/* never in DFU: no prepare, nothing to tell of one */
+		t_case = "not in DFU at all";
+		no_app_rig();
+		not_dfu = true;
+		CHECK(!s08_send_image(&nrig.nordic, img, sizeof img, ver, types[t], 0x00084000));
+		CHECK_EQ(nrig.nordic.failure.at, S08_AT_QUERY);
+		CHECK(!nrig.nordic.no_app);
+	}
+}
+
 static void test_no_app(void)
 {
 	static const struct {
@@ -831,6 +917,7 @@ int main(void)
 	test_messages();
 	test_transfers();
 	test_chunks();
+	test_send_again();
 	test_no_app();
 	test_forwarding();
 	return t_finish("test_s08_rules");

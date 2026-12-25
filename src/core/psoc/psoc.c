@@ -541,6 +541,8 @@ int s07_knob_take(struct s07_psoc *p, unsigned knob)
 
 static int handle(struct s07_psoc *p, const struct s06_frame *f);
 
+static const uint8_t greet_ok[1] = { 0x40 };
+
 /*
  * S-07.024: a greeting from the PSoC. One that arrives while a re-greeting's
  * sequence runs only ends that sequence, whose messages then answer it, so
@@ -548,11 +550,12 @@ static int handle(struct s07_psoc *p, const struct s06_frame *f);
  */
 static int psoc_greeting(struct s07_psoc *p)
 {
-	static const uint8_t ok[1] = { 0x40 }, sub[2] = { 0x01, 0x01 };
+	static const uint8_t sub[2] = { 0x01, 0x01 };
 	bool greeted;
 
 	if (p->started && p->greeting) {
 		p->greeted = true;		/* S-07.020: the sequence ends */
+		p->owed = true;
 		p->power_due = true;		/* S-07.089 */
 		return S07_OK;
 	}
@@ -566,7 +569,7 @@ static int psoc_greeting(struct s07_psoc *p)
 		s07_report(p, S07_REPORT_HELD);		/* S-04.064 */
 		send(p, ID_SUBSCRIBE, sub, 2);		/* S-07.025 */
 	}
-	send(p, ID_GREET_OK, ok, 1);
+	send(p, ID_GREET_OK, greet_ok, 1);
 	p->greeted = true;			/* S-07.020 */
 	p->power_due = true;			/* S-07.089: after the answer */
 	power_flush(p);
@@ -698,6 +701,7 @@ int s07_greet(struct s07_psoc *p, bool *greeted)
 	int rc = S07_OK;
 
 	p->greeted = false;
+	p->owed = false;
 	p->greeting = true;
 	for (int i = 0; i < GREET_TRIES && !p->off; i++) {
 		send(p, ID_GREET, hello, 2);
@@ -1417,6 +1421,8 @@ int s07_bridge_leave(struct s07_psoc *p, bool *greeted)
 	if (p->greeted && (ours || !started)) {
 		s07_report(p, S07_REPORT_HELD);
 		s07_subscribe(p);
+		if (p->owed)
+			send(p, ID_GREET_OK, greet_ok, 1);	/* S-07.024 */
 	}
 	power_flush(p);				/* S-07.089 */
 	return S07_OK;

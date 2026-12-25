@@ -214,6 +214,12 @@ static enum s11_result protected_step(const struct s11_step_env *env,
 	return failed(ops, S11_FAILURE, step == S11_STEP_BOOTLOADER);
 }
 
+/* S-11.071: before a Nordic or the PSoC step's image check. */
+static bool powered(const struct s11_step_ops *ops, unsigned step)
+{
+	return ops->power == NULL || ops->power(ops->ctx, step);
+}
+
 enum s11_result s11_step_result(unsigned step, const struct s11_step_env *env,
 				const struct s11_step_ops *ops)
 {
@@ -248,6 +254,8 @@ enum s11_result s11_step_result(unsigned step, const struct s11_step_env *env,
 			return S11_ALREADY;
 		if (unselected(env, step))
 			return S11_SKIPPED;	/* S-11.096: no exchange */
+		if (!powered(ops, step))
+			return S11_FAILURE;
 		/* S-11.069 items 4-6: the image's check, then the step's own
 		 * DFU-mode queries (S-08.042), both inside the send; the
 		 * run-start answer decides nothing here */
@@ -266,6 +274,8 @@ enum s11_result s11_step_result(unsigned step, const struct s11_step_env *env,
 			return S11_ALREADY;
 		if (unselected(env, step))
 			return S11_SKIPPED;	/* S-11.096: no slot query */
+		if (!powered(ops, step))
+			return S11_FAILURE;
 		slot = ops->nordic_boot_slot(ops->ctx);	/* S-16.124 */
 		if (slot != 0 && slot != 1)
 			return S11_FAILURE;
@@ -287,6 +297,8 @@ enum s11_result s11_step_result(unsigned step, const struct s11_step_env *env,
 			return S11_ALREADY;
 		if (unselected(env, step))
 			return S11_SKIPPED;	/* S-11.096: no exchange */
+		if (!powered(ops, step))
+			return S11_FAILURE;
 		return ops->psoc_program(ops->ctx) ? S11_OK :
 						     failed(ops, S11_FAILURE, false);
 	case S11_STEP_RESERVED:		/* S-11.057: nothing is looked for */

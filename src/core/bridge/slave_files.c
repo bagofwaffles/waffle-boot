@@ -410,9 +410,8 @@ int32_t wire_s09_file(void *ctx, const struct s09_req *r, const char *path,
 		return mount_cmd(s, r->arg0);
 	case S09_UNMOUNT:
 		wire_s09_release(s);
-		wire_yaffs_unmount(s->y);
 		*err = 0;
-		return 1;
+		return wire_yaffs_unmount(s->y) ? 1 : -1;	/* S-09.041 */
 	default:
 		break;
 	}

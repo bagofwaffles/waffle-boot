@@ -98,9 +98,9 @@ int s07_cyacd_next(const struct s07_cyacd *f, size_t *pos,
 
 /*
  * S-07.083: the whole file checked before entry: true unless it is bad (a
- * malformed row line, an empty one included, or none) or its row lines name
- * more than the 8 arrays a run can track, which S-07.083 lets a master
- * refuse. Line checks are not compared (the verify-row comparison does it).
+ * malformed row line, an empty one or one with a wrong line check included,
+ * or none) or its row lines name more than the 8 arrays a run can track,
+ * which S-07.083 lets a master refuse.
  */
 bool s07_cyacd_check(const struct s07_cyacd *f);
 

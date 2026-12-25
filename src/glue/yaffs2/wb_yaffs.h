@@ -37,6 +37,14 @@ int wb_yaffs_add_blockdev(struct yaffs_dev *dev, const char *name,
 			  uint32_t last_block);
 
 /*
+ * Empties the block of bd whose first sector is lba (S-12.042): by bd's
+ * erase, or, with none or with one that does not leave zeros (S-03.003), by
+ * writing zeros. A reclaim and a format both come here. 0, or nonzero on a
+ * failure.
+ */
+int wb_yaffs_erase_block(const struct wb_blockdev *bd, uint32_t lba);
+
+/*
  * Reads of a chunk's tags alone (S-12.044) take only the sectors that hold
  * them; off, every read is the whole chunk. On by default. The counts:
  * tags read alone, whole chunks read (tags with data, or a fall-back), and

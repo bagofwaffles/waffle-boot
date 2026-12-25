@@ -148,6 +148,7 @@ static struct {
 } ex;
 
 static struct t_sim sim;
+static unsigned lose_unmounts;	/* so many 0x09 unmount and answer -1 */
 static uint32_t slow_write_us;	/* how long a file write takes the slave */
 
 static int32_t st_file(void *c, const struct s09_req *r, const char *p1,
@@ -156,6 +157,17 @@ static int32_t st_file(void *c, const struct s09_req *r, const char *p1,
 {
 	(void)c;
 	ex.file[r->cmd]++;
+	/* S-09.041, as board/storage/storage.c answers it */
+	if (r->cmd == S09_UNMOUNT && emmc.part != 0) {
+		*err = S09_ENODEV;
+		return -1;
+	}
+	if (r->cmd == S09_UNMOUNT && lose_unmounts != 0u) {
+		lose_unmounts--;
+		(void)wire_s09_file(&S, r, p1, p2, d, n, out, err);
+		*err = 0;
+		return -1;
+	}
 	if (r->cmd == S09_WRITE)
 		sim.now += slow_write_us;
 	if (r->cmd == S09_WRITE)
@@ -4097,6 +4109,19 @@ static void test_format(void)
 	CHECK(!s09_files_format(&F));
 	CHECK_EQ(emmc.erases, 0u);
 	emmc.fail_select = false;
+	CHECK(s09_files_dir_exists(&F, "/yaffs2/lost+found"));
+
+	/* a failed unmount erases nothing, and the volume is mounted again */
+	lose_unmounts = 1;
+	CHECK(!s09_files_format(&F));
+	CHECK_EQ(emmc.erases, 0u);
+	CHECK(s09_files_dir_exists(&F, "/yaffs2/lost+found"));
+
+	/* another partition selected, as a failed write leaves it: the user
+	 * area is selected for the unmount, and the format goes on */
+	emmc.part = 1;
+	CHECK(s09_files_format(&F));
+	CHECK_EQ(emmc.erases, (unsigned)S09_FILES_YAFFS2_GROUPS);
 	CHECK(s09_files_dir_exists(&F, "/yaffs2/lost+found"));
 
 	/* a refused (big-endian) volume: its mount fails, the format erases it */

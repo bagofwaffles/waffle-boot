@@ -401,8 +401,9 @@ class Refusals(unittest.TestCase):
                     continue
                 for comp in e['components']:
                     self.assertIn('upgrade/' + model().COMPONENTS[comp][0], after, comp)
-                for p in e.get('staged', []):
-                    self.assertIn('upgrade/' + p, after)
+                for p in e.get('staged', []):       # the run has moved the content to its place (S-11.079)
+                    at = p.replace('firmware/blackfin/content/', 'content/', 1)
+                    self.assertIn(at if at != p else 'upgrade/' + p, after)
 
     @scenario('S-11/SC-11-REFUSE')
     def test_SC_11_REFUSE_read_errors(self):
@@ -1004,12 +1005,17 @@ class Runs(unittest.TestCase):
     @scenario('S-11/SC-11-PSOC')
     def test_SC_11_PSOC(self):
         """backplane.cyacd: the PSoC at the package's version (Already installed: no programming), older
-        (OK), failing (Failure; the run stops)."""
+        (OK), failing (Failure; the run stops). S-11.071: with no external power it fails with nothing
+        programmed and a Nordic step runs; with a battery that is not usable the Nordic's fails too."""
         z = fwzip.build({'backplane': img(300, 5)}, version=(1, 2, 0))
         s = Session()
         self.install(s, 'equal', z, extra=['copro 0.0.0.0 0.0.0.0 1.2.0.0'])
         self.install(s, 'older', z, extra=['copro 0.0.0.0 0.0.0.0 1.1.0.0'])
         self.install(s, 'fails', z, extra=['set psoc 0'])
+        self.install(s, 'no_cable', z, extra=['set psoc 1', 'set power no_cable'])
+        zb = fwzip.build({'ble': img(200, 2), 'backplane': img(300, 5)}, version=(1, 2, 0))
+        self.install(s, 'both_no_cable', zb)
+        self.install(s, 'both_battery', zb, extra=['set power battery'])
         out = s.run()
         self.assertNotIn('psoc_program', log(out['equal/log']))
         self.assertEqual(Result(out['equal']).outcome, 'nothing')
@@ -1018,6 +1024,16 @@ class Runs(unittest.TestCase):
         r = Result(out['fails'])
         self.assertEqual((r.outcome, r.step, r.result), ('failed', 5, 1))
         self.assertNotIn('progress:6,0', log(out['fails/log']))
+        r = Result(out['no_cable'])
+        self.assertEqual((r.outcome, r.step, r.result), ('failed', 5, 1))
+        self.assertNotIn('psoc_program', log(out['no_cable/log']))
+        r = Result(out['both_no_cable'])
+        self.assertEqual((r.outcome, r.step, r.result), ('failed', 5, 1))
+        self.assertIn('nordic_send:ble', log(out['both_no_cable/log']))
+        self.assertNotIn('psoc_program', log(out['both_no_cable/log']))
+        r = Result(out['both_battery'])
+        self.assertEqual((r.outcome, r.step, r.result), ('failed', 3, 1))
+        self.assertNotIn('nordic_send:ble', log(out['both_battery/log']))
 
     @scenario('S-11/SC-11-SIG')
     def test_SC_11_SIG(self):

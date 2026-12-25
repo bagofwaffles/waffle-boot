@@ -133,6 +133,10 @@ struct s11_step_ops {
 	int (*nordic_boot_slot)(void *ctx);
 	/* S-07's bootloader-host protocol */
 	bool (*psoc_program)(void *ctx);
+	/* S-11.071: whether the power lasts for a Nordic or the PSoC step,
+	 * asked before anything is sent for the step; false: Failure. NULL:
+	 * not asked. */
+	bool (*power)(void *ctx, unsigned step);
 	void *ctx;
 };
 

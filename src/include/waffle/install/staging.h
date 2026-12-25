@@ -94,6 +94,10 @@ struct s11_staged_sizes {
 /* S-11.033: the free space against the members' total plus 0x400000. */
 enum s11_reason s11_space_rule(uint64_t total, bool known, uint64_t free);
 
+/* The most folders a member's path may have below S11_CONTENT_DIR
+ * (S-11.031). */
+#define S11_CONTENT_DEPTH 16u
+
 /* S-11.031: a member name the staging area may take. */
 bool s11_member_name_ok(const char *name);
 

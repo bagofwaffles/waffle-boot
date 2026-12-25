@@ -402,7 +402,7 @@ static int s_slot(void *ctx)
 
 static const struct s11_step_ops step_ops = {
 	s_content, s_write, s_sw, s_bootloader, NULL, s_send, s_slot,
-	s_write, NULL,
+	s_write, NULL, NULL,
 };
 
 /* S-11.096: the user's answer on the unit */

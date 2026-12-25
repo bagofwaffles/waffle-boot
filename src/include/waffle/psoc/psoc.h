@@ -95,6 +95,7 @@ struct s07_psoc {
 
 	bool greeted;			/* S-07.020 */
 	bool greeting;			/* a greeting sequence is running */
+	bool owed;			/* ... and the PSoC's own ended it (S-07.024) */
 	bool started;			/* S-07.025 */
 	bool off;			/* S-07.051 step 3: nothing more */
 	bool shut;			/* S-07.072: the shutdown ran */

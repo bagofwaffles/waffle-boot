@@ -174,8 +174,15 @@ bool s07_cyacd_check(const struct s07_cyacd *f)
 	int got;
 
 	while ((got = s07_cyacd_next(f, &pos, &row)) == 1) {
+		uint8_t sum = s07_cy_row_expected(&row);
 		unsigned a = 0;
 
+		/* CC makes the line's bytes add up to 0; a wrong one would
+		 * fail at verify row, with the row already programmed */
+		for (size_t i = 0; i < row.len; i++)
+			sum = (uint8_t)(sum + row.data[i]);
+		if (sum != 0u)
+			return false;
 		while (a < narrays && arrays[a] != row.array)
 			a++;
 		if (a == narrays) {

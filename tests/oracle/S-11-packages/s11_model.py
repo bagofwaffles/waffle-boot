@@ -318,12 +318,17 @@ def _has_zip64(z, infos):
     return False
 
 
+CONTENT_DEPTH = 16      # S-11.031: the most folders a member's path may have below content/
+
+
 def _name_ok(n):
     if not n or '\\' in n:
         return False
     parts = n.split('/')
     if parts[-1] == '':        # a directory member's trailing '/'
         parts = parts[:-1]
+    if n.startswith(CONTENT_DIR) and n[len(CONTENT_DIR):].count('/') > CONTENT_DEPTH:
+        return False
     return all(p not in ('', '.', '..') for p in parts)
 
 
@@ -520,6 +525,19 @@ def _staged_result(c):
     return {'ok': None, 'bad': BAD_FILE, 'read_error': INTERNAL}[c.get('staged', 'ok')]
 
 
+# ---- S-11.071: the power a Nordic or the PSoC step needs
+
+POWER = ('ok', 'no_cable', 'battery', 'silent')     # silent: the PSoC answers no request
+
+
+def powered(step, c):
+    """c's `power`, read before the step's image check: a battery that is not usable (S-07.053) stops each of
+    the three steps, no external power of 500 mA the PSoC's alone; a silent PSoC stops none, since the install
+    may be its repair."""
+    power = c.get('power', 'ok')
+    return not (power == 'battery' or (power == 'no_cable' and step == 5))
+
+
 # ---- S-11.066-S-11.071: step results
 
 def switched_on(step, c):
@@ -602,6 +620,8 @@ def step_result(step, c):
             return NOT_FOUND
         if c.get('rel') == 'equal' and not forced:
             return ALREADY
+        if not powered(step, c):
+            return FAILURE                          # S-11.071: nothing sent
         if staged is not None:
             return staged
         if not c.get('in_dfu', True):
@@ -612,6 +632,8 @@ def step_result(step, c):
             return NOT_FOUND
         if c.get('rel') == 'equal' and not forced:
             return ALREADY
+        if not powered(step, c):
+            return FAILURE                          # S-11.071: nothing sent
         slot = c.get('slot', 0)
         if slot not in (0, 1):
             return FAILURE
@@ -627,6 +649,8 @@ def step_result(step, c):
             return NOT_FOUND
         if c.get('rel') == 'equal' and not forced:
             return ALREADY
+        if not powered(step, c):
+            return FAILURE                          # S-11.071: nothing sent
         if staged is not None:
             return staged
         return OK if c.get('write_ok', True) else FAILURE
@@ -637,10 +661,10 @@ def step_result(step, c):
 
 def end_nordic(step, c):
     """S-11.064 item 3 after a step with conditions c stopped or ended the run: 'no_exit' when its result is a
-    Failure of the Nordic application step after its prepare was sent (S-08.048; item 5's queries answered
-    "in DFU", so the transfer began with the prepare), otherwise 'exit' (the query, and the exit when in
+    Failure of the Nordic application step after its prepare was sent (S-08.048; the power held and item 5's
+    queries answered "in DFU", so the transfer began with the prepare), otherwise 'exit' (the query, and the exit when in
     DFU)."""
-    if step == 3 and step_result(step, c) == FAILURE and c.get('in_dfu', True):
+    if step == 3 and step_result(step, c) == FAILURE and c.get('in_dfu', True) and powered(step, c):
         return 'no_exit'
     return 'exit'
 

@@ -71,7 +71,8 @@ struct wire_yaffs {
 	 * session has scanned for a write, and no later mount restores */
 	bool may_restore, restored, write_scanned;
 	uint64_t (*now_us)(void);	/* NULL: no times */
-	uint32_t reads, read_failed;	/* through the guard */
+	uint32_t reads, read_failed, writes;	/* through the guard */
+	bool unmount_failed;		/* wire_yaffs_unmount()'s last answer */
 	struct wire_yaffs_report rep;
 	uint32_t first_block, last_block;
 	char mount[WIRE_YAFFS_MOUNT_MAX];
@@ -118,7 +119,12 @@ enum wire_mount wire_yaffs_mount(struct wire_yaffs *y);
  * when the volume is mounted by a scan afterwards.
  */
 bool wire_yaffs_for_write(struct wire_yaffs *y, bool busy);
-void wire_yaffs_unmount(struct wire_yaffs *y);
+/*
+ * Unmounts the volume, whatever is open on it: every descriptor is dropped.
+ * False when a chunk yaffs2 still held was not written; the volume is
+ * unmounted then too. True with nothing mounted.
+ */
+bool wire_yaffs_unmount(struct wire_yaffs *y);
 /* Unmounts y and removes its device from yaffsfs; wire_yaffs_add() may
  * then be called on y again. */
 void wire_yaffs_detach(struct wire_yaffs *y);
@@ -133,7 +139,8 @@ bool wire_yaffs_big_endian(const struct wb_blockdev *bd, uint32_t first,
 /*
  * S-12.057: erases every block, the refused big-endian volume's included
  * (S-12.052: only once the user has confirmed it, S-15), then mounts the
- * empty volume. False when an erase or the mount fails.
+ * empty volume. False when an erase or the mount fails, and with nothing
+ * erased when the unmount before it does.
  */
 bool wire_yaffs_format(struct wire_yaffs *y);
 

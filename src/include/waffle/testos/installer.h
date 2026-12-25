@@ -99,6 +99,10 @@ enum inst_trial {
 	INST_TRIAL_SPENT	/* used up without a start of it */
 };
 
+/* The slot to name, from the engine's reply: the one a write used, which
+ * the selector no longer calls the other one; else the one not selected. */
+uint8_t inst_target_of(const uint8_t *eng);
+
 /*
  * The slot state bits of the engine (OPXY_INSTALL_SLOT_*, waffle/testos.h),
  * and what they say of the trial in the slot the selector does not name.

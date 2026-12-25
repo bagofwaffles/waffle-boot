@@ -228,7 +228,7 @@ static void engine(struct opxy_master *m, unsigned form)
 	in.st.sel_verified = in.eng[3];
 	in.st.slot_state[0] = in.eng[4];
 	in.st.slot_state[1] = in.eng[5];
-	in.st.target = (uint8_t)s02_other_slot(in.eng[2]);
+	in.st.target = inst_target_of(in.eng);
 	in.st.trial = (uint8_t)inst_trial_of(in.eng[4u + in.st.target]);
 	in.st.streams = in.eng[OPXY_INSTALL_STREAMS];
 	if (form != OPXY_INSTALL_STATUS)
