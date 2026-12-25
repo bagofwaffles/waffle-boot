@@ -188,6 +188,9 @@ static bool protocol_ok(void)
 		if (e->op == FAKE_MMR_READ && e->addr == RTC0_INIT) {
 			cal = e->value & RTC_INIT_CAL_MASK;
 			have_cal = true;
+			/* set up already, seen in the register */
+			init_seen = init_seen ||
+				    !(e->value & (RTC_INIT_PWDN | RTC_INIT_RDEN));
 		}
 		if (e->op == FAKE_MMR_WRITE && e->addr == RTC0_INIT &&
 		    (!have_cal || (e->value & RTC_INIT_CAL_MASK) != cal))
@@ -233,9 +236,14 @@ static void test_held_start(void)
 {
 	static const struct fake_mmr_access want[] = {
 		FAKE_R32(RTC0_STAT, 0),
+		FAKE_W32(RTC0_IEN, 0),
 		FAKE_R32(RTC0_INIT, 0x35u),
 		FAKE_W32(RTC0_INIT, 0x05u),
+	};
+	static const struct fake_mmr_access as_wanted[] = {
+		FAKE_R32(RTC0_STAT, 0),
 		FAKE_W32(RTC0_IEN, 0),
+		FAKE_R32(RTC0_INIT, 0x0Au),
 	};
 	const struct fake_mmr_access *l;
 	struct wb_rtc r;
@@ -255,6 +263,16 @@ static void test_held_start(void)
 	CHECK(!m.pend && m.init == 0x05u);
 	CHECK(protocol_ok());
 
+	/* running as wanted already: no write and no wait for an edge, and a
+	 * set works after it */
+	reset(true, 0x0Au, T1);
+	CHECK(wb_rtc_held_start(&r, &cclk400) == WB_RTC_OK);
+	CHECK(fake_mmr_expect("as wanted", as_wanted, ARRAY_LEN(as_wanted)));
+	CHECK(fake_core_peek_cycles() < SECOND / 3u);
+	CHECK(wb_rtc_write(&r, T2) == WB_RTC_OK);
+	CHECK(m.clk == T2 && m.init == 0x0Au && m.ignored == 0u);
+	CHECK(protocol_ok());
+
 	/* no edge: the set-up goes on after one edge's time */
 	reset(true, 0x35u, T1);
 	m.phase = ~0ull;
@@ -267,7 +285,7 @@ static void test_held_start(void)
 	m.pend = true;
 	m.pend_addr = RTC0_ALM;
 	CHECK(wb_rtc_held_start(&r, &cclk400) == WB_RTC_OK);
-	CHECK(fake_mmr_get(RTC0_INIT) == 0x0Au);
+	CHECK(m.init == 0x0Au && !m.pend);
 	CHECK(m.ignored == 0u);
 
 	/* it never completes: nothing written, not set up */

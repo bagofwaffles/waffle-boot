@@ -136,6 +136,7 @@
 #define WB_USB_EP_MAX       12u	/* endpoints 0-11 */
 #define WB_USB_FIFO_BYTES   16384u
 #define WB_USB_EP0_SIZE     64u
+#define WB_USB_PACKET_MAX   4096u	/* a FIFO's largest packet (HRM "USB_TXFIFOSZ") */
 
 /* SEC sources (HRM Table 28-3). */
 #define WB_SID_USB0_STAT    77u

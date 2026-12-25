@@ -60,6 +60,7 @@
 #define PKTE_CMD0_SAVE_IV  (1u << 28)
 #define PKTE_CMD0_SAVE_HASH (1u << 29)
 #define PKTE_CMD1_COPY_PAYLOAD (1u << 2)
+#define PKTE_CMD1_COPY_PAD (1u << 3)
 #define PKTE_CMD1_CBC      (1u << 8)
 #define PKTE_CMD1_KEY_256  (4u << 24)
 

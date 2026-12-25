@@ -91,12 +91,12 @@ struct wb_rtc {
 };
 
 /*
- * S-13a.071, as held mode starts: once no write is pending, RTC0_INIT is
- * read and written back with its CAL, PWDN = 0 and RDEN = 0, and RTC0_IEN
- * is cleared (the RTC is polled, no interrupt is used); then waits up to
- * WB_RTC_EDGE_US for the INIT write to complete (the HRM: before other
- * writes; HELD is observed once the RTC is set up), and goes on if it
- * does not, as an oscillator just powered up may not tick yet. Returns
+ * S-13a.071, as held mode starts: once no write is pending, RTC0_IEN is
+ * cleared (the RTC is polled, no interrupt is used) and RTC0_INIT read.
+ * With PWDN or RDEN set it is written back with its CAL and both clear;
+ * then waits up to WB_RTC_EDGE_US for that write to complete (the HRM:
+ * before other writes), and goes on if it does not, as an oscillator just
+ * powered up may not tick yet. With both clear nothing is written. Returns
  * WB_RTC_ERR_TIMEOUT, writing nothing, when an earlier write stays
  * pending; r is then not set up.
  */

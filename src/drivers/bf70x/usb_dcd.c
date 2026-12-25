@@ -80,7 +80,7 @@ struct pipe0 {
 	uint16_t xact_len;
 	uint16_t remain_wlength;
 	uint8_t state;
-	uint8_t pending_addr;
+	uint8_t pending_addr;	/* PENDING_ADDR and the address, or 0 */
 	bool rxrdy_consumed;	/* RXPKTRDY left set for a drained packet */
 	bool deferred_valid;
 	uint8_t deferred[8];
@@ -96,6 +96,8 @@ struct pipe {
 	bool armed;
 	bool iso;
 };
+
+#define PENDING_ADDR 0x80u
 
 static struct pipe0 pipe0;
 static struct pipe pipes[2][WB_USB_EP_MAX];	/* [is_in][epn] */
@@ -146,7 +148,8 @@ bool wb_usb_fifo_alloc(unsigned epn, bool rx, unsigned mps, bool dbl)
 	unsigned sz = 0, bytes;
 	uint8_t reg;
 
-	if (epn == 0 || epn >= WB_USB_EP_MAX || mps == 0 || mps > 8192u)
+	if (epn == 0 || epn >= WB_USB_EP_MAX || mps == 0 ||
+	    mps > WB_USB_PACKET_MAX)
 		return false;
 	while ((8u << sz) < mps)
 		sz++;
@@ -275,8 +278,12 @@ void wb_usb_irq_data(void *ctx, uint32_t sid)
 
 /* --- Endpoint 0 -------------------------------------------------------- */
 
+/* RXPKTRDY is cleared by writing 0 (HRM Table 28-28), so a write that does
+ * not release the packet with SPKTRDY keeps it (S-10a.030). */
 static void csr0(uint16_t v)
 {
+	if (!(v & USB_CSR0_SPKTRDY))
+		v = (uint16_t)(v | USB_CSR0_RXPKTRDY);
 	wb_mmr_write16(USB0_EP0_CSR, v);
 }
 
@@ -287,6 +294,9 @@ static bool pipe0_data_stage_done(uint16_t xfer_len)
 
 static bool pipe0_read_setup(uint8_t setup[8])
 {
+	/* A SETUP while an address waits came to the old one: that request's
+	 * status stage was not completed. */
+	pipe0.pending_addr = 0;
 	if (wb_mmr_read16(USB0_EP0_CNT) != 8u)
 		return false;
 	fifo_read(0, setup, 8);
@@ -480,7 +490,8 @@ static void pipe0_tail_isr(uint8_t rhport)
 		break;
 	case PIPE0_STATUS_IN:
 		if (pipe0.pending_addr) {
-			wb_mmr_write8(USB0_FADDR, pipe0.pending_addr);
+			wb_mmr_write8(USB0_FADDR, (uint8_t)(
+				pipe0.pending_addr & ~PENDING_ADDR));
 			pipe0.pending_addr = 0;
 		}
 		pipe0.state = PIPE0_IDLE;
@@ -520,7 +531,8 @@ static void process_ep0_isr(uint8_t rhport)
 		pipe0.deferred_valid = false;
 		pipe0.reselect_valid = false;
 		pipe0.rxrdy_consumed = false;
-		return;
+		if (!(csr & USB_CSR0_RXPKTRDY))
+			return;
 	}
 	if (csr & USB_CSR0_SETUPEND) {
 		/* The host ended the transfer (a new SETUP, or an early status). */
@@ -705,6 +717,9 @@ static void process_bus_reset_isr(uint8_t rhport)
 	for (i = 0; i < WB_USB_EP_MAX; i++)
 		pipes[0][i] = pipes[1][i] = (struct pipe){ 0 };
 	opened[0] = opened[1] = 0;
+	/* A reset may leave the enables as they were, clear them or set them
+	 * all: written again (S-10a.030). */
+	wb_mmr_write8(USB0_IEN, ien_shadow);
 	set_txe(1u);
 	set_rxe(0);
 	dcd_event_bus_reset(rhport, (wb_mmr_read8(USB0_POWER) &
@@ -781,7 +796,7 @@ void dcd_set_address(uint8_t rhport, uint8_t dev_addr)
 {
 	(void)rhport;
 	/* FADDR changes once the status stage has completed (USB 2.0 9.4.6). */
-	pipe0.pending_addr = dev_addr;
+	pipe0.pending_addr = (uint8_t)(PENDING_ADDR | dev_addr);
 	pipe0.buf = NULL;
 	pipe0.xact_len = 0;
 	pipe0.state = PIPE0_STATUS_IN;
@@ -819,14 +834,19 @@ void dcd_sof_enable(uint8_t rhport, bool en)
 
 /* --- Endpoint API ------------------------------------------------------ */
 
+/*
+ * A FIFO is flushed only while its packet flag is set (S-10a.030). Twice: a
+ * double-buffered one may hold two packets. A transmit FIFO clears TXPKTRDY
+ * while it has room, so one packet alone in a double-buffered one stays, and
+ * goes to the host with its next IN.
+ */
 static void ep_flush(unsigned epn, bool in)
 {
 	unsigned i;
 
-	/* Twice: a double-buffered FIFO may hold two packets. */
 	for (i = 0; i < 2u; i++) {
 		if (in) {
-			if (wb_mmr_read16(USB0_EP_TXCSR(epn)) & USB_TXCSR_NEFIFO)
+			if (wb_mmr_read16(USB0_EP_TXCSR(epn)) & USB_TXCSR_TXPKTRDY)
 				wb_mmr_write16(USB0_EP_TXCSR(epn),
 					       USB_TXCSR_FLUSHFIFO);
 		} else {
@@ -857,14 +877,14 @@ static bool ep_open(unsigned epn, bool in, uint16_t mps, uint8_t type,
 	p = pipe_get(epn, in);
 	*p = (struct pipe){ .mps = mps, .iso = iso };
 	if (in) {
-		wb_mmr_write16(USB0_EP_TXMAXP(epn), mps);
 		ep_flush(epn, true);
+		wb_mmr_write16(USB0_EP_TXMAXP(epn), mps);
 		wb_mmr_write16(USB0_EP_TXCSR(epn), (uint16_t)(
 			USB_TXCSR_CLRDATATGL | (iso ? USB_TXCSR_ISO : 0u)));
 		set_txe((uint16_t)(txe_shadow | bit16(epn)));
 	} else {
-		wb_mmr_write16(USB0_EP_RXMAXP(epn), mps);
 		ep_flush(epn, false);
+		wb_mmr_write16(USB0_EP_RXMAXP(epn), mps);
 		wb_mmr_write16(USB0_EP_RXCSR(epn), (uint16_t)(
 			USB_RXCSR_CLRDATATGL | (iso ? USB_RXCSR_ISO : 0u)));
 		set_rxe((uint16_t)(rxe_shadow | bit16(epn)));
