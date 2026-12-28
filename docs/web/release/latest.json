@@ -1,11 +1,11 @@
 {
-  "version": "0.9.70",
+  "version": "0.9.71",
   "file": "waffle-install.ldr",
-  "size": 1012608,
-  "sha256": "d264b4373c407a8002e24ec37514ac9d531d3f1a9ff2eebfaa417cec04b6ad24",
+  "size": 1017240,
+  "sha256": "f4a45c11656935b24ce69053192907a06306f65636a2c035a871dd9ed5d463d9",
   "boot": {
     "file": "waffle-boot.ldr",
-    "size": 456244,
-    "sha256": "26272e9768a5ca0bf96ee47b449722ef44a79d2a30a1e423204b5d32eb9965eb"
+    "size": 460000,
+    "sha256": "530e9504eb1ec0f4ad7f99cc5bcb0169907fa9f4a4e9c43ca61b3e03d14e227a"
   }
 }
