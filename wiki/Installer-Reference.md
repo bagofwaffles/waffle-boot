@@ -17,8 +17,8 @@ cancels. The knobs do nothing.
 
 One image serves both devices (S-05.043): it is laid out like the OP-1F's OS (see
 [The image's layout](#the-images-layout)), which the OP-XY's own bootloader takes as well, and it decides
-the device at its entry. **That single image has run on neither unit yet**; the runs described below were
-made with the earlier images built for one device each.
+the device at its entry. **That single image has installed waffle-boot on an OP-1F, and has not yet run on
+an OP-XY**; the other runs described below were made with the earlier images built for one device each.
 
 Back up your files before running it: the OS has to be installed again afterward
 ([Updating the OS](Updating-the-OS)).

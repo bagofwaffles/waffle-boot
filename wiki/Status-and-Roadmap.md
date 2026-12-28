@@ -19,6 +19,7 @@ On one unit:
   bootloader.
 - Writing a slot from recovery, a trial start, and keeping it.
 - A start through to the unit's own OS.
+- The four knobs in the boot menu, from 0.9.72.
 
 Not yet run on an OP-1 Field: the Bluetooth (BLE) chip's updates, the backplane update, and installing a
 firmware package. Recovery's key there is provisional. The installer knows one OP-1 Field first stage; on a

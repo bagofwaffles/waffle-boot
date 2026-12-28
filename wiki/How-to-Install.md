@@ -34,8 +34,9 @@ can run the survey (`waffle-install-survey.ldr`, built from the source) first: i
 SPI flash, and its `check.txt` says whether an install would be offered. See
 [Installer Reference](Installer-Reference#on-an-op-1f).
 
-> **One installer for both devices:** built from the current source, `waffle-install.ldr` is one image
-> for the OP-XY and the OP-1F that decides the device itself. That image has not yet run on either unit.
+> **One installer for both devices:** `waffle-install.ldr` is one image for the OP-XY and the OP-1F, and
+> decides the device itself. It has installed waffle-boot on an OP-1F; on an OP-XY only the earlier image
+> for that device alone has run.
 
 ## When something does not pass
 
