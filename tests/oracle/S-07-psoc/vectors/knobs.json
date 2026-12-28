@@ -7,9 +7,9 @@
    "per_step": 2
   },
   "OP-1F": {
-   "count": 0,
-   "sign": 0,
-   "per_step": 0
+   "count": 4,
+   "sign": 1,
+   "per_step": 2
   }
  },
  "cases": [
@@ -246,8 +246,89 @@
    ]
   },
   {
-   "name": "no knobs",
+   "name": "the OP-1F, a count a report",
    "device": "OP-1F",
+   "knobs": {
+    "count": 4,
+    "sign": 1,
+    "per_step": 2
+   },
+   "ops": [
+    [
+     "msg",
+     "010001"
+    ],
+    [
+     "take",
+     1,
+     0
+    ],
+    [
+     "msg",
+     "010001"
+    ],
+    [
+     "take",
+     1,
+     1
+    ],
+    [
+     "msg",
+     "02ffff"
+    ],
+    [
+     "msg",
+     "02ffff"
+    ],
+    [
+     "msg",
+     "02ffff"
+    ],
+    [
+     "take",
+     2,
+     -1
+    ],
+    [
+     "msg",
+     "030001"
+    ],
+    [
+     "msg",
+     "03ffff"
+    ],
+    [
+     "take",
+     3,
+     0
+    ],
+    [
+     "msg",
+     "040001"
+    ],
+    [
+     "msg",
+     "040001"
+    ],
+    [
+     "msg",
+     "050002"
+    ],
+    [
+     "take",
+     4,
+     1
+    ],
+    [
+     "take",
+     5,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "no knobs",
+   "device": null,
    "knobs": {
     "count": 0,
     "sign": 0,

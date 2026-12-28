@@ -99,7 +99,8 @@ def keys_vectors():
 
 def knobs_vectors():
     """S-07.091: 0x45 payloads and takes, in order, each take with the steps it returns."""
-    custom = [{'count': 4, 'sign': -1, 'per_step': 4}, {'count': 2, 'sign': 1, 'per_step': 2}]
+    custom = [{'count': 4, 'sign': -1, 'per_step': 4}, {'count': 2, 'sign': 1, 'per_step': 2},
+              {'count': 0, 'sign': 0, 'per_step': 0}]
     cases = [
         ('one count', 'OP-XY', [['msg', '010001'], ['take', 1], ['take', 1]]),
         ('each knob', 'OP-XY', [['msg', '010003'], ['msg', '02fffe'], ['msg', '030001'], ['msg', '04000a'],
@@ -111,7 +112,12 @@ def knobs_vectors():
         ('held at the limit', 'OP-XY', [['msg', '017fff'], ['msg', '017fff'], ['msg', '01ffff'], ['take', 1],
                                         ['msg', '028000'], ['msg', '028000'], ['msg', '020001'], ['take', 2],
                                         ['msg', '038000'], ['msg', '037fff'], ['take', 3]]),
-        ('no knobs', 'OP-1F', [['msg', '010001'], ['msg', '040005'], ['take', 1], ['take', 4]]),
+        ('the OP-1F, a count a report', 'OP-1F', [['msg', '010001'], ['take', 1], ['msg', '010001'], ['take', 1],
+                                                  ['msg', '02ffff'], ['msg', '02ffff'], ['msg', '02ffff'],
+                                                  ['take', 2], ['msg', '030001'], ['msg', '03ffff'], ['take', 3],
+                                                  ['msg', '040001'], ['msg', '040001'], ['msg', '050002'],
+                                                  ['take', 4], ['take', 5]]),
+        ('no knobs', custom[2], [['msg', '010001'], ['msg', '040005'], ['take', 1], ['take', 4]]),
         ('reversed, four a step', custom[0], [['msg', '010003'], ['take', 1], ['msg', '010002'], ['take', 1],
                                               ['take', 1], ['msg', '01fff6'], ['take', 1], ['msg', '01fffd'],
                                               ['take', 1]]),

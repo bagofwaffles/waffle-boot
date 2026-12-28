@@ -172,8 +172,6 @@ In Unfold a value is saved shortly after the last turn, and a new navigation sty
 | <img src="../docs/ui/view-knob-boot.png" width="480" alt="One knob"> | <img src="../docs/ui/view-unfold-boot.png" width="480" alt="Unfold"> |
 | One knob | Unfold |
 
-The OP-1F has no knob turns: there the number keys and M1 to M4 reach every item, in every style.
-
 ### Power
 
 <img src="../docs/ui/view-power.png" width="480" alt="Power">
