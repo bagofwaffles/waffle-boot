@@ -279,6 +279,29 @@ static bool emmc_hook(void *ctx, enum fake_mmr_op op, unsigned width,
 
 static struct opxy_slave s;
 
+/* The model's data phase moves no bytes: a sector read that succeeds finds
+ * zeros, so neither boot partition's header is active. */
+static int (*model_read)(void *ctx, uint32_t sector, uint32_t count, uint8_t *buf);
+
+static int read_zeros(void *ctx, uint32_t sector, uint32_t count, uint8_t *buf)
+{
+	const int rc = model_read(ctx, sector, count, buf);
+
+	if (rc == 0)
+		memset(buf, 0, (size_t)count * S03_SECTOR);
+	return rc;
+}
+
+/* The release's own part: the image staged and checked (S-05.020 step 1). */
+static uint32_t os_release(uint32_t len, uint32_t crc)
+{
+	if (s.st.emmc_ops.read != read_zeros) {
+		model_read = s.st.emmc_ops.read;
+		s.st.emmc_ops.read = read_zeros;
+	}
+	return s.st.store.os_status(s.st.store.ctx, len, crc);
+}
+
 /*
  * S-03.001's geometry: SEC_COUNT (EXT_CSD 212-215), OPTIMAL_WRITE_SIZE
  * (EXT_CSD 265, a number) and the CSD's ERASE_GRP_SIZE (bits 46:42) and
@@ -400,7 +423,7 @@ static void stuck_run(enum stuck stuck, bool cmd2_first, uint64_t min_us)
 
 	/* No eMMC command from here on. */
 	n = emmc.n;
-	CHECK(s.st.store.os_status(s.st.store.ctx, 0u, 0u) == 1u);	/* S-03.046 */
+	CHECK(os_release(0u, 0u) == 1u);	/* S-03.046 */
 	CHECK(s.staged == S05_FAIL_SELECT);
 	CHECK(s.st.store.emmc(s.st.store.ctx, S09_SELECT, 1u, 0u, NULL, 0u) != 0);
 	CHECK(s.st.store.emmc(s.st.store.ctx, S09_READ_SECTOR, 0u, 0u, data,
@@ -534,7 +557,7 @@ static void select_guard(void)
 	/* The slave's own load: BP1's select fails, and its select 0 after it
 	 * (S-03.046); no image is read. */
 	emmc.fail_select = 3u;
-	CHECK(s.st.store.os_status(s.st.store.ctx, 0u, 0u) == 1u);
+	CHECK(os_release(0u, 0u) == 1u);
 	n = data_cmds();
 	CHECK(file_req(S09_STAT, "/yaffs2", &err) == -1 && err == S09_ENODEV);
 	CHECK(s.st.store.emmc(s.st.store.ctx, S09_READ_SECTOR, 0u, 0u, data,
@@ -761,7 +784,7 @@ static void test_features_once(void)
 	CHECK(emmc.sw[34] == 1u && emmc.sw[33] == 1u && emmc.sw[163] == 1u);
 	CHECK(s.st.store.emmc(s.st.store.ctx, S09_READ_SECTOR, 0u, 0u, data,
 			   S03_SECTOR) == 0);
-	(void)s.st.store.os_status(s.st.store.ctx, 0u, 0u);
+	(void)os_release(0u, 0u);
 	CHECK(features() == 3u);
 }
 
@@ -777,10 +800,10 @@ static void test_file_release(void)
 	CHECK(s.st.store.emmc(s.st.store.ctx, S09_SELECT, 0u, 0u, NULL, 0u) == 0);
 	n = data_cmds();
 	emmc.fail_select = 6u;		/* a boot partition's select would fail */
-	CHECK(s.st.store.os_status(s.st.store.ctx, 742764u, 0x1234ABCDu) == 1u);
+	CHECK(os_release(742764u, 0x1234ABCDu) == 1u);
 	CHECK(s.staged == S05_FAIL_NO_OS && s.staged_len == 0u);
 	CHECK(data_cmds() == n && s.st.part == S03_PART_USER);
-	CHECK(s.st.store.os_status(s.st.store.ctx, 0u, 0u) == 1u);	/* S-03.046 */
+	CHECK(os_release(0u, 0u) == 1u);	/* S-03.046 */
 	CHECK(s.staged == S05_FAIL_SELECT);
 	emmc.fail_select = 0;
 }
@@ -805,7 +828,7 @@ static void test_features_fail(void)
 	CHECK(s.hw.msi.c == &opxy_msi);
 
 	t0 = fake_core_peek_cycles();
-	CHECK(s.st.store.os_status(s.st.store.ctx, 0u, 0u) == 1u);	/* S-03.046 */
+	CHECK(os_release(0u, 0u) == 1u);	/* S-03.046 */
 	CHECK(s.staged == S05_FAIL_SELECT);
 	CHECK((fake_core_peek_cycles() - t0) / CCLK_MHZ <= 8000000u);
 	CHECK(emmc.sw[34] == 2u * S03_RETRIES && features() == emmc.sw[34]);
@@ -922,22 +945,22 @@ static void test_pushed_copy(void)
 		op->stage_write(op->ctx, half, img + half, half) == 0)
 	/* the release that judged it, whatever it answered */
 	CHECK(PUSH());
-	CHECK(op->os_status(op->ctx, sizeof img, crc) == 1u && s.staged == S05_FAIL_REFUSED);
-	CHECK(op->os_status(op->ctx, sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
+	CHECK(os_release(sizeof img, crc) == 1u && s.staged == S05_FAIL_REFUSED);
+	CHECK(os_release(sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
 	CHECK(op->stage_write(op->ctx, sizeof img, img, 4u) != 0);
 	/* the slave's own load over it */
 	CHECK(PUSH());
-	CHECK(op->os_status(op->ctx, 0u, 0u) == 1u);
-	CHECK(op->os_status(op->ctx, sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
+	CHECK(os_release(0u, 0u) == 1u);
+	CHECK(os_release(sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
 	/* a write at 0 */
 	CHECK(PUSH());
 	CHECK(op->stage_write(op->ctx, 0u, img, half) == 0);
-	CHECK(op->os_status(op->ctx, sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
+	CHECK(os_release(sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
 	/* an init: no bytes at 0 */
 	CHECK(PUSH());
 	CHECK(op->stage_write(op->ctx, 0u, NULL, 0u) == 0);
 	CHECK(op->stage_write(op->ctx, sizeof img, img, 4u) != 0);
-	CHECK(op->os_status(op->ctx, sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
+	CHECK(os_release(sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
 #undef PUSH
 	(void)munmap(got, sizeof img);
 }

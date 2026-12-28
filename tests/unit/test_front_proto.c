@@ -1366,7 +1366,7 @@ static void test_record_gone(void)
 	for (unsigned kind = 0; kind < SPOIL_ACCEPTS; kind++)
 		for (unsigned b_good = 0; b_good < 2u; b_good++)
 			for (unsigned req = 0; req < 2u; req++) {
-				uint8_t r[300] = { 0 }, h[FR_SHA256_LEN], br[16], rc_img;
+				uint8_t r[300] = { 0 }, h[FR_SHA256_LEN] = { 0 }, br[16], rc_img;
 				uint8_t rec0[12];
 				size_t n;
 
