@@ -238,6 +238,7 @@ bool tchk_nordic_allowed(const uint8_t *wire, size_t n, unsigned *id)
 
 #define STAGE_MAX 0xB000u	/* S-02.002 */
 #define BLOCK_FINAL 0x8000u	/* S-05 Terms */
+#define BLOCK_IGNORE 0x1000u	/* clears FINAL (S-05.024) */
 #define BLOCK_FILL 0x0100u
 
 void tchk_first_stage(int (*read)(void *ctx, uint32_t off, uint8_t *buf, uint32_t len),
@@ -272,7 +273,7 @@ void tchk_first_stage(int (*read)(void *ctx, uint32_t off, uint8_t *buf, uint32_
 				return;
 			off += count;
 		}
-		if ((code & BLOCK_FINAL) != 0u) {
+		if ((code & (BLOCK_FINAL | BLOCK_IGNORE)) == BLOCK_FINAL) {
 			out->parsed = true;
 			out->len = off;
 			return;

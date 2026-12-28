@@ -105,6 +105,9 @@ void s15_select_prompt_open(struct s15_select *s, const struct wb_device *dev,
  */
 void s15_select_key(struct s15_select *s, unsigned key, bool down,
 		    uint32_t now_ms);
+/* The next s15_select_tick() at now_ms installs: the board reads the keys
+ * first, and gives a release it finds with the time of the last tick. */
+bool s15_select_due(const struct s15_select *s, uint32_t now_ms);
 /* The time passes: a hold of 5 s installs; 60 s since the last key event,
  * with no hold, cancel. */
 enum s15_select_choice s15_select_tick(struct s15_select *s, uint32_t now_ms);

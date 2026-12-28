@@ -4,6 +4,7 @@
  */
 #include "waffle/ui/menu.h"
 
+#include <stddef.h>
 #include <string.h>
 
 #include "waffle/util/bytes.h"
@@ -12,7 +13,7 @@
 
 static void open_main(struct s15_menu *m);
 static void open_system(struct s15_menu *m);
-static void draw_system(struct s15_menu *m, bool armed);
+static void draw_system(struct s15_menu *m, unsigned armed);
 static void open_upgrade(struct s15_menu *m, bool midi);
 static void open_os_files(struct s15_menu *m);
 static void os_write(struct s15_menu *m, const char *host_name, enum s15_screen back);
@@ -209,6 +210,7 @@ static void hold_begin(struct s15_menu *m, enum s15_arm a, unsigned key)
 {
 	m->armed = a;
 	m->arm_key = key;
+	m->arm_host = m->host_event;
 	m->arm_ms = m->now_ms;
 	hold_row(m, true);
 }
@@ -251,7 +253,7 @@ static void draw_settings(struct s15_menu *m);
 static void open_display(struct s15_menu *m);
 static void opt_step(struct s15_menu *m, enum s15_opt o);
 static void open_power(struct s15_menu *m);
-static void power_changed(struct s15_menu *m);
+static void power_changed(struct s15_menu *m, size_t at);
 
 /* The option's screen: what it allows, its item, the way back; the item
  * held in place, its hold's row to follow. */
@@ -643,31 +645,39 @@ static void draw_settings(struct s15_menu *m)
 	sline(m, S15_ST_BACK, "8 Back to Main Menu");
 }
 
+#define SETTING(f) offsetof(struct s15_settings, f)
+_Static_assert(sizeof(struct s15_settings) == SETTING(nav) + 1u && SETTING(nav) == 10u,
+	       "eleven settings of one byte each");
+
 /* S-15.172, S-15.193: the settings saved in the running slot's settings
- * sector, by a key on the unit alone. A setting changed by a host's key,
- * or one that cannot be saved, lasts for this start; one line says so.
- * Start in boot menu is read only at a start, so its item shows what a
- * start reads after the save. */
-static void settings_changed(struct s15_menu *m)
+ * sector, by a key on the unit alone, with the one setting that key changed:
+ * m->saved holds the rest, so a setting changed by a host is not saved along
+ * with it. `at` is the setting's offset; each is one byte. A setting changed
+ * by a host's key, or one that cannot be saved, lasts for this start; one line
+ * says so. Start in boot menu is read only at a start, so its item shows what
+ * a start reads after the save. */
+static void settings_changed(struct s15_menu *m, size_t at)
 {
 	struct s15_settings s, now;
 	enum s15_store_save r = S15_STORE_SAVED;
 
-	s.dev_mode = m->dev_mode;
-	s.scheme = m->scheme;
-	s.mtp_macos = m->mtp_macos;
-	s.start_menu = m->start_menu;
-	s.host_link = m->host_link;
-	s.key_set = m->key_set;		/* the board keeps the key itself (S-02.114) */
-	s.power_confirm = m->power_confirm;
-	s.auto_off = m->auto_off;
-	s.text_size = m->text_size;
-	s.compact = m->compact;
-	s.nav = m->nav;
 	if (m->env->settings_save != NULL && !m->host_event) {
-		now = s;
-		r = m->env->settings_save(m->env->ctx, &s, &now);
-		m->start_menu = now.start_menu;
+		s.dev_mode = m->dev_mode;
+		s.scheme = m->scheme;
+		s.mtp_macos = m->mtp_macos;
+		s.start_menu = m->start_menu;
+		s.host_link = m->host_link;
+		s.key_set = m->key_set;	/* the board keeps the key itself (S-02.114) */
+		s.power_confirm = m->power_confirm;
+		s.auto_off = m->auto_off;
+		s.text_size = m->text_size;
+		s.compact = m->compact;
+		s.nav = m->nav;
+		((uint8_t *)&m->saved)[at] = ((const uint8_t *)&s)[at];
+		m->saved.key_set = m->key_set;
+		now = m->saved;
+		r = m->env->settings_save(m->env->ctx, &m->saved, &now);
+		m->saved.start_menu = m->start_menu = now.start_menu;
 	}
 	if (m->screen == S15_SCR_DISPLAY)
 		open_display(m);
@@ -693,7 +703,7 @@ static void settings_key(struct s15_menu *m, unsigned key)
 		/* S-15.202: the item is Developer mode's; off with it */
 		if (!m->dev_mode)
 			m->host_no_hold = false;
-		settings_changed(m);
+		settings_changed(m, SETTING(dev_mode));
 		break;
 	case 2:
 		/* S-10c.127: never from a host, Protected writes */
@@ -717,13 +727,13 @@ static void settings_key(struct s15_menu *m, unsigned key)
 		/* S-15.193: a host's key leaves Start in boot menu as it is */
 		if (m->env->settings_save != NULL && !m->host_event) {
 			m->start_menu = !m->start_menu;
-			settings_changed(m);
+			settings_changed(m, SETTING(start_menu));
 		}
 		break;
 	case 7:
 		/* S-15.176: the Host link setting, saved as the others are */
 		m->host_link = !m->host_link;
-		settings_changed(m);
+		settings_changed(m, SETTING(host_link));
 		break;
 	case 8:
 		open_main(m);
@@ -832,22 +842,23 @@ unsigned s15_menu_opt(const struct s15_menu *m, enum s15_opt o)
 static void opt_put(struct s15_menu *m, enum s15_opt o, unsigned i)
 {
 	const uint8_t v = o == S15_OPT_SCHEME ? (uint8_t)i : options[o].c[i].value;
+	size_t at;
 
 	switch (o) {
-	case S15_OPT_NAV: m->nav = v; break;
-	case S15_OPT_SCHEME: m->scheme = v; break;
-	case S15_OPT_SPACING: m->compact = v != 0u; break;
-	case S15_OPT_SIZE: m->text_size = v; break;
-	case S15_OPT_AUTO_OFF: m->auto_off = v; break;
-	case S15_OPT_MTP: m->mtp_macos = v != 0u; break;
+	case S15_OPT_NAV: m->nav = v; at = SETTING(nav); break;
+	case S15_OPT_SCHEME: m->scheme = v; at = SETTING(scheme); break;
+	case S15_OPT_SPACING: m->compact = v != 0u; at = SETTING(compact); break;
+	case S15_OPT_SIZE: m->text_size = v; at = SETTING(text_size); break;
+	case S15_OPT_AUTO_OFF: m->auto_off = v; at = SETTING(auto_off); break;
+	case S15_OPT_MTP: m->mtp_macos = v != 0u; at = SETTING(mtp_macos); break;
 	case S15_OPT_COUNT:
 	default: return;
 	}
 	m->changes++;   /* a look's change moves or colors every pixel */
 	if (o == S15_OPT_AUTO_OFF)
-		power_changed(m);
+		power_changed(m, at);
 	else
-		settings_changed(m);
+		settings_changed(m, at);
 }
 
 /* The next choice after the one in force, round again after the last; the
@@ -940,10 +951,10 @@ static void open_power(struct s15_menu *m)
 }
 
 /* S-07.089: the values in force to the PSoC, saved or not, then saved */
-static void power_changed(struct s15_menu *m)
+static void power_changed(struct s15_menu *m, size_t at)
 {
 	m->env->power_set(m->env->ctx, m->power_confirm, m->auto_off);
-	settings_changed(m);
+	settings_changed(m, at);
 }
 
 static void power_key(struct s15_menu *m, unsigned key)
@@ -951,7 +962,7 @@ static void power_key(struct s15_menu *m, unsigned key)
 	switch (s15_digit(m->dev, key)) {
 	case 1:
 		m->power_confirm = !m->power_confirm;   /* S-15.210 */
-		power_changed(m);
+		power_changed(m, SETTING(power_confirm));
 		break;
 	case 2:
 		opt_step(m, S15_OPT_AUTO_OFF);		/* S-15.211 */
@@ -986,6 +997,7 @@ static void clear_settings(struct s15_menu *m)
 	switch (m->env->settings_clear(m->env->ctx)) {
 	case S15_STORE_SAVED:
 		s15_settings_defaults(&d, m->dev);
+		m->saved = d;
 		if (m->scheme != d.scheme)
 			m->changes++;	/* every pixel changes, not only the lines */
 		m->dev_mode = d.dev_mode;
@@ -1145,7 +1157,7 @@ static void open_packs(struct s15_menu *m)
 	read_packs(m);
 	if (m->npacks == 0u) {
 		m->packs_item = false;
-		draw_system(m, false);
+		draw_system(m, 0u);
 		return;
 	}
 	draw_packs(m, 0, 0);
@@ -1175,7 +1187,7 @@ static void remove_pack(struct s15_menu *m, unsigned n)
 		read_packs(m);
 		if (m->npacks == 0u) {
 			m->packs_item = false;
-			draw_system(m, false);
+			draw_system(m, 0u);
 		} else {
 			draw_packs(m, 0, 1);
 		}
@@ -1207,7 +1219,7 @@ static void packs_key(struct s15_menu *m, unsigned key)
 
 	if (d == 8u) {
 		m->packs_item = true;     /* S-15.042: drawn again, not opened */
-		draw_system(m, false);
+		draw_system(m, 0u);
 		return;
 	}
 	if (d < 1u || d > 7u || d > m->npacks || knob_click(m, key))
@@ -1246,7 +1258,7 @@ static void draw_os_files(struct s15_menu *m)
 			if (slave_lost(m))
 				sline(m, S15_ST_WARN, s15_drive_lost);
 		} else {
-			line(m, s15_os_files_none);
+			line(m, m->osf.more != 0u ? s15_os_files_long : s15_os_files_none);
 			sline(m, S15_ST_DIM, s15_os_files_how);
 		}
 		blank(m);
@@ -1646,22 +1658,23 @@ void s15_menu_battery(struct s15_menu *m, const struct s15_battery *v)
 
 /* ---- the system menu and the key test: S-15.060 - S-15.065 ---------- */
 
-/* S-15.060; S-15.050: item 7 held in place, its hold's row to follow. */
-static void draw_system(struct s15_menu *m, bool armed)
+/* S-15.060; S-15.050, S-15.061: item 7 or 2 held in place (armed its digit,
+ * else 0), its hold's row to follow. */
+static void draw_system(struct s15_menu *m, unsigned armed)
 {
 	enter(m, S15_SCR_SYSTEM, "System");
 	blank(m);
 	sline(m, S15_ST_ITEM, "1 Key test");
-	sline(m, S15_ST_ITEM, "2 Reset volume calibration");
+	named_item(m, 2u, "Reset volume calibration", armed == 2u);
 	if (m->packs_item)
 		sline(m, S15_ST_ITEM, "3 Remove content packs");
 	sline(m, S15_ST_ITEM, "5 Format drive\tErases all: reinstall after");
-	if (armed) {
+	if (armed == 7u)
 		held_item(m, 7u, "Factory reset");
-	} else {
+	else
 		sline(m, S15_ST_ITEM, "7 Factory reset\tYour data only");
+	if (armed == 0u)
 		sline(m, S15_ST_DIM, s15_hold_line);
-	}
 	/* No pack item then: dir_exists() does not answer. */
 	if (slave_lost(m))
 		sline(m, S15_ST_WARN, s15_drive_lost);
@@ -1677,7 +1690,17 @@ static void open_system(struct s15_menu *m)
 	m->packs_item = wb_has(m->dev, WB_F_CONTENT_PACKS) &&
 			!refused(m) && !slave_lost(m) &&
 			m->env->dir_exists(m->env->ctx, DLC);
-	draw_system(m, false);
+	draw_system(m, 0u);
+}
+
+/* S-15.061: the request, and its result's view. */
+static void reset_volcal(struct s15_menu *m)
+{
+	m->env->volcal_reset(m->env->ctx);
+	view(m, "Volume Calibration");
+	blank(m);
+	sline(m, S15_ST_OK, "Volume calibration reset.");
+	result_back(m);
 }
 
 static void keytest_start(struct s15_menu *m)
@@ -1708,8 +1731,11 @@ static void system_key(struct s15_menu *m, unsigned key)
 		keytest_start(m);
 		break;
 	case 2:
-		m->env->volcal_reset(m->env->ctx);    /* S-15.061 */
-		open_main(m);
+		/* S-15.061: the unit's own key, as an OS file's holds */
+		if (knob_click(m, key) || m->host_event)
+			break;
+		draw_system(m, 2u);
+		hold_begin(m, S15_ARM_VOLCAL, key);
 		break;
 	case 3:
 		if (m->packs_item)
@@ -1722,7 +1748,7 @@ static void system_key(struct s15_menu *m, unsigned key)
 		/* S-10c.127: never from a host, the factory reset */
 		if (m->host_event)
 			break;
-		draw_system(m, true);                 /* S-15.050 */
+		draw_system(m, 7u);                   /* S-15.050 */
 		hold_begin(m, S15_ARM_RESET, key);
 		break;
 	case 8:
@@ -1793,7 +1819,7 @@ static void format_key(struct s15_menu *m, unsigned key)
 
 /* ---- going back to where a host's action began ------------------------ */
 
-static void draw_factory(struct s15_menu *m);
+static void draw_factory(struct s15_menu *m, bool armed);
 
 /* The screen a host's approval or job came over, drawn again; the developer
  * menu only while developer mode is on. */
@@ -1806,7 +1832,7 @@ static void redraw(struct s15_menu *m, enum s15_screen s)
 	else if (s == S15_SCR_POWER)
 		open_power(m);
 	else if (s == S15_SCR_SYSTEM)
-		draw_system(m, false);
+		draw_system(m, 0u);
 	else if (s == S15_SCR_INFO)
 		open_info(m);
 	else if (s == S15_SCR_INFO2)
@@ -1814,7 +1840,7 @@ static void redraw(struct s15_menu *m, enum s15_screen s)
 	else if (s == S15_SCR_BATTERY)
 		open_battery(m);
 	else if (s == S15_SCR_FACTORY && m->dev_mode)
-		draw_factory(m);
+		draw_factory(m, false);
 	else if (s == S15_SCR_OS_FILES && has_os_files(m))
 		open_os_files(m);
 	else
@@ -1884,8 +1910,9 @@ static void osw_host_row(const struct s15_menu *m, struct s15_buf *b)
 
 /* ---- the factory menu: S-15.092 - S-15.095 -------------------------- */
 
-/* The items keep their digits; digit 1 is no item. */
-static void draw_factory(struct s15_menu *m)
+/* The items keep their digits; digit 1 is no item. Armed: item 5 held in
+ * place, its hold's row to follow. */
+static void draw_factory(struct s15_menu *m, bool armed)
 {
 	enter(m, S15_SCR_FACTORY, "Developer");
 	blank(m);
@@ -1900,7 +1927,7 @@ static void draw_factory(struct s15_menu *m)
 		sline(m, S15_ST_ITEM_ON, s15_no_hold_item_on);
 	else
 		sline(m, S15_ST_ITEM, s15_no_hold_item_off);
-	sline(m, S15_ST_ITEM, "5 Write /os.ldr to boot partition");
+	named_item(m, 5u, "Write /os.ldr to boot partition", armed);
 	sline(m, S15_ST_ITEM, s15_restart_item);
 	/* S-15.206: with the item, no blank row above the way back, so that
 	 * a two-line reason under the screen leaves every item shown */
@@ -1915,7 +1942,7 @@ static void open_factory(struct s15_menu *m)
 {
 	m->mtp = S15_MTP_OFF;
 	m->busy = false;
-	draw_factory(m);
+	draw_factory(m, false);
 }
 
 /* S-15.093 */
@@ -2060,6 +2087,19 @@ static void restart(struct s15_menu *m)
 	m->env->reset_w7(m->env->ctx);
 }
 
+/* S-15.204: /os read again still has the file shown at its place, which is
+ * all the next start knows of it (S-04.072, S-05.044). */
+static bool os_place_same(struct s15_menu *m)
+{
+	const char *const name = m->osf.name[m->osf_at];
+	struct s15_os_files now;
+
+	s15_os_files_init(&now);
+	return m->env->os_files(m->env->ctx, &now) && m->osf_at < now.n &&
+	       wb_equal((const uint8_t *)name, (const uint8_t *)now.name[m->osf_at],
+			wb_strlen(name) + 1u);
+}
+
 /* S-15.194: the check, then the restart into a start from the file (name
  * NULL: /yaffs2/os.ldr; S-15.204: an OS file's), its line under the screen
  * shown; from then on no key acts. False when it does not start, *why
@@ -2074,6 +2114,10 @@ static bool os_once_from(struct s15_menu *m, const char *name, struct s15_buf *w
 		r = S15_ONCE_DISABLED;
 	else
 		r = m->env->os_once_check(m->env->ctx, &file);
+	if (r == S15_ONCE_STARTED && name != NULL && !os_place_same(m)) {
+		r = S15_ONCE_FILE;
+		file.why = S15_OSW_WHY_MOVED;
+	}
 	if (r == S15_ONCE_STARTED) {
 		/* the line under the screen that was showing, whole on the
 		 * panel before the shutdown begins */
@@ -2112,7 +2156,7 @@ static void os_once(struct s15_menu *m, bool host)
 	if (host)
 		redraw(m, back);	/* never the developer menu for a host */
 	else
-		draw_factory(m);
+		draw_factory(m, false);
 	sline(m, S15_ST_ERROR, s15_once_not_started);
 	s15_reason_line(&b, why.s);
 	sline(m, S15_ST_DIM, b.s);
@@ -2137,7 +2181,7 @@ static void factory_key(struct s15_menu *m, unsigned key)
 		if (d == 8u) {                     /* S-15.093: 8 turns it off */
 			m->mtp = S15_MTP_OFF;
 			usb(m, S15_USB_SERIAL);
-			draw_factory(m);
+			draw_factory(m, false);
 		}
 		return;
 	}
@@ -2147,7 +2191,7 @@ static void factory_key(struct s15_menu *m, unsigned key)
 		if (d == 8u && m->osw_host)
 			redraw(m, m->osw_back);    /* a host's write: where it began */
 		else if (d == 8u)
-			draw_factory(m);           /* back, drawn again */
+			draw_factory(m, false);    /* back, drawn again */
 		else if (d == 6u && m->osw_written)
 			restart_to_os(m);                  /* S-15.190 */
 		return;
@@ -2165,14 +2209,18 @@ static void factory_key(struct s15_menu *m, unsigned key)
 		break;
 	case 4:
 		/* S-15.202: the unit's own key alone, for this start; never a
-		 * host's */
-		if (!m->host_event) {
+		 * host's, nor the white knob, which gives digit 4 too */
+		if (!m->host_event && key != m->dev->keys.confirm) {
 			m->host_no_hold = !m->host_no_hold;
-			draw_factory(m);
+			draw_factory(m, false);
 		}
 		break;
 	case 5:
-		os_write(m, NULL, S15_SCR_FACTORY);
+		/* S-15.094: the unit's own key, as an OS file's Install */
+		if (knob_click(m, key) || m->host_event)
+			break;
+		draw_factory(m, true);
+		hold_begin(m, S15_ARM_OS_WRITE, key);
 		break;
 	case 6:
 		restart(m);                        /* S-15.095 */
@@ -2304,7 +2352,7 @@ static void key_screen_key(struct s15_menu *m, unsigned key)
 		offer_drop(m);
 		draw_key(m, false);
 	} else if (d == 8u) {
-		draw_factory(m);
+		draw_factory(m, false);
 	} else if (d == 1u && m->offer_len != 0u && !knob_click(m, key)) {
 		draw_key(m, true);
 		hold_begin(m, S15_ARM_KEY_TRUST, key);
@@ -3068,7 +3116,11 @@ static void hold_cancel(struct s15_menu *m)
 	m->pending = 0;
 	switch (a) {
 	case S15_ARM_RESET:
-		draw_system(m, false);
+	case S15_ARM_VOLCAL:
+		draw_system(m, 0u);
+		break;
+	case S15_ARM_OS_WRITE:
+		draw_factory(m, false);
 		break;
 	case S15_ARM_FORMAT:
 		draw_format(m, false, true);
@@ -3146,23 +3198,56 @@ static void hold_run(struct s15_menu *m)
 	case S15_ARM_KEY_FORGET:
 		key_forget(m);                      /* S-15.206 */
 		break;
+	case S15_ARM_VOLCAL:
+		reset_volcal(m);                    /* S-15.061 */
+		break;
+	case S15_ARM_OS_WRITE:
+		os_write(m, NULL, S15_SCR_FACTORY); /* S-15.094 */
+		break;
 	case S15_ARM_NONE:
 	default:
 		break;
 	}
 }
 
-void s15_menu_tick(struct s15_menu *m, uint32_t now_ms)
+static bool hold_due(const struct s15_menu *m)
+{
+	return m->armed != S15_ARM_NONE && m->now_ms - m->arm_ms >= HOLD_MS;
+}
+
+/*
+ * S-15.015: the time is over. The key's release may still wait on the link,
+ * behind a long call, or have been lost there, so the unit's keys are read
+ * first: a release among them ends the hold, and with no answer nothing
+ * runs. A host's keys are its queue's alone.
+ */
+static void hold_end(struct s15_menu *m)
+{
+	const bool known = m->arm_host || m->env->keys_read == NULL ||
+			   m->env->keys_read(m->env->ctx);
+
+	if (!hold_due(m))
+		return;
+	if (known)
+		hold_run(m);
+	else
+		hold_cancel(m);
+}
+
+void s15_menu_time(struct s15_menu *m, uint32_t now_ms)
 {
 	m->now_ms = now_ms;
 	if (m->screen == S15_SCR_APPROVE && m->armed == S15_ARM_NONE &&
 	    now_ms - m->approve_ms >= S15_APPROVE_MS)
 		approve_end(m, S15_APPROVE_TIMEOUT);
-	if (m->armed == S15_ARM_NONE)
-		return;
-	if (now_ms - m->arm_ms >= HOLD_MS)
-		hold_run(m);
-	else
+}
+
+void s15_menu_tick(struct s15_menu *m, uint32_t now_ms)
+{
+	s15_menu_time(m, now_ms);
+	if (hold_due(m))
+		hold_end(m);
+	else if (m->armed != S15_ARM_NONE)
 		hold_row(m, false);
 }
 
@@ -3282,6 +3367,8 @@ void s15_menu_key(struct s15_menu *m, unsigned key, bool down)
 		return;
 	was_down = bit(m->down, key);
 	set_bit(m->down, key, down);
+	if (m->screen == S15_SCR_APPROVE)
+		m->approve_ms = m->now_ms;	/* S-15.198: its time starts again */
 	/* S-15.013: nothing acts before the first screen. */
 	if (m->screen == S15_SCR_NONE)
 		return;
@@ -3380,6 +3467,7 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->text_size = UI_SIZE_LARGE;	/* S-15.220: s15_settings_defaults()'s */
 	m->compact = true;		/* S-15.221 */
 	m->nav = UI_NAV_TABS;		/* S-15.223 */
+	s15_settings_defaults(&m->saved, dev);
 	m->approve = S15_APPROVE_NONE;
 	m->approve_back = S15_SCR_MAIN;
 	m->approve_ms = 0;
@@ -3390,6 +3478,7 @@ void s15_menu_init(struct s15_menu *m, const struct wb_device *dev,
 	m->packs_item = false;
 	m->armed = S15_ARM_NONE;
 	m->arm_key = 0;
+	m->arm_host = false;
 	m->arm_ms = 0;
 	m->arm_fill = 0;
 	m->arm_left = 0;
@@ -3434,7 +3523,11 @@ enum s15_arm s15_menu_arm_of(const struct s15_menu *m, unsigned digit)
 		return S15_ARM_NONE;
 	switch (m->screen) {
 	case S15_SCR_SYSTEM:
-		return digit == 7u ? S15_ARM_RESET : S15_ARM_NONE;
+		return digit == 7u ? S15_ARM_RESET :
+		       digit == 2u ? S15_ARM_VOLCAL : S15_ARM_NONE;
+	case S15_SCR_FACTORY:
+		return digit == 5u && m->mtp == S15_MTP_OFF && !m->busy &&
+		       m->osw == S15_OSW_VIEW_NONE ? S15_ARM_OS_WRITE : S15_ARM_NONE;
 	case S15_SCR_FORMAT:
 		return digit == 1u ? S15_ARM_FORMAT : S15_ARM_NONE;
 	case S15_SCR_PACKS:
@@ -3460,7 +3553,6 @@ enum s15_arm s15_menu_arm_of(const struct s15_menu *m, unsigned digit)
 	case S15_SCR_MAIN:
 	case S15_SCR_INFO:
 	case S15_SCR_SETTINGS:
-	case S15_SCR_FACTORY:
 	case S15_SCR_UPGRADE:
 	case S15_SCR_RESULT:
 	case S15_SCR_STARTING:
@@ -3567,6 +3659,7 @@ void s15_menu_start(struct s15_menu *m)
 {
 	/* S-15.172: the settings as this start read them; the board
 	 * fills the boot's values after s15_menu_init(). */
+	m->saved = m->boot->settings;
 	m->dev_mode = m->boot->settings.dev_mode;
 	m->scheme = m->boot->settings.scheme;        /* S-15.173 */
 	m->mtp_macos = m->boot->settings.mtp_macos;  /* S-15.174 */

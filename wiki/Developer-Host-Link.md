@@ -2,7 +2,7 @@ The boot menu's **host link**: a small, versioned protocol that lets a computer 
 the unit's files, install a package and restart the unit, after one hold on the unit approves it. Any site
 or tool may use it; `docs/web/hostlink.js` (Web Serial or Web MIDI) and `tools/hostlink.py` are clients.
 It also carries the PSoC's link as raw bytes and the PSoC's reset, for a computer's own PSoC bootloader
-tool, after a warning instead of the hold ([below](#the-psoc-bridge-and-reset)). The developer requests
+tool ([below](#the-psoc-bridge-and-reset)). The developer requests
 (memory, the second processor, hand-overs) are [below](#developer-requests).
 
 - **Host link** is a setting, on by default: Boot menu → **Settings → Host link**. Off, the unit
@@ -12,15 +12,19 @@ tool, after a warning instead of the hold ([below](#the-psoc-bridge-and-reset)).
   tell that apart from the unit's own USB changes.
 - **Safe reads need no approval**; changes and the reads of files' contents need it.
 - **Never from a computer**, approved or not: the factory reset and Protected writes. Protected writes
-  applies to what a computer asks for exactly as at the unit.
+  applies to what a computer asks for exactly as at the unit. This bounds the host link's own calls, not
+  what an approved computer can run: it can start its own image [from RAM](#an-os-image-from-ram), and
+  with Developer mode on it can write the unit's memory and registers
+  ([developer requests](#developer-requests)), the bootloader's own state included. Approve only a
+  computer you trust with the whole unit.
 - **An OS image can go straight into RAM** and start from there, with nothing written: [below](#an-os-image-from-ram).
 - **For fast testing, Developer mode can skip the hold**: [below](#host-link-without-hold).
 - **A computer that knows a key paired on the unit needs nobody at the unit**: a trusted session
   ([below](#a-trusted-key)).
-- **The PSoC requests need no hold.** The keys come from the PSoC, so a PSoC that does not run could never
-  approve anything. The bridge and the PSoC reset need Host link on and nothing more: the unit shows a
-  warning and counts down 15 s first, approved or not, and switching it off (or Cancel on it, while the keys
-  work) stops them. A trusted session has no countdown.
+- **The PSoC requests need the hold while the PSoC answers.** The keys come from the PSoC, so one that does
+  not run could never approve anything. For a PSoC that has not greeted in this start, the bridge and the
+  PSoC reset need Host link on and nothing more: the unit shows a warning and counts down 15 s first,
+  approved or not, and switching it off stops them. A trusted session goes without either.
 
 ## The approval
 
@@ -35,9 +39,10 @@ starts no hold. The screen it covered comes back after the answer. The computer
 reads the answer with SESSION. Until then every call that needs approval answers status 2, so a page can
 ask for the hold on the unit.
 
-**The exception: the PSoC requests.** PSOC_OPEN and PSOC_RESET need no hold and no session. The unit warns
-and counts down 15 s instead ([below](#the-psoc-bridge-and-reset)), whether or not the session is approved;
-only a trusted session goes without it. Every other call keeps the rule above.
+**The exception: a silent PSoC.** While the PSoC has not greeted in this start, PSOC_OPEN and PSOC_RESET
+need no hold and no session. The unit warns and counts down 15 s instead
+([below](#the-psoc-bridge-and-reset)), whether or not the session is approved; only a trusted session goes
+without it. With a PSoC that has greeted, they need the hold as the other calls do.
 
 ### Host link without hold
 
@@ -46,14 +51,16 @@ start (S-10c.137, S-15.202). While it is on, APPROVE is allowed at once, with no
 state is 5 (approved, no hold). Settings' Host link row shows `On, no hold` in red, and so does the
 Developer item, so a unit in this state is easy to spot.
 
-- It covers every call and action the hold covers **but an install**: a package can write the SPI flash
-  (the bootloader's slots), so `install` still answers status 2 until the hold is given. A computer asks
-  with APPROVE again, and the unit shows its usual screen. The factory reset and Protected writes stay
-  never.
+- It covers every call and action the hold covers **but an install and the PSoC requests**: a package can
+  write the SPI flash (the bootloader's slots), and the bridge can load the PSoC's application. So
+  `install`, and PSOC_OPEN and PSOC_RESET with a PSoC that has greeted, still answer status 2 until the hold
+  is given. A computer asks with APPROVE again, and the unit shows its usual screen. The factory reset and
+  Protected writes stay never.
+- The older paths, the forwards, the log and the developer requests also ask for the hold itself: a
+  session with no hold does not serve them. An older path asked for in one puts the approval screen up.
 - It is the unit's own key alone: a computer's key (`dev-key`) does not turn it. It is not saved: every
   start begins with it off. Turning Developer mode off turns it off, and ends a session it allowed; so
   does turning the item off.
-- It does not change the PSoC requests: they keep their warning and countdown.
 
 ## A trusted key
 
@@ -123,8 +130,9 @@ Session state 6, `trusted`. APPROVE in it answers 6 and shows no screen.
 | --- | --- | --- | --- |
 | Calls and actions that need approval | yes | yes | yes |
 | Install | yes | the hold first | yes |
-| The older paths, the forwards, the log, the developer requests | yes | yes | yes |
-| PSoC bridge and reset | 15 s countdown | 15 s countdown | at once, no countdown |
+| The older paths, the forwards, the log, the developer requests | yes | the hold first | yes |
+| PSoC bridge and reset, the PSoC greeted | at once | the hold first | at once |
+| PSoC bridge and reset, the PSoC silent | 15 s countdown | 15 s countdown | at once |
 | Factory reset, Protected writes | never | never | never |
 
 An install from a trusted session writes the bootloader slots only when Protected writes was turned on
@@ -206,21 +214,24 @@ HELLO's lists of calls, actions and roots; a call it does not have answers statu
 | RAM_OPEN | `21` | `size:4 sha256:32` | `have:4` | needs approval |
 | RAM_DATA | `22` | `offset:4`, up to 224 bytes | `have:4` | needs approval |
 | RAM_END | `23` | | refused: `why:1` | needs approval |
-| PSOC_OPEN | `30` | `entry:1`: 1 the bootloader-entry message first, 0 none | the PSoC record | warned: no approval |
-| PSOC_DATA | `31` | the bytes for the PSoC, up to 247 | the PSoC record, then the PSoC's bytes, up to 236 | warned: no approval |
-| PSOC_CLOSE | `32` | | the PSoC record, then the PSoC's last bytes | warned: no approval |
+| PSOC_OPEN | `30` | `entry:1`: 1 the bootloader-entry message first, 0 none | the PSoC record | the hold while the PSoC has greeted, else warned |
+| PSOC_DATA | `31` | the bytes for the PSoC, up to 247 | the PSoC record, then the PSoC's bytes, up to 236 | with the open bridge |
+| PSOC_CLOSE | `32` | | the PSoC record, then the PSoC's last bytes | none |
 | PSOC_STATE | `33` | | the PSoC record | safe |
-| PSOC_RESET | `34` | | the PSoC record | warned: no approval |
+| PSOC_RESET | `34` | | the PSoC record | as PSOC_OPEN |
 | PSOC_EVENT | `7E` | (the unit's own) | `status 0`, the PSoC record | |
 | EVENT | `7F` | (the unit's own) | `status 0`, a job record | |
 
 Never from a host: the actions `10` (factory reset) and `11` (Protected writes), and SET's setting 2
-(Protected writes), approved or not. The developer requests (id `0x7D`) need developer mode and the
-approval. One table in the code holds this (`hl_calls`, `hl_actions` and `hl_settings` in
+(Protected writes), approved or not. The RAM start (`07`) and the developer requests' memory writes run
+or change what a computer chooses, so "never" says what these calls do, not what an approved computer can
+reach. The developer requests (id `0x7D`) need developer mode and the approval. One table in the code
+holds this (`hl_calls`, `hl_actions` and `hl_settings` in
 `src/core/host/hostlink.c`); a unit test holds every id there once.
 
 `type` is 1 a file, 2 a directory. LIST's `next` is the index to ask from next, `FFFF` once the
-directory has no more. SET's setting 7 value 0 turns Host link off for this start, as a computer's key
+directory has no more. A name longer than a reply can carry (over 238 bytes) comes as its first whole
+characters. SET's setting 7 value 0 turns Host link off for this start, as a computer's key
 on Settings would; it is not saved.
 
 **HELLO**'s reply: `57 42 48 4C` ("WBHL"), `version:1 oldest:1 on:1`; with Host link off, nothing more.
@@ -278,7 +289,8 @@ from PUT_OPEN's offset 0: each PUT_DATA's offset must be the unit's `have`, whic
 PUT_OPEN of the same path, size and SHA-256 while that put is open goes on from where it stands. PUT_END
 puts the file on the eMMC (not its cache), reads it back whole, and renames it into place only when its
 size and SHA-256 are those declared; otherwise the temporary file is removed and the old one stays.
-`lost+found` cannot be removed or renamed. Every change is on the eMMC before the reply.
+`lost+found` cannot be removed or renamed. A remove or a rename in the root of a put that is open ends the
+put, and its temporary file goes. Every change is on the eMMC before the reply.
 
 `/user` is the OS's FAT volume as FatFs reads it: FAT12, 16 or 32. This build has no exFAT, and a volume
 it does not read answers status 16. A put there, a removal, a directory and a rename each reach the
@@ -370,10 +382,13 @@ has its own serial bootloader. Two requests let a computer reach it through the 
 application or recover one whose application is bad, with the computer's own tool for that bootloader's
 protocol. `tools/hostlink.py` carries the bytes; it holds no uploader.
 
-**The warning.** PSOC_OPEN and PSOC_RESET need Host link on, but no hold and no approved session: the
-keys come from the PSoC. Outside a [trusted session](#a-trusted-key) the unit puts a warning over the screen it was on (Boot, Settings, Display,
-System, Device Info or the developer menu, with nothing under way; otherwise the request answers status 10)
-and counts down 15 s, with **Cancel** on M1:
+**With a PSoC that has greeted** in this start, PSOC_OPEN and PSOC_RESET need the session approved by the
+hold, or a [trusted](#a-trusted-key) one; without it they answer status 2, also with Host link without hold
+on. Then the request starts at once: the hold was the unit's yes, and there is no countdown.
+
+**The warning, for a silent PSoC.** While the PSoC has not greeted they need Host link on and no approval:
+the keys come from the PSoC. Outside a trusted session, approved or not, the unit puts a warning over the
+screen it was on and counts down 15 s, with **Cancel** on M1:
 
 ```
 Backplane Link
@@ -384,13 +399,18 @@ Backplane Link
   Starts in 15 s.
 ```
 
-The reset's says `Backplane Reset`, `A computer asks to reset the backplane.`, `The whole unit switches off
-and starts again.` and `Resets in 15 s.`. **Switching the unit off stops either one.** The unit's own Cancel
+Which of the two applies is judged when the request comes: a PSoC that greets during the countdown does not
+end it. Either way the unit has to be on Boot, Settings, Display, System, Device Info or the developer menu
+with nothing under way; otherwise the request answers status 10.
+
+The reset's warning says `Backplane Reset`, `A computer asks to reset the backplane.`, `The whole unit
+switches off and starts again.` and `Resets in 15 s.`. **Switching the unit off stops either countdown.** The unit's own Cancel
 (M1, or 8) cancels it too, while the keys work; a key a computer sends does not. PSOC_CLOSE, END, Host link turned off
 and USB unplugged cancel it as well. Nothing in the countdown waits for a key or the PSoC: a unit whose PSoC
 did not answer at power-on (it opens the boot menu) counts down and opens the bridge all the same.
 
-**The bridge.** Once the countdown is over the master sends the PSoC's bootloader-entry message `0xEE`
+**The bridge.** Once the request is taken, or its countdown is over, the master sends the PSoC's
+bootloader-entry message `0xEE`
 (with `entry` 1; send 0 for a PSoC already in its bootloader) and puts the link in raw mode. From then the
 computer does the whole bootloader protocol: each PSOC_DATA's bytes go to the PSoC as they are, whole or
 not at all (status 10 and nothing written when there is no room), and each reply carries what the PSoC has
@@ -414,7 +434,7 @@ and says in the record whether it greeted; PSOC_CLOSE's reply carries the PSoC's
 sends no exit packet of its own**: to start the PSoC's application, send the bootloader's exit packet
 through the bridge before PSOC_CLOSE. A PSoC that greets later is answered as at any time.
 
-**The reset.** For a PSoC that has greeted in this start, PSOC_RESET's countdown ends in the plain
+**The reset.** For a PSoC that has greeted in this start, PSOC_RESET is the plain
 restart, the restart action's, whose first step is the PSoC reset request (`97 DE AD BE EF`). The restart
 goes through the PSoC's power, **the master's included**: the whole unit restarts and the session ends.
 The record says `resetting` just before.
@@ -442,12 +462,12 @@ of the seconds, on the link the request came on.
 
 From a terminal:
 
-    tools/hostlink.py psoc-open               # the warning and countdown, then the bridge, 0xEE first
+    tools/hostlink.py psoc-open               # asks for the hold when it is needed, then the bridge, 0xEE first
     tools/hostlink.py psoc-open --no-entry    # the same, nothing sent first
     tools/hostlink.py psoc-raw-tx '01 38 06 00 ...' 0.5   # send, print what comes back in 0.5 s
     tools/hostlink.py psoc-close              # framed again; whether the PSoC greeted
     tools/hostlink.py psoc-state
-    tools/hostlink.py psoc-reset              # the whole unit restarts
+    tools/hostlink.py psoc-reset              # as psoc-open; the whole unit restarts
 
 From Python, for an uploader of your own:
 
@@ -455,7 +475,7 @@ From Python, for an uploader of your own:
 from hostlink import Client, SerialPort, PsocBridge, find_port
 
 b = PsocBridge(Client(SerialPort(find_port())))
-b.open(entry=True)              # PsocError if the countdown was stopped
+b.open(entry=True)              # asks for the hold when needed; PsocError if it was refused or stopped
 reply = b.exchange(packet, timeout=1.0)
 greeted = b.close()
 ```
@@ -487,7 +507,8 @@ path, parts, onProgress })`. From a terminal: `tools/hostlink.py approve`, `put 
 
 With **developer mode** on and the session approved, the boot menu also answers the developer requests
 (S-10c.110, id `0x7D`), sent with `tools/testos_mon.py`. Without developer mode every one is refused; with
-it but without the approval every one but `ping` answers status 4 (`not approved`) and changes nothing.
+it but without the approval every one but `ping` answers status 4 (`not approved`) and changes nothing;
+it does not put the approval screen up. A session with no hold is not enough.
 `ping`, `rd` and `wr` work as with the test OS's monitor ([Test OS](Test-OS#the-usb-monitor)).
 
 > **Warning.** A hand-over with options can leave a unit that only the other slot brings back. Try
@@ -532,12 +553,17 @@ outside the drive can be reached, and the bootloader's own files on it (`os.ldr`
 | `dev-quad-data` | How this start's OS copy used quad data replies ([below](#quad-data-replies)) |
 | `dev-quad-reply [N] [options]` | What ends a reply sent in quad I/O, tried on the unit ([below](#the-quad-reply-test)) |
 
+- A register that a read changes is not read: a receive FIFO (SPI, UART, USB, the MSI controller's) or an
+  interrupt status that clears (USB, RTC). `rd` and `dev-srd` then answer `0xDEADBEEF`, as for an address
+  outside the image and the registers.
 - A file request while the slave is not answering fails with status 3 (`the slave is not answering`), not
   1 (refused volume): restart the unit.
 - `continue-os` refuses during an install or OS write, and before the boot menu is up.
 - `dev-key` cannot answer an install's list of parts or the approval screen, which read the unit's own
-  keys. A key a computer sends never starts the factory reset and never changes Protected writes; what else
-  erases still waits for its key to be held on the unit.
+  keys. A key a computer sends never starts the factory reset, the volume calibration's reset, an OS
+  file's Install or Remove, or the developer menu's Write /os.ldr, and never changes Protected writes; what
+  else erases still waits for its key to be held. To write an OS from a computer, use the host link's OS
+  write.
 
 The requests' payload is an opcode byte and its little-endian arguments in frames of id `0x7D`, framed as
 [above](#framing); the reply's payload starts with a status byte: 0 ok, 1 refused (developer mode off, or

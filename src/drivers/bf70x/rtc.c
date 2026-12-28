@@ -66,11 +66,14 @@ int wb_rtc_held_start(struct wb_rtc *r, const struct wb_time *t)
 	rc = idle(r, t);
 	if (rc != WB_RTC_OK)
 		return rc;
-	/* S-13a.071: CAL from this read */
-	init = wb_mmr_read32(RTC0_INIT);
-	wb_mmr_write32(RTC0_INIT, init & RTC_INIT_CAL_MASK);
 	wb_mmr_write32(RTC0_IEN, 0);
-	(void)idle(r, t);
+	/* S-13a.071: CAL from this read; an RTC that runs as wanted already
+	 * needs no write, nor the edge that ends one */
+	init = wb_mmr_read32(RTC0_INIT);
+	if ((init & (RTC_INIT_PWDN | RTC_INIT_RDEN)) != 0u) {
+		wb_mmr_write32(RTC0_INIT, init & RTC_INIT_CAL_MASK);
+		(void)idle(r, t);
+	}
 	r->t = t;
 	return WB_RTC_OK;
 }

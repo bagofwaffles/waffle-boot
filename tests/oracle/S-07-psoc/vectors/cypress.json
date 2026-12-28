@@ -272,8 +272,13 @@
   },
   {
    "cyacd": "2E1230690000\r\n:000000000805101B26313C47529D\r\n",
-   "bad": 0,
-   "why": "a wrong line check is not a bad file: the run fails at verify row"
+   "bad": 1,
+   "why": "a wrong line check"
+  },
+  {
+   "cyacd": "2E1230690000\r\n:000000000805101B26313C47529C\r\n:00000100082A35404B56616C7773\r\n:00000200084F5A65707B86919C4B\r\n",
+   "bad": 1,
+   "why": "a wrong line check on the last row alone"
   },
   {
    "cyacd": "2E12306900\r\n:000000000805101B26313C47529C\r\n",

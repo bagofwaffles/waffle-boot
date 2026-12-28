@@ -233,6 +233,10 @@ void s01_stream_feed(struct s01_stream *s, const uint8_t *p, size_t n)
 				break;
 			}
 			s05_ldr_decode(s->hdr, &b);
+			if (s05_ignored_final(b.flags)) {
+				s->bad = true;
+				break;
+			}
 			block(s, &b);
 			/* data and IGNORE blocks carry their payload */
 			s->skip = (b.flags & S05_FLAG_FILL) ? 0u : b.count;

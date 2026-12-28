@@ -46,7 +46,7 @@ struct s10c_info {
 };
 
 /* The longest info text: every field at its limit, device_id:unknown. As an
- * S-06 payload it is under 249 bytes, and as a TE reply under 288
+ * S-06 payload it is under 249 bytes; a TE reply carries its first 242
  * (S-10c.005). */
 #define S10C_INFO_TEXT_MAX 243u
 

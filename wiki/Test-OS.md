@@ -134,8 +134,8 @@ a window after each byte:
     make installer test-os-mon BOOT_TIMING=1 BOOT_TIMING_WINDOW_US=5 BUILD=build/timing
 
 The report adds when PA6 rose after each byte, in eight steps of the window. Rises only in the first step,
-or none, mean the settle time can go. It also counts the slot reads at 50 MHz that were retried; one that
-then read good means 50 MHz is marginal on that unit.
+or none, mean the settle time can go. It also counts the slot reads at 33 MHz that were retried; one that
+then read good means 33 MHz is marginal on that unit.
 
 ## The slave's stream by the controller's flow control
 

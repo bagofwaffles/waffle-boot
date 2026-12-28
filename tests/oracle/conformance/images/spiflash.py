@@ -517,7 +517,8 @@ def write_metadata_record(fl, record, profile='conforming'):
 
 def metadata_restore(fl, profile='conforming'):
     """The boot-time restore (S-02.065). conforming: when the mirror is valid and differs from the record
-    at 0xC000, rewrite that sector from the mirror and read it back. factory: nothing.
+    at 0xC000, read both again (the sector a page at a time) and stop with nothing erased when two reads
+    differ, then rewrite that sector from the mirror and read it back. factory: nothing.
     Returns 'none', 'restored', or 'failed'."""
     if profile == 'factory':
         return 'none'
@@ -527,6 +528,9 @@ def metadata_restore(fl, profile='conforming'):
     sector = bytearray(fl.read(METADATA_OFF, SECTOR))
     if bytes(sector[:METADATA_SIZE]) == m:
         return 'none'
+    if mirror_decode(fl.read(MIRROR_OFF, MIRROR_LEN)) != m or \
+       any([fl.read(METADATA_OFF + p, PAGE) != bytes(sector[p:p + PAGE]) for p in range(0, SECTOR, PAGE)]):
+        return 'failed'                   # nothing erased
     sector[:METADATA_SIZE] = m
     if not (_ok(fl.erase(METADATA_OFF)) and _program_sector(fl, METADATA_OFF, sector)):
         return 'failed'

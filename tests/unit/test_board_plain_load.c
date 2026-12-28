@@ -526,6 +526,11 @@ static void lb_select(void *c, bool on)
 			}
 			loop_top();
 			sv.st = SV_LISTEN;
+			cost_us = 0;
+			if (s09_slave_work(&sl)) {
+				sv.st = SV_EXEC;
+				sv.busy_until = sim.now + 20u + (uint32_t)cost_us;
+			}
 			if (sv.hold_now && !s06_time_reached(sim.now, held)) {
 				/* a driver whose reply ends 1 s after the last
 				 * word, whatever PB15 says */

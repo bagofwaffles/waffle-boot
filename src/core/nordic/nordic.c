@@ -507,6 +507,27 @@ fail:
 	return false;
 }
 
+bool s08_send_image(struct s08_nordic *n, const uint8_t *image, uint32_t len,
+		    const uint16_t version[4], uint8_t type, uint32_t product)
+{
+	struct s08_failure last = { S08_AT_NONE, S08_REPLY_NONE, 0, 0 };
+
+	for (unsigned t = 1;; t++) {
+		if (s08_transfer(n, image, len, version, type, product))
+			return true;
+		if (!s08_after_prepare(&n->failure)) {
+			/* no longer in DFU: what the last prepare left stands */
+			if (t > 1u)
+				n->failure = last;
+			return false;
+		}
+		if (t == S08_SEND_TRIES)
+			return false;
+		last = n->failure;
+		log_ev(n, S08_LOG_TRANSFER_AGAIN, 0, 0, t + 1u);
+	}
+}
+
 bool s08_run_start(struct s08_nordic *n, bool nordic_image, uint8_t *buf,
 		   size_t max, long *info_len)
 {

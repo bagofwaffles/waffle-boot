@@ -24,7 +24,7 @@ static int flash_read(void *ctx, uint32_t off, uint8_t *buf, uint32_t len)
 
 static struct opxy_stream_read last_stream_read;
 
-/* S-13b.011: a slot's stream, read at 50 MHz for the slave's boot, its data
+/* S-13b.011: a slot's stream, read at 33 MHz for the slave's boot, its data
  * moved by DMA9 (S-13b.080). A read that fails, or whose CRC fails, is read
  * again at the usual rate by the core (s02_image_read(), s02_image_check()).
  * DMA9_XMOD, which carries S-01.006's handshake, is put back as it was. */

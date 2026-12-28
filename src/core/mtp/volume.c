@@ -295,26 +295,27 @@ static bool first_entry(struct s10b_store *st, struct s09_dirent *d)
 
 /*
  * A file, or a folder with everything in it, whatever the listing shows
- * (S-10b.082). st->path is always a folder in the walk: go into its first
- * entry, or with none left remove it and step back up. One path buffer,
- * no recursion.
+ * (S-10b.082). The unlink comes first: it takes a file, or a link and never
+ * its target (S-12.059), and leaves a folder with EISDIR. st->path is always
+ * a folder in the walk: go into its first entry, or with none left remove it
+ * and step back up. One path buffer, no recursion.
  */
 static enum s10b_result vol_remove(void *ctx, const char *path)
 {
 	struct s10b_store *st = ctx;
 	struct s09_dirent d;
-	struct s09_stat s;
+	enum s10b_result rc;
 	size_t root;
 	uint32_t steps = 0;
 
 	if (!to_volume(st->path, path))
 		return S10B_V_FAIL;
 	st->f->made_len = 0;
-	if (!stat_of(st, st->path, &s))
-		return st->err == S09_ENOENT ? S10B_V_OK : S10B_V_FAIL;
-	if ((s.mode & MODE_FMT) != MODE_DIR)
-		return result(st, path_call(st, S09_UNLINK, 0, 0, st->path,
-					    NULL, 0, NULL));
+	rc = result(st, path_call(st, S09_UNLINK, 0, 0, st->path, NULL, 0, NULL));
+	if (rc == S10B_V_OK || st->err == S09_ENOENT)
+		return S10B_V_OK;
+	if (st->err != S09_EISDIR)
+		return rc;
 	root = strlen(st->path);
 	while (steps++ < REMOVE_STEPS) {
 		size_t n = strlen(st->path);

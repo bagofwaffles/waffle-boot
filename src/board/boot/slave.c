@@ -316,7 +316,8 @@ static OPXY_TESTOS_UNUSED enum s05_fail stage_file(struct opxy_slave *s,
 /*
  * S-09.084: an image the master holds in RAM, pushed in order from offset 0
  * into the staging area; pushed_len is how much of it has come. A write
- * at 0 begins it again.
+ * at 0 begins it again (with no bytes, an init's: nothing has come), and a
+ * release ends it.
  */
 static uint32_t pushed_len;
 
@@ -327,7 +328,8 @@ static int32_t stage_write(void *ctx, uint32_t off, const uint8_t *data, uint32_
 		pushed_len = 0;
 	if (off != pushed_len || n > S03_OS_MAX - off)
 		return -1;
-	memcpy((uint8_t *)(uintptr_t)OPXY_STAGING + off, data, n);
+	if (n != 0u)
+		memcpy((uint8_t *)(uintptr_t)OPXY_STAGING + off, data, n);
 	pushed_len = off + n;
 	return 0;
 }
@@ -335,13 +337,13 @@ static int32_t stage_write(void *ctx, uint32_t off, const uint8_t *data, uint32_
 /* S-09.084: the pushed copy, whole and of the release's length and CRC-32
  * (S-03.044's rule: the peripheral's first, the software's when it
  * differs), then S-05.024's check. Nothing of the eMMC is read. */
-static enum s05_fail stage_pushed(struct opxy_slave *s, uint32_t len, uint32_t crc,
-				  uint32_t *length)
+static enum s05_fail stage_pushed(struct opxy_slave *s, uint32_t pushed, uint32_t len,
+				  uint32_t crc, uint32_t *length)
 {
 	const uint8_t *staging = (const uint8_t *)(uintptr_t)OPXY_STAGING;
 
 	*length = 0;
-	if (pushed_len != len)
+	if (pushed != len)
 		return S05_FAIL_NO_OS;
 	if ((s->st.emmc.crc32_fast == NULL || s->st.emmc.crc32_fast(0u, staging, len) != crc) &&
 	    s->st.emmc.crc32(0u, staging, len) != crc)
@@ -361,12 +363,17 @@ static enum s05_fail stage_pushed(struct opxy_slave *s, uint32_t len, uint32_t c
 static uint32_t os_status(void *ctx, uint32_t len, uint32_t crc)
 {
 	struct opxy_slave *s = slave_of(ctx);
+#if !defined(OPXY_TEST_OS)
+	/* judged here or loaded over: it counts for this release alone */
+	const uint32_t pushed = pushed_len;
 
+	pushed_len = 0;
+#endif
 	(void)len;	/* the test OS stages nothing */
 	(void)crc;
 	s->staged = OPXY_TESTOS_OR(S05_FAIL_NO_OS,
-				   len != 0u && pushed_len != 0u ?
-					stage_pushed(s, len, crc, &s->staged_len) :	/* S-09.084 */
+				   len != 0u && pushed != 0u ?
+					stage_pushed(s, pushed, len, crc, &s->staged_len) :	/* S-09.084 */
 				   !opxy_storage_features(&s->st) ? S05_FAIL_SELECT :
 				   len != 0u ? stage_file(s, len, crc, &s->staged_len) :
 					       stage_os(s, &s->staged_len));
@@ -729,6 +736,10 @@ static uint8_t serve_until_release(void *ctx)
 			continue;
 		}
 #endif
+		/* S-09.060: a read's next piece, now that the last one's reply
+		 * has gone; PB2 follows before the next request is waited for */
+		if (s09_slave_work(&s->server))
+			continue;
 		/* PB15 has just read high: no session is under way. S-09.070:
 		 * the next request comes in the link's mode, its first part
 		 * the header (S-13b.083) */

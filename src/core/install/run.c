@@ -89,6 +89,7 @@ static enum s11_run_end run(const struct s11_run_ops *ops,
 	 * does (S-11.065, S-11.080). */
 	if (step == S11_STEP_DONE) {
 		if (!cfg->content_only) {
+			ops->flush(ops->ctx);		/* S-11.064 item 0 */
 			/* S-11.064: the package version only with the OS
 			 * this run installed; S-11.038: without a version
 			 * file, the state only.
@@ -102,8 +103,10 @@ static enum s11_run_end run(const struct s11_run_ops *ops,
 		(void)ops->record_write(ops->ctx, 0);
 		res->end = nothing ? S11_RUN_NOTHING_TO_DO : S11_RUN_DONE;
 	} else {
-		if (!cfg->content_only)
+		if (!cfg->content_only) {
+			ops->flush(ops->ctx);		/* S-11.064 item 0 */
 			(void)ops->meta_state(ops->ctx, 0);
+		}
 		res->end = S11_RUN_FAILED;
 	}
 	/* S-11.064 item 3; no exit after a failed application transfer
@@ -211,6 +214,12 @@ static enum s11_result protected_step(const struct s11_step_env *env,
 	return failed(ops, S11_FAILURE, step == S11_STEP_BOOTLOADER);
 }
 
+/* S-11.071: before a Nordic or the PSoC step's image check. */
+static bool powered(const struct s11_step_ops *ops, unsigned step)
+{
+	return ops->power == NULL || ops->power(ops->ctx, step);
+}
+
 enum s11_result s11_step_result(unsigned step, const struct s11_step_env *env,
 				const struct s11_step_ops *ops)
 {
@@ -245,6 +254,8 @@ enum s11_result s11_step_result(unsigned step, const struct s11_step_env *env,
 			return S11_ALREADY;
 		if (unselected(env, step))
 			return S11_SKIPPED;	/* S-11.096: no exchange */
+		if (!powered(ops, step))
+			return S11_FAILURE;
 		/* S-11.069 items 4-6: the image's check, then the step's own
 		 * DFU-mode queries (S-08.042), both inside the send; the
 		 * run-start answer decides nothing here */
@@ -263,6 +274,8 @@ enum s11_result s11_step_result(unsigned step, const struct s11_step_env *env,
 			return S11_ALREADY;
 		if (unselected(env, step))
 			return S11_SKIPPED;	/* S-11.096: no slot query */
+		if (!powered(ops, step))
+			return S11_FAILURE;
 		slot = ops->nordic_boot_slot(ops->ctx);	/* S-16.124 */
 		if (slot != 0 && slot != 1)
 			return S11_FAILURE;
@@ -284,6 +297,8 @@ enum s11_result s11_step_result(unsigned step, const struct s11_step_env *env,
 			return S11_ALREADY;
 		if (unselected(env, step))
 			return S11_SKIPPED;	/* S-11.096: no exchange */
+		if (!powered(ops, step))
+			return S11_FAILURE;
 		return ops->psoc_program(ops->ctx) ? S11_OK :
 						     failed(ops, S11_FAILURE, false);
 	case S11_STEP_RESERVED:		/* S-11.057: nothing is looked for */

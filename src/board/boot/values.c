@@ -193,16 +193,16 @@ const struct wb_spi_config opxy_spi_flash = {
 	SPI_CTL_MSTR | SPI_CTL_CPOL | SPI_CTL_CPHA | SPI_CTL_SIZE8, 3u, 0u, 1u,
 };
 
-/* S-13b.020, .021: BAUD 2 is SCLK0 / 3 = 33.3 MHz. */
+/* S-13b.020, .021: BAUD 5 is SCLK0 / 6 = 16.7 MHz, for the whole stream. */
 const struct wb_spi_config opxy_spi_boot_link = {
-	SPI_CTL_MSTR | SPI_CTL_CPHA | SPI_CTL_SIZE8, 2u, 0u, 3u,
+	SPI_CTL_MSTR | SPI_CTL_CPHA | SPI_CTL_SIZE8, 5u, 0u, 3u,
 };
 
 #if OPXY_BOOT_LINK_FC
 /* S-13b.022: the same link with the controller's ready input on PA6, low
  * for ready, holding off each byte of the stream. */
 const struct wb_spi_config opxy_spi_boot_link_fc = {
-	SPI_CTL_MSTR | SPI_CTL_CPHA | SPI_CTL_SIZE8 | SPI_CTL_FCEN, 2u, 0u, 3u,
+	SPI_CTL_MSTR | SPI_CTL_CPHA | SPI_CTL_SIZE8 | SPI_CTL_FCEN, 5u, 0u, 3u,
 };
 #endif
 
@@ -233,15 +233,20 @@ const struct wb_msi_config opxy_msi = {
 	.cmd1_timeout_us = 1500000u,
 	.busy_timeout_us = 2000000u,
 	.xfer_timeout_us = 1000000u,	/* per command, or per block of data */
-	/* SPEC-Q: how long a flush takes on this eMMC. The bound
+	/* SPEC-Q: how long a flush and an erase take on this eMMC. The bound
 	 * keeps one try inside a request's T_EXEC (S-09.060, 10 s here): DAT0
-	 * here, then the busy wait's DAT0 and CMD13. A longer flush fails its
-	 * try, and S-03.010's next try finds the eMMC further along. */
+	 * here, then CMD13's 2 s, after the 1.5 s an earlier failure may take.
+	 * A longer one fails its try, and S-03.010's next try finds the eMMC
+	 * further along. */
 	.flush_timeout_us = 6000000u,
+	/* EXT_CSD states a switch's time in one byte of 10 ms: 2.55 s at most. */
+	.switch_timeout_us = 3000000u,
 	/* S-13b.057: a multi-block data phase, whole. One transfer then ends
 	 * inside a request's T_EXEC (S-09.060, 10 s) with 2 s to spare: a
 	 * write, plain or reliable, 4 s of data, DAT0 2 s, CMD13 2 s = 8 s; a
-	 * read 4 s and DAT0 2 s = 6 s. 128 sectors in 4 s is 16 KiB/s. */
+	 * read 4 s and DAT0 2 s = 6 s, and 8 s when it fails (CMD13's 2 s).
+	 * What the eMMC still needs then it gets once, 1.5 s, before the next
+	 * command. 128 sectors in 4 s is 16 KiB/s. */
 	.xfer_total_us = 4000000u,
 };
 
@@ -249,7 +254,8 @@ const struct wb_msi_config opxy_msi = {
  * S-09.018: the bring-up's own waits, shorter, so that both tries end
  * within 5 s of the stream. One try waits at most CMD1's 1.05 s, seven
  * DAT0 or CMD13 waits (the identification clock, CMD7, then Switch(183)
- * and Switch(185) with their CMD13s, the clock raise) and two CMD8
+ * and Switch(185) with their CMD13s, the clock raise; the first try's
+ * identification clock waits for nothing, no clock running) and two CMD8
  * transfers: 1.05 + 7 * 0.25 + 2 * 0.1 = 3.0 s. The clock's raise to 25 MHz
  * after CMD7 waits on DAT0 straight after CMD7's own wait, with no command
  * between, so it ends at its first read and adds nothing. The controller ends every
@@ -276,6 +282,7 @@ const struct wb_msi_config opxy_msi_1f = {
 	.busy_timeout_us = 2000000u,
 	.xfer_timeout_us = 1000000u,
 	.flush_timeout_us = 6000000u,
+	.switch_timeout_us = 3000000u,
 	.xfer_total_us = 4000000u,
 	.emmc_width = 4u,
 };

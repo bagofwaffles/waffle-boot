@@ -275,13 +275,14 @@ def main():
     rows = []
     for r in tsv('steps.tsv'):
         c = json.loads(r['conditions'])
-        rows.append('{ %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d }'
+        rows.append('{ %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d }'
                     % (step_no[r['step']], c.get('content_dir', 0), c.get('files', 0), c.get('move_fails', 0),
                        c.get('present', 0), c.get('present0', 0), c.get('present1', 0), c.get('option', 0),
                        c.get('write_ok', 1), rel_no[c.get('rel', 'newer')], c.get('forced', 0), c.get('dev', 0),
                        c.get('in_dfu', 1), c.get('slot', 0), result_code[r['result']],
                        staged_no[c.get('staged', 'ok')], c.get('selected', 1), c.get('switched_on', 1),
-                       start_no[c.get('start', 'ok')], c.get('written_here', 0), c.get('slot_matches', 0)))
+                       start_no[c.get('start', 'ok')], c.get('written_here', 0), c.get('slot_matches', 0),
+                       s11_model.POWER.index(c.get('power', 'ok'))))
     table('s11v_steps', 'struct s11v_step', rows)
 
     # ---- picks.tsv: S-11.096
@@ -404,10 +405,11 @@ def main():
              ' * selected: the step selected on the unit (S-11.096); switched_on: the',
              ' * step is switched on (S-11.073); start: S-02.090\'s start, 0 allowed, 1 refused for verified',
              ' * alone, 2 refused for a bad selected slot; written_here: this power-on\'s bootloader step',
-             ' * wrote the selector read; slot_matches: the selected slot\'s record is the image\'s (S-11.068) */',
+             ' * wrote the selector read; slot_matches: the selected slot\'s record is the image\'s (S-11.068);',
+             ' * power (S-11.071): 0 enough, 1 no external power, 2 the battery not usable, 3 the PSoC silent */',
              'struct s11v_step { unsigned step; int content_dir, files, move_fails, present, present0,',
              '\tpresent1, option, write_ok, rel, forced, dev, in_dfu, slot; unsigned result; int staged;',
-             '\tint selected, switched_on, start, written_here, slot_matches; };',
+             '\tint selected, switched_on, start, written_here, slot_matches, power; };',
              '/* S-11.096: what the selection offers a step; known: the installed version of a Nordic or',
              ' * PSoC step is known (not 0.0.0), rel the package\'s against it */',
              'struct s11v_pick { unsigned step; int content_dir, present, present0, present1, option,',

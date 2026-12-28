@@ -90,7 +90,7 @@ enum s05_refusal s05_check_image(const uint8_t *img, uint32_t len)
 	for (;;) {
 		if (s05_ldr_next(img, len, &off, &b) != 0)
 			return S05_REFUSE_PARSE;
-		if (b.flags & S05_FLAGS_REFUSED)
+		if ((b.flags & S05_FLAGS_REFUSED) || s05_ignored_final(b.flags))
 			return S05_REFUSE_FLAGS;
 		if (dest == S05_ACCEPT && s05_block_has_destination(&b)) {
 			switch (s01_os_destination(b.target, b.count)) {

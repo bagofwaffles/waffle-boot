@@ -357,7 +357,7 @@ $(eval $(call VEC_HEADER,logo_vectors.h,tests/vectors/logo/gen_logo_vectors.py))
 HOST_TEST_CFLAGS += -I$(GEN)
 $(HOST_TESTS): | $(VEC_HEADERS)
 
-check: $(TESTS:tests/unit/%.c=check/%) check/image_tools check/codegen check/front_image check/layering check/mtpcp \
+check: $(TESTS:tests/unit/%.c=check/%) check/image_tools check/codegen check/stack check/front_image check/layering check/mtpcp \
 	check/testos_mon check/hostlink check/wbrecover check/web check/bump_version check/generated check/leak \
 	check/wiki_links check/ui_version check/wblogo
 
@@ -382,6 +382,11 @@ check/image_tools:
 .PHONY: check/codegen
 check/codegen:
 	$(PYTHON) -I -B tests/tools/test_codegen_check.py
+
+# The check of an image's stack (tests/tools/test_stack_check.py).
+.PHONY: check/stack
+check/stack:
+	$(PYTHON) -I -B tests/tools/test_stack_check.py
 
 # The frozen front's build checks (tests/tools/test_front_image.py).
 .PHONY: check/front_image
@@ -658,8 +663,10 @@ $(PACK_STAMP): FORCE
 	@printf '%s\n' '$(PACK_SPOIL)' | cmp -s - $@ || printf '%s\n' '$(PACK_SPOIL)' > $@
 
 $(STREAM): $(IMAGE) $(FRONT_ELF) $(FRONT_OK) $(STUB_ELF) $(PACK_STAMP) tools/mkldr.py tools/elf32.py \
-		$(INIT_STACK) tools/codegen_check.py
+		$(INIT_STACK) tools/codegen_check.py tools/stack_check.py
 	$(PYTHON) -I -B tools/codegen_check.py $(CROSS_OBJDUMP) $(IMAGE) $(STUB_ELF)
+	$(PYTHON) -I -B tools/stack_check.py $(CROSS_OBJDUMP) $(IMAGE) --section .stack
+	$(PYTHON) -I -B tools/stack_check.py $(CROSS_OBJDUMP) $(STUB_ELF) --section .stub_stack
 	$(PYTHON) -I -B tools/mkldr.py $< $@.tmp --front $(FRONT_ELF) --stub $(STUB_ELF) \
 		$(if $(PACK_SPOIL),--spoil)
 	$(PYTHON) -I -B tests/oracle/S-01-boot-chain/check_stack.py $(INIT_STACK)
@@ -757,8 +764,10 @@ $$(TESTOS_$(1)_IMAGE): $$(TESTOS_$(1)_LIB) $(TP_TARGET_LIBS) $$(TESTOS_$(1)_LD)
 		-Wl,--whole-archive $$(TESTOS_$(1)_LIB) -Wl,--no-whole-archive \
 		-Wl,--start-group $(TP_TARGET_LIBS) -lgcc -Wl,--end-group -o $$@
 
-$$(TESTOS_$(1)_STREAM): $$(TESTOS_$(1)_IMAGE) tools/mkldr.py tools/elf32.py tools/codegen_check.py
+$$(TESTOS_$(1)_STREAM): $$(TESTOS_$(1)_IMAGE) tools/mkldr.py tools/elf32.py tools/codegen_check.py \
+		tools/stack_check.py
 	$(PYTHON) -I -B tools/codegen_check.py $(CROSS_OBJDUMP) $$<
+	$(PYTHON) -I -B tools/stack_check.py $(CROSS_OBJDUMP) $$< --section .stack
 	$(PYTHON) -I -B tools/mkldr.py $$(TESTOS_$(1)_MKLDR) $$< $$@.tmp
 	$(PYTHON) -I -B tests/oracle/S-01-boot-chain/check_stream.py os $$@.tmp
 	@mv $$@.tmp $$@

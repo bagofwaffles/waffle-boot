@@ -32,7 +32,7 @@ struct node {
 struct tree {
 	struct node n[96];
 	size_t count;
-	int move_fails, remove_fails;
+	int move_fails, remove_fails, remove_lies;
 	unsigned moves, failed_removes;
 };
 
@@ -162,7 +162,10 @@ static bool t_remove(void *ctx, const char *path)
 		T.failed_removes++;
 		return false;
 	}
-	drop(path);
+	if (T.remove_lies == 0)
+		drop(path);
+	else
+		T.failed_removes++;
 	return true;
 }
 
@@ -300,6 +303,74 @@ static void test_removal_fails(void)
 		CHECK(r == S11_OK && staged_installed(v->staged),
 		      "%s: every staged file installed, OK (%d)", v->name, (int)r);
 	}
+}
+
+/* A removal reported done that left its entry (a name the volume cannot
+ * find, S-12.059) is stepped over once: the step goes on. */
+static void test_removal_lies(void)
+{
+	size_t entries = 0;
+	enum s11_result r;
+
+	memset(&T, 0, sizeof(T));
+	add_file("content/dlc/p/m", (const uint8_t *)"m", 1);
+	add_file("content/a", (const uint8_t *)"a", 1);
+	add_file("content/b/c", (const uint8_t *)"c", 1);
+	add_file("content/z", (const uint8_t *)"z", 1);
+	add_file("upgrade/firmware/blackfin/content/n", (const uint8_t *)"n", 1);
+	T.remove_lies = 1;
+	r = s11_install_content(&wb_device_opxy, &fs, false);
+	for (size_t i = 0; i < T.count; i++)
+		entries += strncmp(T.n[i].path, "content/", 8) == 0 && !T.n[i].dir;
+	CHECK(r == S11_OK && T.failed_removes == 3 && entries == 5u,
+	      "each entry tried once: %d, %u tries, %zu files", (int)r,
+	      (unsigned)T.failed_removes, entries);
+}
+
+/* S-11.031: a member lies at most 16 folders below content/, and the walks,
+ * which take stack for each, go no deeper whatever the staging area holds. */
+static void test_depth(void)
+{
+	static const uint8_t x[1] = { 'x' };
+	char name[S11_PATH_MAX] = "firmware/blackfin/content";
+	char path[S11_PATH_MAX + 16];
+
+	for (unsigned d = 1; d <= S11_CONTENT_DEPTH + 1u; d++) {
+		strcat(name, "/d");
+		snprintf(path, sizeof path, "%s/", name);
+		CHECK(s11_member_name_ok(path) == (d <= S11_CONTENT_DEPTH), "folder at %u", d);
+		snprintf(path, sizeof path, "%s/f", name);
+		CHECK(s11_member_name_ok(path) == (d <= S11_CONTENT_DEPTH), "file at %u", d);
+		if (d < S11_CONTENT_DEPTH)
+			continue;
+		memset(&T, 0, sizeof(T));
+		snprintf(path, sizeof path, "upgrade/%s/partial_upgrade", name);
+		add_file(path, x, 1);
+		CHECK(s11_content_partial(&fs) == (d == S11_CONTENT_DEPTH), "marker at %u", d);
+		snprintf(path, sizeof path, "upgrade/%s/f", name);
+		add_file(path, x, 1);
+		CHECK((s11_install_content(&wb_device_opxy, &fs, false) == S11_OK) ==
+		      (d == S11_CONTENT_DEPTH) && T.moves == (d == S11_CONTENT_DEPTH ? 1u : 0u),
+		      "installed at %u: %u moves", d, T.moves);
+	}
+	CHECK(s11_member_name_ok("firmware/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/f"),
+	      "elsewhere no limit");
+}
+
+/* S-11.039: a pack folder whose manifest's path does not fit is passed over,
+ * and the next one's is still found. */
+static void test_long_pack(void)
+{
+	static const char json[] = "{\"name\":\"second\"}";
+	char path[S11_PATH_MAX], name[32];
+
+	memset(&T, 0, sizeof(T));
+	snprintf(path, sizeof path, "upgrade/firmware/blackfin/content/dlc/%0210d/x", 0);
+	add_file(path, (const uint8_t *)"x", 1);
+	add_file("upgrade/firmware/blackfin/content/dlc/b/manifest.json", (const uint8_t *)json,
+		 sizeof json - 1u);
+	s11_pack_name(&wb_device_opxy, &fs, name, sizeof name);
+	CHECK(strcmp(name, "second") == 0, "pack name: '%s'", name);
 }
 
 /* steps.tsv's content rows (S-11.066); those not selected (S-11.096)
@@ -447,6 +518,9 @@ int main(void)
 	test_content_rows();
 	test_move_failure();
 	test_removal_fails();
+	test_removal_lies();
+	test_depth();
+	test_long_pack();
 	test_pack_names();
 	test_disk();
 	return s11_check_report("test_s11_content");

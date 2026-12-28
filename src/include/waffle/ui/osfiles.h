@@ -13,8 +13,8 @@
 #define S15_OS_DIR "/yaffs2/os"
 /* S-15.203: the places the list holds (S-04.072's places, digits 1 to 7). */
 #define S15_OS_FILES_MAX 7u
-/* A listed file's name, its terminator included; longer names are not
- * listed. */
+/* A listed file's name, its terminator included; longer names are only
+ * counted. */
 #define S15_OS_NAME_MAX 128u
 
 /*
@@ -32,11 +32,11 @@ struct s15_os_files {
 };
 
 void s15_os_files_init(struct s15_os_files *l);
-/* Whether a directory entry's name is an OS file's. */
+/* Whether a directory entry's name is an OS file's that can be listed. */
 bool s15_os_file_name(const char *name);
 /* A directory entry offered: an OS file's name goes into the list in its
  * order, the last one listed then counted in `more` when there is no room;
- * any other name is left out. */
+ * one too long to be listed is counted there, any other name left out. */
 void s15_os_files_offer(struct s15_os_files *l, const char *name);
 /* Place i taken out (a directory, or a file that could not be read); the
  * ones after it move up. */

@@ -18,6 +18,13 @@
 #define LDR_FILL   0x0100u
 #define LDR_BCODE  0x4u		/* S-01.020 */
 
+/* The stream's end: IGNORE clears FINAL, so the boot ROM reads on past a
+ * block with both (S-05.024). */
+static bool ends_stream(uint32_t flags)
+{
+	return (flags & (LDR_FINAL | LDR_IGNORE)) == LDR_FINAL;
+}
+
 /* Flash reads go through this buffer, a page at a time. */
 static uint8_t chunk[FR_PAGE];
 static uint8_t descbuf[FR_DESC_MAX];
@@ -247,7 +254,7 @@ static int slot_score(const struct fr_flash *f, const struct fr_mem *mem, unsign
 				return FR_FLASH_IO;
 			off += count;
 		}
-		if (flags & LDR_FINAL) {
+		if (ends_stream(flags)) {
 			sc->complete = true;
 			break;
 		}
@@ -368,7 +375,7 @@ static int desc_vote(const struct fr_flash *f, const struct fr_mem *mem, unsigne
 				break;
 			off += count;
 		}
-		if (flags & LDR_FINAL) {
+		if (ends_stream(flags)) {
 			final = true;
 			break;
 		}
@@ -562,6 +569,8 @@ static int scan(const struct walk *w, enum fr_image_rc *rc, struct fr_desc *d, b
 		flags = code & 0xFFF0u;
 		data = !(flags & LDR_FILL);
 		off += LDR_HDR;
+		if ((flags & LDR_FINAL) && !ends_stream(flags))
+			return FR_FLASH_OK;	/* no image tool writes one */
 		if (data && (uint64_t)off + count > w->n)
 			return FR_FLASH_OK;
 		end = (uint64_t)target + count;
@@ -622,7 +631,7 @@ static int scan(const struct walk *w, enum fr_image_rc *rc, struct fr_desc *d, b
 		}
 		if (data)
 			off += count;
-		if (flags & LDR_FINAL) {
+		if (ends_stream(flags)) {
 			final = target;
 			break;
 		}
@@ -1846,8 +1855,7 @@ bool fr_writer_step(struct fr_writer *w)
 	case FR_WS_LOGO_ERASE:
 		/* The stored logo's header sector, where the image leaves it
 		 * free, so that the new image starts with the front's own logo
-		 * (display/logo.h); class 1, before the record. SPEC-Q: this erase
-		 * has no label yet. */
+		 * (display/logo.h); class 1, before the record (S-02.113). */
 		if (!w_erase(w, FR_LOGO_OFF(w->target)))
 			return stop(w, FR_WR_FLASH);
 		w->state = FR_WS_SETTINGS_ERASE;

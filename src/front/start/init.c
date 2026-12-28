@@ -43,6 +43,8 @@ INIT_DATA uint64_t fr_init_cycles[3];
 			4u << CGU_DIV_SYSSEL_SHIFT | 1u << CGU_DIV_S1SEL_SHIFT | \
 			4u << CGU_DIV_DSEL_SHIFT | 16u << CGU_DIV_OSEL_SHIFT)
 #define CLKOUTSEL_VALUE 1u
+/* CGU_PLLCTL.PLLBPCL: out of bypass. Set alone, a 0 being no request. */
+#define PLLCTL_PLLBPCL  (1u << 1)
 
 /* S-13a.010-.016, the values board/boot/values.c gives the full bootloader. */
 #define DMC_PADCTL0  (DMC_CAL_PUCALEN | DMC_CAL_PDCALEN | DMC_CAL_RTTCALEN)
@@ -76,7 +78,8 @@ static INIT_TEXT uint64_t deadline(uint32_t us)
 	return wb_core_cycles() + (uint64_t)us * FR_CCLK_MHZ;
 }
 
-static INIT_TEXT void poll(uint32_t addr, uint32_t mask, uint32_t value)
+/* False when the bound ran out first. */
+static INIT_TEXT bool poll(uint32_t addr, uint32_t mask, uint32_t value)
 {
 	const uint64_t end = deadline(WAIT_US);
 
@@ -84,16 +87,18 @@ static INIT_TEXT void poll(uint32_t addr, uint32_t mask, uint32_t value)
 		const bool late = wb_core_cycles() >= end;
 
 		if ((wb_mmr_read32(addr) & mask) == value)
-			return;
+			return true;
 		if (late)
-			stop();
+			return false;
 	}
 }
 
-static INIT_TEXT void cgu_wait(void)
+/* The PLL on and locked and the clocks aligned; with bypass CGU_STAT_PLLBP,
+ * out of bypass too. */
+static INIT_TEXT bool cgu_wait(uint32_t bypass)
 {
-	poll(CGU0_STAT, CGU_STAT_PLLEN | CGU_STAT_PLLBP | CGU_STAT_PLOCK |
-		     CGU_STAT_CLKSALGN, CGU_STAT_PLLEN | CGU_STAT_PLOCK);
+	return poll(CGU0_STAT, CGU_STAT_PLLEN | CGU_STAT_PLOCK | CGU_STAT_CLKSALGN | bypass,
+		    CGU_STAT_PLLEN | CGU_STAT_PLOCK);
 }
 
 /* wb_cgu_init()'s steps with opxy_cgu's values (anomaly 19000051: the DLL
@@ -104,19 +109,23 @@ static INIT_TEXT void clocks(void)
 
 	wb_mmr_write32(WB_DMC0_PHY_CTL0,
 		       wb_mmr_read32(WB_DMC0_PHY_CTL0) | WB_DMC_PHY_RESETDLL);
-	stat = wb_mmr_read32(CGU0_STAT);
-	if ((stat & CGU_STAT_PLLEN) == 0u || (stat & CGU_STAT_PLLBP) != 0u)
+	/* S-13a.008: a PLL in bypass here is asked out of it and is no reason
+	 * to stop; what counts is the wait after the last CGU write. */
+	if (wb_mmr_read32(CGU0_STAT) & CGU_STAT_PLLBP) {
+		wb_mmr_write32(CGU0_PLLCTL, PLLCTL_PLLBPCL);
+		(void)cgu_wait(CGU_STAT_PLLBP);
+	}
+	if (!cgu_wait(0u))
 		stop();
-	cgu_wait();
 	if ((wb_mmr_read32(CGU0_CTL) & (CGU_CTL_MSEL_MASK | CGU_CTL_DF)) !=
 	    CGU_CTL_VALUE) {
 		wb_mmr_write32(CGU0_DIV, CGU_DIV_VALUE);
 		wb_mmr_write32(CGU0_CTL, CGU_CTL_VALUE);
 	} else if ((wb_mmr_read32(CGU0_DIV) & CGU_DIV_FIELDS) != CGU_DIV_VALUE) {
-		cgu_wait();
 		wb_mmr_write32(CGU0_DIV, CGU_DIV_VALUE | CGU_DIV_UPDT);
 	}
-	cgu_wait();
+	if (!cgu_wait(CGU_STAT_PLLBP))
+		stop();
 	wb_mmr_write32(CGU0_CLKOUTSEL, CLKOUTSEL_VALUE);
 	stat = wb_mmr_read32(CGU0_STAT);
 	if (stat & CGU_STAT_ERRORS)
@@ -151,7 +160,8 @@ static INIT_TEXT void ddr(void)
 	wb_mmr_write32(DMC0_EMR2, 0u);
 	wb_mmr_write32(DMC0_CTL, DMC_CTL_VAL | DMC_CTL_INIT);
 	wb_mmr_sync();
-	poll(DMC0_STAT, DMC_STAT_INITDONE, DMC_STAT_INITDONE);
+	if (!poll(DMC0_STAT, DMC_STAT_INITDONE, DMC_STAT_INITDONE))
+		stop();
 }
 
 /* cppcheck-suppress unusedFunction ; start/entry.S calls it */

@@ -26,12 +26,14 @@
 #include "s06_fake.h"
 #include "support/fake_core.h"
 #include "support/fake_mmr.h"
+#include "waffle/drivers/bf70x/usb.h"
 #include "waffle/boot/device.h"
 #include "waffle/board/boot.h"
 #include "waffle/board/emmc_bridge.h"
 #include "waffle/link/frame.h"
 #include "waffle/bridge/slave.h"
 #include "waffle/install/run.h"
+#include "waffle/util/bytes.h"
 #include "waffle/util/crc.h"
 #include "waffle/install/crypto.h"
 #include "waffle/bridge/slave_files.h"
@@ -41,6 +43,7 @@
 #include "vectors/s11_vectors.h"
 #include "s11_ref.h"
 #include "uECC.h"
+#include "yaffsfs.h"
 
 #define BLOCKS 40u			/* one yaffs2 block is one erase group */
 #define VOL_LEN ((size_t)BLOCKS * 128u * 4096u)
@@ -267,6 +270,8 @@ static void lb_select(void *c, bool on)
 			s09_slave_request(&sl, lb.req, k < lb.req_n ? k : lb.req_n);
 		}
 	}
+	if (!on)
+		(void)s09_slave_work(&sl);
 	lb.sel = on;
 }
 
@@ -577,6 +582,124 @@ static enum s11_result result_of(unsigned which)
 
 /* No stated values (no extraction came before): nothing to check the
  * image against, so nothing is written. */
+static int hl_do(uint8_t call, const char *from, const char *to)
+{
+	const struct hl_ops *o = &m.sv.hl_ops;
+	struct hl_path a, b;
+
+	CHECK_EQ(hl_path_parse((const uint8_t *)from, strlen(from), &a), HL_OK);
+	if (call == HL_REMOVE)
+		return o->remove(o->ctx, &a);
+	CHECK_EQ(hl_path_parse((const uint8_t *)to, strlen(to), &b), HL_OK);
+	return o->rename(o->ctx, &a, &b);
+}
+
+/*
+ * The host link's remove and rename on the volume. S-12.059: a link goes,
+ * whatever its target is, and the target stays. A rename that fails leaves a
+ * file at the new name alone; a directory takes a file's place.
+ */
+static void test_host_files(void)
+{
+	struct yaffs_stat st;
+
+	t_case = "host link files";
+	fresh();
+	opxy_hostlink_start(&m);
+	CHECK(put("/yaffs2/keep/f", (const uint8_t *)"keep", 4));
+	CHECK_EQ(yaffs_symlink("/yaffs2/none", "/yaffs2/dangling"), 0);
+	CHECK_EQ(yaffs_symlink("/yaffs2/keep", "/yaffs2/dir"), 0);
+	CHECK_EQ(hl_do(HL_REMOVE, "/yaffs2/dangling", NULL), HL_OK);
+	CHECK_EQ(hl_do(HL_REMOVE, "/yaffs2/dir", NULL), HL_OK);
+	CHECK_EQ(yaffs_lstat("/yaffs2/dangling", &st), -1);
+	CHECK_EQ(yaffs_lstat("/yaffs2/dir", &st), -1);
+	CHECK_EQ(hl_do(HL_REMOVE, "/yaffs2/dir", NULL), HL_E_NOT_FOUND);
+	CHECK(hl_do(HL_REMOVE, "/yaffs2/keep", NULL) != HL_OK);	/* not empty */
+	CHECK_EQ(yaffs_stat("/yaffs2/keep/f", &st), 0);
+
+	/* nothing to rename: the file at the new name stays */
+	CHECK_EQ(hl_do(HL_RENAME, "/yaffs2/none", "/yaffs2/keep/f"), HL_E_NOT_FOUND);
+	CHECK_EQ(yaffs_stat("/yaffs2/keep/f", &st), 0);
+	CHECK(put("/yaffs2/new", (const uint8_t *)"newer", 5));
+	CHECK_EQ(hl_do(HL_RENAME, "/yaffs2/new", "/yaffs2/keep/f"), HL_OK);
+	CHECK(yaffs_stat("/yaffs2/keep/f", &st) == 0 && st.st_size == 5);
+	CHECK(put("/yaffs2/tree/x", (const uint8_t *)"x", 1));
+	CHECK(hl_do(HL_RENAME, "/yaffs2/tree", "/yaffs2/keep/f") != HL_OK);
+	CHECK(yaffs_stat("/yaffs2/keep/f", &st) == 0 && st.st_size == 5);
+	/* a parent that is a file: the link at the new name stays */
+	CHECK_EQ(yaffs_symlink("/yaffs2/none", "/yaffs2/dangling"), 0);
+	CHECK(hl_do(HL_RENAME, "/yaffs2/keep/f/x", "/yaffs2/dangling") != HL_OK);
+	CHECK_EQ(yaffs_lstat("/yaffs2/dangling", &st), 0);
+	CHECK_EQ(hl_do(HL_REMOVE, "/yaffs2/tree/x", NULL), HL_OK);
+	CHECK_EQ(hl_do(HL_REMOVE, "/yaffs2/tree", NULL), HL_OK);	/* a directory */
+	CHECK_EQ(yaffs_stat("/yaffs2/tree", &st), -1);
+}
+
+/*
+ * S-02.063, S-02.064: a metadata write with the record gone from its sector
+ * takes the bytes it keeps from the mirror, whose two halves are each the
+ * device's record size apart (S-18.030): 0x34 on the OP-XY, 0x28 on the
+ * OP-1F.
+ */
+static void test_meta_from_mirror(void)
+{
+	static const struct wb_device *const devs[] = { &wb_device_opxy, &wb_device_op1f };
+
+	t_case = "metadata from the mirror";
+	for (size_t i = 0; i < 2u; i++) {
+		const uint32_t size = s04_meta_size(devs[i]);
+		uint8_t rec[S04_META_SIZE], mirror[S02_MIRROR_SIZE];
+
+		fresh();
+		m.dev = devs[i];
+		m.flash.meta_size = (uint8_t)size;
+		for (size_t k = 0; k < sizeof rec; k++)
+			rec[k] = (uint8_t)(0x40u + k);
+		wb_put_le32(rec, S04_META_MAGIC);
+		wb_put_le32(rec + 0x24, 0u);
+		s04_meta_read(devs[i], rec, &m.meta);
+		s02_mirror_build_n(rec, size, mirror);
+		memcpy(flash_mem + S02_MIRROR_OFF, mirror, 2u * size);
+		CHECK(opxy_meta_write(&m));
+		CHECK(memcmp(flash_mem + S02_META_OFF, rec, size) == 0);
+
+		/* a mirror with a byte wrong is no record */
+		fresh();
+		m.dev = devs[i];
+		m.flash.meta_size = (uint8_t)size;
+		mirror[size + 5u] ^= 1u;
+		memcpy(flash_mem + S02_MIRROR_OFF, mirror, 2u * size);
+		s04_meta_read(devs[i], rec, &m.meta);
+		CHECK(opxy_meta_write(&m));
+		CHECK(flash_mem[S02_META_OFF + 4u] == 0xFFu);
+	}
+}
+
+/* S-02.064: a first stage that reaches the mirror's sector keeps its bytes:
+ * the write is refused with no erase and no program. */
+static void test_meta_long_first_stage(void)
+{
+	static uint8_t before[S02_FLASH_SIZE];
+	uint8_t rec[S04_META_SIZE] = { 0 };
+
+	t_case = "metadata, a long first stage";
+	fresh();
+	wb_put_le32(rec, S04_META_MAGIC);
+	s04_meta_read(opxy_dev(&m), rec, &m.meta);
+	memcpy(flash_mem + S02_META_OFF, rec, sizeof rec);
+	memset(flash_mem + S02_MIRROR_OFF, 0x3C, 64u);
+	memcpy(before, flash_mem, sizeof before);
+	flash_ops_n = 0;
+	m.fs_n = S02_MIRROR_OFF + 1u;
+	CHECK(!opxy_meta_write(&m));
+	CHECK_EQ(flash_ops_n, 0u);
+	CHECK(memcmp(flash_mem, before, sizeof before) == 0);
+	m.fs_n = S02_MIRROR_OFF;		/* the longest that leaves it free */
+	CHECK(opxy_meta_write(&m));
+	m.fs_n = 0;				/* not read */
+	CHECK(opxy_meta_write(&m));
+}
+
 static void test_no_stated_values(void)
 {
 	t_case = "no stated values";
@@ -1562,6 +1685,13 @@ static struct {
 	uint8_t bits[S07_BITMAP];
 	bool gap;
 	bool host_sent;		/* the host sends during the next one */
+	uint8_t asked;		/* a 0x41's route, until it is answered */
+	unsigned questions;	/* 0x41s seen */
+	bool dead;		/* they get no answer */
+	bool up_at_ask;		/* the first 0x41 finds every key up */
+	bool slow;		/* 200 ms pass in the pass that reads a hold's key */
+	bool turn;		/* a knob turned as the hold's 5 s end */
+	uint64_t down_ms;	/* when the hold's key was read */
 } ks;
 
 /* The board's ms; the selection's 60 s count from its screen or its last
@@ -1572,12 +1702,34 @@ static uint64_t now_ms(void)
 	return wb_time_ms(&m.hw.time);
 }
 
+#define K_M4 0x09u
+
 /* The menus' key hook as held mode sets it when the view is on: the keys
  * go to the view (board/ui/held.c). */
 static void view_hook(void *ctx, uint8_t key, bool down)
 {
 	opxy_menu_tick(ctx);
 	opxy_menu_key(ctx, key, down);
+}
+
+/* What the master sends the PSoC: only the key status request (S-07.034)
+ * is looked at, its answer the keys as they are. */
+static void psoc_write(void *ctx, const uint8_t *data, size_t n)
+{
+	static struct s06_rx rx;
+	size_t i;
+
+	port_write(ctx, data, n);
+	s06_rx_init(&rx, S06_ADDR_PSOC);
+	for (i = 0; i < n; i++) {
+		if (s06_rx_byte(&rx, data[i], crc8) != S06_RX_DELIVER || rx.buf[2] != 0x41u)
+			continue;
+		ks.questions++;
+		if (ks.up_at_ask)
+			memset(ks.bits, 0, sizeof ks.bits);
+		if (!ks.dead)
+			ks.asked = rx.buf[0];
+	}
 }
 
 static size_t psoc_read(void *ctx, uint8_t *buf, size_t max)
@@ -1600,6 +1752,15 @@ static size_t psoc_read(void *ctx, uint8_t *buf, size_t max)
 		ks.asks++;
 		ks.next = 0;
 	}
+	if (ks.asked != 0u) {
+		n = s06_frame_encode((uint8_t)(ks.asked << 4 | ks.asked >> 4), 0, 0x42u,
+				     ks.bits, sizeof ks.bits, crc8, frame);
+		ks.asked = 0;
+		if (n > max)
+			return 0;
+		memcpy(buf, frame, n);
+		return n;
+	}
 	if (ks.host_sent) {
 		/* a host that sends a key bitmap as if from the PSoC, and a
 		 * ping, during the selection: never read (S-10a.049) */
@@ -1611,6 +1772,16 @@ static size_t psoc_read(void *ctx, uint8_t *buf, size_t max)
 		host_sends(s06_route(S06_ADDR_HOST, S06_ADDR_MASTER), 91, 0x01,
 			   &ping, 1);
 	}
+	if (ks.turn && ks.down_ms != 0u && now_ms() >= ks.down_ms + 5000u) {
+		static const uint8_t turned[3] = { 1, 0, 2 };
+
+		ks.turn = false;
+		n = s06_frame_encode(0x41u, 99, 0x45u, turned, sizeof turned, crc8, frame);
+		if (n > max)
+			return 0;
+		memcpy(buf, frame, n);
+		return n;
+	}
 	ks.gap = !ks.gap;
 	e = ks.asks <= 4u ? ks.ev[ks.asks - 1u] : NULL;
 	if (!ks.gap || e == NULL || e[ks.next].ms == 0u ||
@@ -1621,6 +1792,12 @@ static size_t psoc_read(void *ctx, uint8_t *buf, size_t max)
 		ks.bits[e->key / 8u] = (uint8_t)(ks.bits[e->key / 8u] | (1u << (e->key % 8u)));
 	else
 		ks.bits[e->key / 8u] = (uint8_t)(ks.bits[e->key / 8u] & ~(1u << (e->key % 8u)));
+	if (e->down && (e->key == K_DIGIT1 || e->key == K_M4)) {
+		if (ks.slow)
+			fake_core_set_cycles(fake_core_peek_cycles() +
+					     200000ull * m.hw.time.cycles_per_us);
+		ks.down_ms = now_ms();
+	}
 	n = s06_frame_encode(0x41u, (uint8_t)ks.next, 0x42u, ks.bits, sizeof ks.bits,
 			     crc8, frame);
 	if (n > max)
@@ -1629,7 +1806,7 @@ static size_t psoc_read(void *ctx, uint8_t *buf, size_t max)
 	return n;
 }
 
-static const struct s06_port_ops psoc_port = { psoc_read, port_room, port_write };
+static const struct s06_port_ops psoc_port = { psoc_read, port_room, psoc_write };
 
 /* The master for a whole install: the host on CDC, the Nordic's link with
  * S-08 on it, S-07 on the scripted PSoC, the run's ops as held mode sets
@@ -1791,6 +1968,11 @@ static const struct kev release_early[] = {
 	{ 500, K_DIGIT7, true }, { 600, K_DIGIT7, false },
 	{ 1000, K_DIGIT1, true }, { 3000, K_DIGIT1, false }, { 0, 0, false },
 };
+/* key 1 down and no message of its release */
+static const struct kev hold_on[] = {
+	{ 500, K_DIGIT7, true }, { 600, K_DIGIT7, false },
+	{ 1000, K_DIGIT1, true }, { 0, 0, false },
+};
 /* key 1 alone, nothing selected: no hold */
 static const struct kev hold_unselected[] = {
 	{ 1000, K_DIGIT1, true }, { 6500, K_DIGIT1, false }, { 0, 0, false },
@@ -1828,11 +2010,15 @@ static const struct kev bl_then_8[] = {
 /* Through the view: the number key 7 as it is, then Select (M4) held on
  * Install selected: its sheet and the hold at once, 5 s installs
  * (S-15.222). */
-#define K_M4 0x09u
 #define K_KNOB1 0x0Au
 static const struct kev view_hold_5s[] = {
 	{ 500, K_DIGIT7, true }, { 600, K_DIGIT7, false },
 	{ 1000, K_M4, true }, { 6500, K_M4, false }, { 0, 0, false },
+};
+/* M4 down and no message of its release */
+static const struct kev view_hold_on[] = {
+	{ 500, K_DIGIT7, true }, { 600, K_DIGIT7, false },
+	{ 1000, K_M4, true }, { 0, 0, false },
 };
 /* the same with knob 1's click held */
 static const struct kev view_click_5s[] = {
@@ -1882,6 +2068,7 @@ static void test_whole_hold(void)
 	CHECK_EQ(opxy_steps_off(), 0u);		/* S-11.073: none */
 	whole_setup();
 	ks.ev[0] = hold_5s;
+	ks.slow = true;
 	memcpy(flash_before, flash_mem, sizeof flash_before);
 	flash_fs_ops = 0;
 	whole_install(true, false, &res);
@@ -1895,9 +2082,13 @@ static void test_whole_hold(void)
 	CHECK_EQ(lb.quad_sends, 0u);
 	CHECK(slot1_holds_image() && first_stage_untouched());
 	CHECK_EQ(flash_fs_ops, 0u);
-	/* installing when its hold reached 5 s, not before */
+	/* installing when its hold reached 5 s, not before, the keys asked
+	 * for once (S-15.116) */
 	CHECK(ks.end_ms[0] - ks.start_ms[0] >= 6000u &&
 	      ks.end_ms[0] - ks.start_ms[0] < 6500u);
+	CHECK_EQ(ks.questions, 1u);
+	/* from the read of the key, however late in its pass */
+	CHECK(ks.end_ms[0] - ks.down_ms >= 5000u);
 	CHECK(cdc_has("1 Install selected  Nothing selected"));
 	/* the coprocessors' versions not reported: the package's alone */
 	CHECK(cdc_has("4 BLE  1234.0.0  No") &&
@@ -1991,6 +2182,31 @@ static void test_whole_release_timeout(void)
 	whole_end();
 }
 
+/* S-15.116: at the hold's 5 s the PSoC is asked for the keys: a release
+ * whose message was lost ends the hold, and so does no answer; the 60 s run
+ * out from there. */
+static void test_whole_release_lost(void)
+{
+	struct s11_install_result res;
+
+	for (unsigned dead = 0; dead < 2u; dead++) {
+		t_case = dead ? "whole: keys not answered" : "whole: release lost";
+		whole_setup();
+		ks.ev[0] = hold_on;
+		ks.up_at_ask = dead == 0u;
+		ks.dead = dead != 0u;
+		memcpy(flash_before, flash_mem, sizeof flash_before);
+		whole_install(true, false, &res);
+		CHECK_EQ(ks.asks, 1u);
+		CHECK(ks.questions >= 1u);
+		CHECK(ks.end_ms[0] - ks.start_ms[0] >= 65900u &&
+		      ks.end_ms[0] - ks.start_ms[0] < 67000u);
+		CHECK(cdc_has("install: canceled after 60 s, steps selected 0x04"));
+		canceled(&res, true);
+		whole_end();
+	}
+}
+
 /*
  * The selection through the boot menu's view: the M keys and the knobs'
  * clicks reach it only as the digits the view sends, the number keys as
@@ -2032,6 +2248,19 @@ static void test_whole_view(void)
 	CHECK_EQ(res.selected, S11_STEP_BIT(S11_STEP_BOOTLOADER));
 	CHECK(ks.end_ms[0] - ks.start_ms[0] >= 6000u &&
 	      ks.end_ms[0] - ks.start_ms[0] < 6500u);
+	whole_end();
+
+	t_case = "whole: through the view, a knob turned at the end";
+	whole_setup();
+	m.sv.view_on = true;
+	m.psoc_ops.key_event = view_hook;
+	ks.ev[0] = view_hold_on;
+	ks.turn = true;
+	memcpy(flash_before, flash_mem, sizeof flash_before);
+	whole_install(true, false, &res);
+	CHECK(!ks.turn);
+	CHECK(cdc_has("install: canceled after 60 s, steps selected 0x04"));
+	canceled(&res, true);
 	whole_end();
 
 	t_case = "whole: through the view, nothing picked";
@@ -2399,11 +2628,161 @@ static void test_whole_host_and_again(void)
 	whole_end();
 }
 
+/*
+ * A PSoC that answers the battery and the supply requests with bytes the
+ * test sets, or nothing, and nothing else.
+ */
+static struct {
+	uint8_t batt[7], supply[2];
+	bool dead;
+	unsigned asked;			/* requests seen */
+	uint8_t out[S06_MAX_WIRE];
+	size_t out_n;
+} pw;
+
+static void power_write(void *ctx, const uint8_t *data, size_t n)
+{
+	static struct s06_rx rx;
+
+	port_write(ctx, data, n);
+	s06_rx_init(&rx, S06_ADDR_PSOC);
+	for (size_t i = 0; i < n; i++) {
+		if (s06_rx_byte(&rx, data[i], crc8) != S06_RX_DELIVER ||
+		    (rx.buf[2] != 0x36u && rx.buf[2] != 0x33u))
+			continue;
+		pw.asked++;
+		if (pw.dead)
+			continue;
+		pw.out_n = rx.buf[2] == 0x36u ?
+			s06_frame_encode(s06_swap_route(rx.buf[0]), 0, 0x37u, pw.batt,
+					 sizeof pw.batt, crc8, pw.out) :
+			s06_frame_encode(s06_swap_route(rx.buf[0]), 0, 0x35u, pw.supply,
+					 sizeof pw.supply, crc8, pw.out);
+	}
+}
+
+static size_t power_read(void *ctx, uint8_t *buf, size_t max)
+{
+	const size_t n = pw.out_n <= max ? pw.out_n : 0u;
+
+	(void)ctx;
+	memcpy(buf, pw.out, n);
+	pw.out_n -= n;
+	return n;
+}
+
+static const struct s06_port_ops power_port = { power_read, port_room, power_write };
+
+static void power_setup(uint8_t charge, uint16_t mv, uint8_t st, uint8_t n, bool cable)
+{
+	whole_setup();
+	m.link[S06_LINK_PSOC].ops = &power_port;
+	memset(&pw, 0, sizeof pw);
+	pw.batt[1] = charge;
+	pw.batt[0] = 0x01u;			/* present */
+	pw.batt[5] = (uint8_t)(mv >> 8);
+	pw.batt[6] = (uint8_t)mv;
+	pw.supply[0] = st;
+	pw.supply[1] = n;
+	CHECK(wb_usb_attach() == WB_USB_OK);
+	fake_mmr_set(USB0_DEV_CTL, cable ? USB_DEV_CTL_SESSION : 0u);
+	m.psoc.greeted = true;
+	opxy_install_begin(&m, false, S11_SIG_VALID, false, 0xFFu);
+	cdc_n = 0;
+	wire_n = 0;
+}
+
+/*
+ * S-11.071: a Nordic or the PSoC step on a battery that is not usable fails
+ * with nothing sent, and the PSoC's step also without external power; its
+ * row says why. A PSoC that answers nothing is not asked for more: the
+ * install may be its repair.
+ */
+static void test_step_power(void)
+{
+	static const char cyacd[] = "2E1230690000\r\n:0000050003AABBCCC7\r\n";
+	static const struct {
+		const char *name;
+		uint8_t charge;
+		uint16_t mv;
+		uint8_t st, n;
+		bool cable, nordic, psoc;
+	} k[] = {
+		{ "power: battery and cable", 50, 3900, 0, 50, true, true, true },
+		{ "power: 5 %", 5, 3900, 0, 50, true, false, false },
+		{ "power: 3500 mV", 50, 3500, 0, 50, true, false, false },
+		{ "power: no cable", 50, 3900, 0, 50, false, true, false },
+		{ "power: 100 mA", 50, 3900, 0, 10, true, true, false },
+		{ "power: the unit supplies", 50, 3900, 1, 50, true, true, false },
+	};
+
+	for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+		t_case = k[i].name;
+		power_setup(k[i].charge, k[i].mv, k[i].st, k[i].n, k[i].cable);
+		CHECK(m.sv.step.power(&m, S11_STEP_BLE) == k[i].nordic);
+		CHECK(m.sv.step.power(&m, S11_STEP_BLE_BOOTLOADER) == k[i].nordic);
+		CHECK(m.sv.step.power(&m, S11_STEP_KEYBOARD) == k[i].psoc);
+		whole_end();
+	}
+
+	t_case = "power: no answer";
+	power_setup(50, 3900, 0, 50, false);
+	pw.dead = true;
+	CHECK(m.sv.step.power(&m, S11_STEP_KEYBOARD));
+	CHECK(m.sv.step.power(&m, S11_STEP_BLE));
+	CHECK(pw.asked == 6u && cdc_has("no battery report"));
+	whole_end();
+
+	/* through the run's step: a row that says why, nothing sent */
+	t_case = "power: the PSoC's step refused";
+	power_setup(50, 3900, 0, 50, false);
+	CHECK(put("upgrade/firmware/backplane/bin/backplane.cyacd",
+		  (const uint8_t *)cyacd, sizeof cyacd - 1u));
+	opxy_install_begin(&m, false, S11_SIG_VALID, true, 0xFFu);
+	CHECK(m.sv.run.step(&m, S11_STEP_KEYBOARD) == S11_FAILURE);
+	CHECK(cdc_has("connect USB power first"));
+	CHECK(!frame_on(wire, wire_n, 0xEEu, -1));
+	CHECK(m.key_status.replied && !cdc_has("copy the package again"));
+	whole_end();
+
+	/* the PSoC goes silent in its step: no greeting after it, so the keys
+	 * count as not readable and its version as not known (S-11.096) */
+	t_case = "the PSoC's step without a greeting";
+	power_setup(50, 3900, 0, 50, true);
+	CHECK(put("upgrade/firmware/backplane/bin/backplane.cyacd",
+		  (const uint8_t *)cyacd, sizeof cyacd - 1u));
+	memset(&m.sv.extracted_sizes, 0, sizeof m.sv.extracted_sizes);
+	m.sv.extracted_sizes.size[S11_C_BACKPLANE] = sizeof cyacd - 1u;
+	m.sv.extracted_sizes.crc32[S11_C_BACKPLANE] =
+		wire_crc32(0u, (const uint8_t *)cyacd, sizeof cyacd - 1u);
+	m.sv.extracted = true;
+	m.sv.copro.psoc.major = 7u;
+	opxy_install_begin(&m, false, S11_SIG_VALID, true, 0xFFu);
+	CHECK(m.sv.run.step(&m, S11_STEP_KEYBOARD) == S11_FAILURE);
+	CHECK(frame_on(wire, wire_n, 0xEEu, -1));
+	CHECK(!m.key_status.replied && m.sv.copro.psoc.major == 0u);
+	CHECK(cdc_has("keep power connected and copy the package again"));
+	/* the package again in the same power-on: nothing asked, the PSoC's
+	 * step among those that run */
+	{
+		struct s11_install_result res;
+
+		m.link[S06_LINK_PSOC].ops = &psoc_port;
+		whole_install(false, false, &res);
+		CHECK(ks.asks == 0u && !res.canceled &&
+		      (res.selected & S11_STEP_BIT(S11_STEP_KEYBOARD)) != 0u);
+	}
+	whole_end();
+}
+
 int main(void)
 {
 	vol = calloc(1, VOL_LEN);
 	if (vol == NULL)
 		return 2;
+	test_meta_from_mirror();
+	test_meta_long_first_stage();
+	test_host_files();
 	test_no_stated_values();
 	test_extracted_intact();
 	test_already_written();
@@ -2424,6 +2803,7 @@ int main(void)
 	test_whole_view();
 	test_whole_hold_waffle();
 	test_whole_release_timeout();
+	test_whole_release_lost();
 	test_whole_key8();
 	test_whole_stale();
 	test_whole_timeout();
@@ -2433,6 +2813,7 @@ int main(void)
 	test_whole_signature();
 	test_whole_rerun();
 	test_whole_host_and_again();
+	test_step_power();
 	wire_s09_release(&S);
 	wire_yaffs_detach(&Y);
 	free(vol);

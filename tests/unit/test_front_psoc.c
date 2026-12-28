@@ -62,6 +62,7 @@ static struct fake {
 	unsigned psoc_greet_at;		/* 0x05 from the PSoC after this one */
 	uint32_t exit_greet_us;		/* 0x05 this long after the exit packet */
 	uint8_t exit_greet_id;
+	uint32_t exit_start_us;		/* this long after it, greetings are answered */
 	struct answer ans[256];		/* per request id */
 	uint64_t exit_t;
 	int exit_seen;
@@ -70,7 +71,8 @@ static struct fake {
 	uint64_t switch_on_at;		/* a plain 0x30 from then on: 0x31 {10} */
 } fk;
 
-static const uint8_t exit_packet[7] = { 0x01, 0x3B, 0x00, 0x00, 0xC4, 0xFF, 0x17 };
+/* S-07.021's exit packet and the delimiter after it */
+static const uint8_t exit_packet[8] = { 0x01, 0x3B, 0x00, 0x00, 0xC4, 0xFF, 0x17, 0x00 };
 
 static void psoc_at(uint64_t at, uint8_t route, uint8_t id, const uint8_t *pl,
 		    size_t n)
@@ -105,6 +107,11 @@ static void react(const struct item *it)
 		}
 		if (fk.greets == fk.psoc_greet_at)
 			psoc_at(fk.now + 2 * MS, 0x41, 0x05, hello, 1);
+		if (fk.exit_seen && fk.exit_start_us && fk.now >= fk.exit_t + fk.exit_start_us) {
+			const uint8_t b = 0x40;
+
+			psoc_at(fk.now + 2 * MS, 0x41, 0x06, &b, 1);
+		}
 	}
 	if (it->id == 0x30 && it->route == 0x14 && fk.switch_on_at != 0u &&
 	    fk.now >= fk.switch_on_at) {
@@ -145,6 +152,10 @@ static size_t fk_write(void *ctx, const uint8_t *buf, size_t n)
 		memcpy(it->d, buf, n);
 		fk.exit_seen = 1;
 		fk.exit_t = fk.now;
+		/* an application that runs already takes them as a frame's
+		 * bytes, which the delimiter ends (S-07.086) */
+		for (size_t i = 0; i < n; i++)
+			(void)s06_rx_byte(&fk.rx, buf[i], wire_crc8_frame);
 		if (fk.exit_greet_us) {
 			const uint8_t pl[1] = { 0x40 };
 
@@ -426,38 +437,100 @@ static void test_greeting(void)
 
 /* ---- S-07.021: the exit packet and the wait ---- */
 
+/* The wait's greetings, n of them from out[11] on: 0x05 {01 04}, the first
+ * about 100 ms after the exit packet, each about 100 ms after the last. */
+static void wait_greetings(size_t n)
+{
+	static const uint8_t hello[2] = { 0x01, 0x04 };
+	uint64_t last = fk.exit_t;
+
+	for (size_t i = 11; i < 11u + n; i++) {
+		CHECK(is(&fk.out[i], 0x14, 0x05, hello, 2));
+		CHECK(fk.out[i].t - last >= 100 * MS && fk.out[i].t - last < 101 * MS);
+		last = fk.out[i].t;
+	}
+}
+
 static void test_greet_wait(void)
 {
-	static const uint8_t ok[1] = { 0x40 };
+	static const uint8_t ok[1] = { 0x40 }, s10[1] = { 0x10 }, s14[1] = { 0x14 },
+			     rep[3] = { 0x00, 0x00, 0x02 }, off[1] = { 0x01 },
+			     ping[2] = { 0x5A, 0xA5 };
 	uint64_t t;
 
-	/* silent: 1.5 s, nothing sent after the 7 raw bytes */
+	/* silent: 2 s, with nothing but a greeting every 100 ms after the raw
+	 * bytes */
 	setup();
 	CHECK(fr_psoc_greet(&psoc) == 0);
-	CHECK(fr_psoc_greet_wait(&psoc, 1500 * MS) == 0);
-	CHECK(fk.nout == 11 && fk.out[10].raw == 1);
-	CHECK(fk.nwire >= 7 && memcmp(fk.wire + fk.nwire - 7, exit_packet, 7) == 0);
-	CHECK(fk.now - fk.exit_t >= 1500 * MS && fk.now - fk.exit_t < 1501 * MS);
+	CHECK(fk.nout == 10);
+	CHECK(fr_psoc_greet_wait(&psoc, 2000 * MS) == 0);
+	CHECK(fk.nout == 11 + 19 && fk.out[10].raw == 1);
+	CHECK(memcmp(fk.out[10].d, exit_packet, sizeof exit_packet) == 0);
+	wait_greetings(19);
+	CHECK(fk.now - fk.exit_t >= 2000 * MS && fk.now - fk.exit_t < 2001 * MS);
 
-	/* a PSoC that greets 300 ms in: answered, and the wait ends */
+	/* a PSoC that speaks only when greeted, its application up 300 ms after
+	 * the exit packet: the next greeting is answered, and the wait ends */
 	setup();
-	fk.exit_greet_us = 300 * MS;
+	fk.exit_start_us = 320 * MS;
 	CHECK(fr_psoc_greet(&psoc) == 0);
 	t = fk.now;
-	CHECK(fr_psoc_greet_wait(&psoc, 1500 * MS) == 1);
+	CHECK(fr_psoc_greet_wait(&psoc, 2000 * MS) == 1);
+	CHECK(psoc.greeted);
 	CHECK(fk.exit_seen && fk.exit_t - t < 1 * MS);
-	CHECK(fk.now >= fk.exit_t + 300 * MS && fk.now < fk.exit_t + 303 * MS);
-	CHECK(fk.nout == 12 && fk.out[10].raw == 1);
-	CHECK(is(&fk.out[11], 0x14, 0x06, ok, 1));
-
-	/* or with 0x06 {40}: ended, nothing sent */
+	CHECK(fk.now >= fk.exit_t + 400 * MS && fk.now < fk.exit_t + 405 * MS);
+	CHECK(fk.nout == 11 + 4);
+	wait_greetings(4);
+	/* one that ran all along: the exit packet costs it no greeting */
 	setup();
-	fk.exit_greet_us = 300 * MS;
+	fk.exit_start_us = 1;
+	CHECK(fr_psoc_greet(&psoc) == 0);
+	CHECK(fr_psoc_greet_wait(&psoc, 2000 * MS) == 1);
+	CHECK(fk.now < fk.exit_t + 105 * MS && fk.nout == 11 + 1);
+	/* one up only for the last greeting */
+	setup();
+	fk.exit_start_us = 1850 * MS;
+	CHECK(fr_psoc_greet(&psoc) == 0);
+	CHECK(fr_psoc_greet_wait(&psoc, 2000 * MS) == 1);
+	CHECK(fk.nout == 11 + 19);
+
+	/* a PSoC that greets 350 ms in: answered, and the wait ends */
+	setup();
+	fk.exit_greet_us = 350 * MS;
+	CHECK(fr_psoc_greet(&psoc) == 0);
+	CHECK(fr_psoc_greet_wait(&psoc, 2000 * MS) == 1);
+	CHECK(fk.now >= fk.exit_t + 350 * MS && fk.now < fk.exit_t + 353 * MS);
+	CHECK(fk.nout == 11 + 3 + 1);
+	wait_greetings(3);
+	CHECK(is(&fk.out[14], 0x14, 0x06, ok, 1));
+
+	/* or with 0x06 {40}: ended, nothing more sent */
+	setup();
+	fk.exit_greet_us = 350 * MS;
 	fk.exit_greet_id = 0x06;
 	CHECK(fr_psoc_greet(&psoc) == 0);
-	CHECK(fr_psoc_greet_wait(&psoc, 1500 * MS) == 1);
-	CHECK(fk.now < fk.exit_t + 303 * MS);
-	CHECK(fk.nout == 11);
+	CHECK(fr_psoc_greet_wait(&psoc, 2000 * MS) == 1);
+	CHECK(fk.now < fk.exit_t + 353 * MS);
+	CHECK(fk.nout == 11 + 3);
+
+	/* the switch off in the wait: answered at once, and nothing after it.
+	 * A ping is not answered. */
+	setup();
+	CHECK(fr_psoc_greet(&psoc) == 0);
+	psoc_at(fk.now + 110 * MS, 0x41, 0x01, ping, 2);
+	psoc_at(fk.now + 120 * MS, 0x41, 0x31, s10, 1);
+	psoc_at(fk.now + 150 * MS, 0x41, 0x31, s14, 1);
+	t = fk.now + 150 * MS;
+	CHECK(fr_psoc_greet_wait(&psoc, 2000 * MS) == FR_PSOC_OFF);
+	CHECK(fk.poweroffs == 1 && fk.now < t + 1 * MS);
+	wait_greetings(1);
+	/* the charge LED for state 0x10, then S-07.051's three */
+	CHECK(fk.nout == 11 + 1 + 1 + 3 && fk.out[12].id == 0x40u);
+	CHECK(is(&fk.out[13], 0x14, 0x51, rep, 3));
+	CHECK(is(&fk.out[14], 0x14, 0x40, off, 1));
+	CHECK(is(&fk.out[15], 0x14, 0x32, s14, 1));
+	CHECK(fr_psoc_greet_wait(&psoc, 2000 * MS) == FR_PSOC_OFF);
+	CHECK(fk.nout == 16);
 	no_bad_bytes();
 }
 

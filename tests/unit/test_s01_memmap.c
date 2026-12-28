@@ -183,6 +183,7 @@ static void test_streams(void)
 		{"refuse_staging.ldr", S01_SRULE_OUTSIDE_STAGING},
 		{"refuse_checksum.ldr", S01_SRULE_PARSE},
 		{"refuse_no_final.ldr", S01_SRULE_PARSE},
+		{"refuse_ignore_final.ldr", S01_SRULE_PARSE},
 		{"refuse_record.ldr", S01_SRULE_RECORD_AND_ROM_STACK},
 		{"refuse_rom_stack.ldr", S01_SRULE_RECORD_AND_ROM_STACK},
 		{"refuse_mmr.ldr", S01_SRULE_INSIDE_SPACES},

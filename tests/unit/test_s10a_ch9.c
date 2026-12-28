@@ -69,6 +69,12 @@ static void common_rows(void)
 	CHECK(req(0x80, 13, 0, 0, 0) == STALL);
 	CHECK(req(0x80, 2, 0, 0, 0) == STALL);	/* reserved request */
 	CHECK(req(0x00, 5, 7, 0, 0) == FORWARD);	/* SET_ADDRESS */
+	CHECK(req(0x00, 5, 0, 0, 0) == FORWARD);
+	CHECK(req(0x00, 5, 127, 0, 0) == FORWARD);
+	CHECK(req(0x00, 5, 128, 0, 0) == STALL);	/* seven bits */
+	CHECK(req(0x00, 5, 0x0107, 0, 0) == STALL);
+	CHECK(req(0x00, 5, 7, 1, 0) == STALL);
+	CHECK(req(0x00, 5, 7, 0, 1) == STALL);
 	/* S-10a.034: vendor requests, class requests not to an interface */
 	CHECK(req(0xC0, 0x01, 0, 0, 64) == STALL);
 	CHECK(req(0x40, 0x01, 0, 0, 0) == STALL);

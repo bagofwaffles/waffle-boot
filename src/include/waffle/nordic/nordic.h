@@ -56,6 +56,8 @@ typedef uint16_t (*s08_crc16_fn)(const uint8_t *data, size_t len);
 #define S08_LOG_GREETING_DROPPED 8	/* S-08.014's one-answer rule; data: payload; a: flag byte */
 #define S08_LOG_EXIT_LEFT_OUT 9		/* S-08.048: no exit command sent */
 
+#define S08_LOG_TRANSFER_AGAIN 10	/* a: the try that begins, from 2 */
+
 /* S-08.014: a greeting arriving this soon after an answer is dropped. */
 #define S08_ANSWER_GAP_US S06_MS(20)
 
@@ -238,6 +240,16 @@ int s08_dfu_request(struct s08_nordic *n, const uint8_t *p, size_t len);
  * (S-08.048). */
 bool s08_transfer(struct s08_nordic *n, const uint8_t *image, uint32_t len,
 		  const uint16_t version[4], uint8_t type, uint32_t product);
+
+/*
+ * S-08.047: s08_transfer(), begun again from its queries and its prepare
+ * when it fails after the prepare, at most S08_SEND_TRIES in all; a Nordic
+ * that no longer answers "in DFU" ends it. n->failure says where the last
+ * try that sent a prepare stopped.
+ */
+#define S08_SEND_TRIES 3u
+bool s08_send_image(struct s08_nordic *n, const uint8_t *image, uint32_t len,
+		    const uint16_t version[4], uint8_t type, uint32_t product);
 
 /*
  * S-08.023, S-08.035 at the start of an install run: the enter exchange

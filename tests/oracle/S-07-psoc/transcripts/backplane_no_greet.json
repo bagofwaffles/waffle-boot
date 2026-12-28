@@ -5,7 +5,7 @@
   "S-07.086"
  ],
  "setup": {
-  "end_ms": 3000,
+  "end_ms": 4000,
   "cyacd": "2E1230690000\r\n:000000008005101B26313C47525D68737E89949FAAB5C0CBD6E1ECF7020D18232E39444F5A65707B86919CA7B2BDC8D3DEE9F4FF0A15202B36414C57626D78838E99A4AFBAC5D0DBE6F1FC07121D28333E49545F6A75808B96A1ACB7C2CDD8E3EEF9040F1A25303B46515C67727D88939EA9B4BFCAD5E0EBF6010C17222D38434E59646F7AC0\r\n:00000100802A35404B56616C77828D98A3AEB9C4CFDAE5F0FB06111C27323D48535E69747F8A95A0ABB6C1CCD7E2EDF8030E19242F3A45505B66717C87929DA8B3BEC9D4DFEAF5000B16212C37424D58636E79848F9AA5B0BBC6D1DCE7F2FD08131E29343F4A55606B76818C97A2ADB8C3CED9E4EFFA05101B26313C47525D68737E89949F3F\r\n:00000200804F5A65707B86919CA7B2BDC8D3DEE9F4FF0A15202B36414C57626D78838E99A4AFBAC5D0DBE6F1FC07121D28333E49545F6A75808B96A1ACB7C2CDD8E3EEF9040F1A25303B46515C67727D88939EA9B4BFCAD5E0EBF6010C17222D38434E59646F7A85909BA6B1BCC7D2DDE8F3FE09141F2A35404B56616C77828D98A3AEB9C4BE\r\n",
   "actions": [
    {
@@ -983,6 +983,606 @@
    "M",
    "raw",
    "013b0000c4ff17"
+  ],
+  [
+   2676.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2686.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2696.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2706.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2716.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2726.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2736.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2746.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2756.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2766.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2776.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2786.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2796.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2806.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2816.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2826.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2836.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2846.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2856.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2866.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2876.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2886.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2896.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2906.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2916.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2926.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2936.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2946.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2956.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2966.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2976.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2986.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   2996.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3006.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3016.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3026.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3036.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3046.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3056.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3066.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3076.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3086.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3096.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3106.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3116.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3126.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3136.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3146.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3156.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3166.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3176.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3186.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3196.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3206.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3216.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3226.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3236.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3246.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3256.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3266.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3276.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3286.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3296.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3306.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3316.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3326.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3336.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3346.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3356.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3366.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3376.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3386.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3396.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3406.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3416.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3426.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3436.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3446.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3456.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3466.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3476.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3486.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3496.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3506.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3516.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3526.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3536.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3546.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3556.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3566.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3576.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3586.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3596.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3606.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3616.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3626.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3636.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3646.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3656.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
+  ],
+  [
+   3666.0,
+   "M",
+   "raw",
+   "013b0000c4ff17"
   ]
  ],
  "checks": [
@@ -1588,10 +2188,610 @@
    "max": 15
   },
   {
+   "from": 151,
+   "to": 152,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 152,
+   "to": 153,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 153,
+   "to": 154,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 154,
+   "to": 155,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 155,
+   "to": 156,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 156,
+   "to": 157,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 157,
+   "to": 158,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 158,
+   "to": 159,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 159,
+   "to": 160,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 160,
+   "to": 161,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 161,
+   "to": 162,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 162,
+   "to": 163,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 163,
+   "to": 164,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 164,
+   "to": 165,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 165,
+   "to": 166,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 166,
+   "to": 167,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 167,
+   "to": 168,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 168,
+   "to": 169,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 169,
+   "to": 170,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 170,
+   "to": 171,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 171,
+   "to": 172,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 172,
+   "to": 173,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 173,
+   "to": 174,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 174,
+   "to": 175,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 175,
+   "to": 176,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 176,
+   "to": 177,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 177,
+   "to": 178,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 178,
+   "to": 179,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 179,
+   "to": 180,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 180,
+   "to": 181,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 181,
+   "to": 182,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 182,
+   "to": 183,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 183,
+   "to": 184,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 184,
+   "to": 185,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 185,
+   "to": 186,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 186,
+   "to": 187,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 187,
+   "to": 188,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 188,
+   "to": 189,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 189,
+   "to": 190,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 190,
+   "to": 191,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 191,
+   "to": 192,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 192,
+   "to": 193,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 193,
+   "to": 194,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 194,
+   "to": 195,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 195,
+   "to": 196,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 196,
+   "to": 197,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 197,
+   "to": 198,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 198,
+   "to": 199,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 199,
+   "to": 200,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 200,
+   "to": 201,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 201,
+   "to": 202,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 202,
+   "to": 203,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 203,
+   "to": 204,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 204,
+   "to": 205,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 205,
+   "to": 206,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 206,
+   "to": 207,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 207,
+   "to": 208,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 208,
+   "to": 209,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 209,
+   "to": 210,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 210,
+   "to": 211,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 211,
+   "to": 212,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 212,
+   "to": 213,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 213,
+   "to": 214,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 214,
+   "to": 215,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 215,
+   "to": 216,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 216,
+   "to": 217,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 217,
+   "to": 218,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 218,
+   "to": 219,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 219,
+   "to": 220,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 220,
+   "to": 221,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 221,
+   "to": 222,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 222,
+   "to": 223,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 223,
+   "to": 224,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 224,
+   "to": 225,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 225,
+   "to": 226,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 226,
+   "to": 227,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 227,
+   "to": 228,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 228,
+   "to": 229,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 229,
+   "to": 230,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 230,
+   "to": 231,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 231,
+   "to": 232,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 232,
+   "to": 233,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 233,
+   "to": 234,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 234,
+   "to": 235,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 235,
+   "to": 236,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 236,
+   "to": 237,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 237,
+   "to": 238,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 238,
+   "to": 239,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 239,
+   "to": 240,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 240,
+   "to": 241,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 241,
+   "to": 242,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 242,
+   "to": 243,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 243,
+   "to": 244,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 244,
+   "to": 245,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 245,
+   "to": 246,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 246,
+   "to": 247,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 247,
+   "to": 248,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 248,
+   "to": 249,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 249,
+   "to": 250,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
+   "from": 250,
+   "to": 251,
+   "why": "S-07.085: about every 10 ms",
+   "max": 15
+  },
+  {
    "from": 51,
-   "to": 151,
-   "why": "S-07.085: the wait lasts at least 2 s",
-   "min": 1950
+   "to": 251,
+   "why": "S-07.085: the wait lasts 3 s",
+   "min": 2950
   }
  ]
 }

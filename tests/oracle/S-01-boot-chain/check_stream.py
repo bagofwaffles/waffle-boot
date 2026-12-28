@@ -71,6 +71,10 @@ def check(profile, data, first_stage_stack=None):
         blocks = ldr.parse(data)
     except ldr.LdrError as e:
         return [('parse', False, str(e))]
+    if profile in ('first_stage', 'bootloader'):                             # S-02.091 rule 1
+        for b in blocks:
+            if b['flags'] & ldr.IGNORE and b['flags'] & ldr.FINAL:
+                return [('parse', False, 'IGNORE and FINAL in the block at 0x%x' % b['offset'])]
     dest = ldr.destinations(blocks)
 
     bad = [fmt(r) for r in dest if not inside_any(r, list(m['spaces'].values()))]

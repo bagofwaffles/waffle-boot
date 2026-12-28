@@ -188,8 +188,8 @@ FR_DESC_ADDR = 0x08030000
 # S-13a.040: L1 instruction memory, which the front does not read as data.
 L1_CODE = (0x11A00000, 0x11A0C000)
 # front/slots/image.c's fr_mem_readable(): where the front reads the loaded image.
-FR_READABLE = ((0x11800000, 0x11802000), (0x11804000, 0x11807000), (0x11900000, 0x11908000),
-               (0x08030000, 0x08030800), (0x08031000, 0x0803DFD4), (0x8803D000, 0x8833D000))
+FR_READABLE = ((0x11800000, 0x11802000), (0x11900000, 0x11908000), (0x08030000, 0x08030800),
+               (0x08031000, 0x0803DFD4), (0x8803D000, 0x8833D000))
 FR_DESC_MAGIC = 0x4D494257
 FR_DESC_VERSION = 1
 FR_DESC_HEAD = 0x40

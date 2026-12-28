@@ -93,9 +93,22 @@ static void test_poll(void)
 /* S-13a.032: at OSENTRY no timer runs. */
 static void test_stop_all(void)
 {
+	/* Stopped at once, not at the end of a period. */
+	static const struct fake_mmr_access want[] = {
+		FAKE_W32(TIMER0_STOP_CFG_SET, 0xFFu),
+		FAKE_W32(TIMER0_RUN_CLR, 0xFFu),
+		FAKE_SYNC,
+		FAKE_W32(TIMER0_STOP_CFG_CLR, 0xFFu),
+		FAKE_R32(TIMER0_DATA_IMSK, 0u),
+		FAKE_W32(TIMER0_DATA_IMSK, 0xFFu),
+		FAKE_W32(TIMER0_DATA_ILAT, 0xFFu),
+		FAKE_SYNC,
+	};
+
 	reset();
 	fake_mmr_set(TIMER0_DATA_IMSK, 0);
 	wb_gptimer_stop_all();
+	CHECK(fake_mmr_expect("stop all", want, ARRAY_LEN(want)));
 	CHECK(fake_mmr_get(TIMER0_RUN_CLR) == 0xFFu);
 	CHECK(fake_mmr_get(TIMER0_DATA_IMSK) == 0xFFu);
 	CHECK(fake_mmr_get(TIMER0_DATA_ILAT) == 0xFFu);
@@ -112,7 +125,9 @@ static void test_core_timer(void)
 static void test_watchdog(void)
 {
 	static const struct fake_mmr_access want[] = {
+		FAKE_W32(WDOG0_CTL, 0x0AD0u),
 		FAKE_W32(WDOG0_CTL, 0x8AD0u),
+		FAKE_SYNC,
 		FAKE_W32(WDOG0_CNT, 20000000u),
 		FAKE_W32(WDOG0_CTL, 0),
 		FAKE_SYNC,
@@ -122,6 +137,7 @@ static void test_watchdog(void)
 	wb_wdog_disable();
 	/* S-13a.060: WDEN = 0xAD. */
 	CHECK(((fake_mmr_get(WDOG0_CTL) & WDOG_CTL_WDEN_MASK) >> 4) == 0xADu);
+	CHECK(fake_mmr_expect("wdog off", want, 3));	/* disabled, then WDRO */
 
 	reset();
 	wb_wdog_start(20000000u);

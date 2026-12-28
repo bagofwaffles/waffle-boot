@@ -264,7 +264,7 @@ static int walk_stream(const struct walk *w, uint32_t len, struct score *score)
 			}
 			off += count;
 		}
-		if (flags & LDR_FINAL) {
+		if ((flags & (LDR_FINAL | LDR_IGNORE)) == LDR_FINAL) {	/* S-05.024 */
 			score->complete = true;
 			break;
 		}
@@ -715,7 +715,7 @@ bool s02_stream_is_waffle(int (*read)(void *ctx, uint32_t off, uint8_t *buf, uin
 			       nreg <= FR_DESC_REGIONS && size == FR_DESC_HEAD + 8u * nreg + 4u &&
 			       size <= k && crc32(0u, d, size - 4u) == wb_get_le32(d + size - 4u);
 		}
-		if ((code & S05_FLAG_FINAL) != 0u)
+		if (s05_ends_stream(code))
 			return false;
 		off += S05_LDR_HEADER + (fill ? 0u : count);
 		if (!fill && count > max)

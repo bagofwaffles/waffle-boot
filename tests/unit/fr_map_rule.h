@@ -3,7 +3,8 @@
  * The rule a fake struct fr_mem keeps for the front's tests, stated apart
  * from the front's own table (fr_mem_readable()): the front never reads as
  * data L1 code (L1DM_DCTL.ENX is clear, S-13a.040), the L1 holes and
- * scratch, the first stage's stack while the ROM loads (S-02.091 rule 4),
+ * scratch, the upper half of L1 data A, its data cache with the first
+ * stage's stack at its end (start/cache.h, S-02.091 rule 4),
  * the ROM's boot reserve, the front's own windows, the hand-off record's
  * half of the shared block, or recovery's staging buffer (S-01.002,
  * S-01.023).
@@ -29,7 +30,7 @@ static inline bool fr_map_forbidden(uint32_t addr, uint32_t len)
 		{ 0x11908000u, 0x11A00000u },	/* L1 data B's */
 		{ 0x11A0C000u, 0x11B00000u },	/* past L1 code */
 		{ 0x11B00000u, 0x11B02000u },	/* L1 scratch */
-		{ 0x11807000u, 0x11808000u },	/* the first stage's stack */
+		{ 0x11804000u, 0x11808000u },	/* the front's data cache */
 		{ 0x11802000u, 0x11804000u },	/* the front's L1 data */
 		{ 0x08000000u, 0x08002000u },	/* the ROM's boot reserve */
 		{ 0x08002000u, 0x08030000u },	/* the front's L2 */

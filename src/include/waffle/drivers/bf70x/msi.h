@@ -59,6 +59,9 @@
 #define MSI_CTL_INTDMAC    (1u << 25)
 #define MSI_CTL_RESETS     (MSI_CTL_CTLRST | MSI_CTL_FIFORST | MSI_CTL_DMARST)
 
+/* MSI_CDTHRCTL: the read threshold on (bit 0), at one block (bits 26:16). */
+#define MSI_CDTHRCTL_BLOCK (512u << 16 | 1u)
+
 /* MSI_CMD. */
 #define MSI_CMD_RXPECT     (1u << 6)
 #define MSI_CMD_RLEN       (1u << 7)
@@ -83,11 +86,12 @@
 #define MSI_IS_HTO         (1u << 10)
 #define MSI_IS_FRUN        (1u << 11)
 #define MSI_IS_HLE         (1u << 12)
-#define MSI_IS_SBE         (1u << 13)
+#define MSI_IS_SBE         (1u << 13)	/* after a write: the busy end, no error */
 #define MSI_IS_EBE         (1u << 15)
 #define MSI_IS_CMD_ERR     (MSI_IS_RE | MSI_IS_RCRC | MSI_IS_RTO)
 #define MSI_IS_DATA_ERR    (MSI_IS_DCRC | MSI_IS_DRTO | MSI_IS_HTO | \
 			    MSI_IS_FRUN | MSI_IS_SBE | MSI_IS_EBE)
+#define MSI_IS_WRITE_ERR   (MSI_IS_DATA_ERR & ~MSI_IS_SBE)
 
 /* MSI_STAT. */
 #define MSI_STAT_DBUSY     (1u << 9)
@@ -126,6 +130,8 @@ struct wb_msi_desc {
 #define WB_MMC_R1_READY     (1u << 8)
 #define WB_MMC_R1_STATE(r)  (((r) >> 9) & 0xFu)
 #define WB_MMC_STATE_TRAN   4u
+#define WB_MMC_STATE_DATA   5u	/* sending */
+#define WB_MMC_STATE_RCV    6u	/* receiving */
 #define WB_MMC_R1_ERRORS    0xFDF90000u	/* bits 31-26, 24, 23-19, 16 */
 #define WB_MMC_R1_OUT_OF_RANGE (1u << 31)	/* ADDRESS_OUT_OF_RANGE */
 
@@ -136,6 +142,8 @@ struct wb_msi_desc {
 #define WB_EXT_CSD_HS_TIMING     185u
 #define WB_EXT_CSD_DEVICE_TYPE   196u
 #define WB_EXT_CSD_DRIVER_STR    197u
+#define WB_EXT_CSD_SEC_COUNT     212u	/* 4 bytes, little-endian */
+#define WB_EXT_CSD_BOOT_SIZE_MULT 226u
 #define WB_EXT_CSD_POWER_OFF_LONG_TIME 247u
 
 struct wb_msi_config {
@@ -145,12 +153,13 @@ struct wb_msi_config {
 	uint32_t cmd1_timeout_us;	/* >= 1 s (S-13b.057) */
 	uint32_t busy_timeout_us;	/* DAT0 and CMD13 waits */
 	uint32_t xfer_timeout_us;	/* per command, or per block of data */
-	uint32_t flush_timeout_us;	/* DAT0 after a flush; 0: busy_timeout_us */
+	uint32_t flush_timeout_us;	/* DAT0 after a flush or an erase; 0: busy_timeout_us */
 	/* A multi-block data phase, whole; never less than one block's
 	 * allowance (xfer, plus busy for a write), which 0 gives. */
 	uint32_t xfer_total_us;
 	/* The eMMC's data lines (device.emmc_width): 4, else 8 (0 is 8). */
 	uint8_t emmc_width;
+	uint32_t switch_timeout_us;	/* DAT0 after any other switch; 0: busy_timeout_us */
 };
 
 /*
@@ -200,7 +209,19 @@ struct wb_msi {
 	 * the response, which are the CSD's bits of the same numbers (HRM
 	 * "MSI_RESP0" to "MSI_RESP3"). All zero unless a bring-up ended well. */
 	uint32_t csd[4];
+	/* The partition selected, and the sizes in sectors (S-13b.054); a size
+	 * of 0 is not known. */
+#define WB_MSI_PART_UNKNOWN 0xFFu
+	uint8_t part;
+	bool crc_error;		/* the last data command: its data's CRC failed */
+	uint32_t user_sectors, boot_sectors;
 	bool powered_off;	/* Switch(34, 3) sent: no command since */
+	/* S-13b.057: an operation failed, and no CMD13 has shown the eMMC ready
+	 * in transfer state since: only CMD12 and CMD13 are sent. The next
+	 * operations wait for that until settle_end, then ask once each. */
+	bool unsettled;
+	uint64_t settle_end;
+	bool starting;		/* the bring-up: a failure starts it over */
 	uint32_t last_r1;
 	/* for the fault record: the command in hand, the last CMD13's R1,
 	 * when the current busy wait began */
@@ -211,6 +232,12 @@ struct wb_msi {
 	uint64_t busy_from;
 	struct wb_msi_fault fault;
 };
+
+/*
+ * S-13b.053: set when reads failed with data CRC errors at 50 MHz; the
+ * clock is 25 MHz from then on, in later bring-ups too.
+ */
+extern bool wb_msi_slow;
 
 /* The fault record emptied, before an operation. */
 void wb_msi_fault_clear(struct wb_msi *m);
@@ -228,7 +255,8 @@ int wb_msi_init(struct wb_msi *m, const struct wb_msi_config *c,
 		const struct wb_time *t, struct wb_msi_desc *desc,
 		unsigned ndesc);
 
-/* HRM "Programming Card Clocks": CLKEN off, CLKDIV, CLKEN on. */
+/* HRM "Programming Card Clocks": CLKEN off, the source and CLKDIV, CLKEN
+ * on. A clock that runs is stopped only once DAT0 is released. */
 int wb_msi_set_clock(struct wb_msi *m, uint32_t clkdiv, bool low_power);
 
 /* One command; resp gets RESP0 (short) or RESP0-3 (long, R2). */
@@ -280,7 +308,11 @@ int wb_msi_switch_poll(void *ctx, uint8_t index, uint8_t value, uint32_t limit_m
  */
 int wb_msi_read_part_config(struct wb_msi *m, uint8_t *buf, uint8_t *value);
 
-/* s03_emmc_ops shapes (ctx is the struct wb_msi). */
+/*
+ * s03_emmc_ops shapes (ctx is the struct wb_msi). A read, a write or an
+ * erase past the end of the selected partition gives WB_MSI_ERR_ARG with
+ * nothing sent, where the bring-up's EXT_CSD gave the size.
+ */
 int wb_msi_emmc_select(void *ctx, unsigned part);
 int wb_msi_emmc_read(void *ctx, uint32_t sector, uint32_t count,
 		     uint8_t *buf);
@@ -296,7 +328,7 @@ int wb_msi_emmc_erase(void *ctx, uint32_t first_sector);
  * the erase, 0 (opxy_slave_emmc() refuses the others). With a
  * trim or discard argument the eMMC removes write blocks, not a group,
  * so start = end removes only first_sector. The secure forms may take
- * longer than busy_timeout_us (EXT_CSD SEC_ERASE_MULT, SEC_TRIM_MULT).
+ * longer than flush_timeout_us (EXT_CSD SEC_ERASE_MULT, SEC_TRIM_MULT).
  */
 #define WB_MMC_ERASE             0x00000000u
 #define WB_MMC_TRIM              0x00000001u
@@ -343,8 +375,7 @@ struct wb_msi_leave {
  * FIFO reset, BUSMODE, the DMA status cleared, DBADDR 0, FIFOTH, CDTHRCTL
  * and IMSK, ISTAT cleared, then CTL. Every write is made even after a wait
  * that timed out; the first timeout is returned. The clock, bus width and
- * timeout registers stay as they are. CDTHRCTL is written here alone: the
- * driver's own transfers leave it as reset sets it.
+ * timeout registers stay as they are.
  */
 int wb_msi_leave(const struct wb_msi *m, const struct wb_msi_leave *v);
 

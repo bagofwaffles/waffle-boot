@@ -70,6 +70,8 @@ _REQUEST = {'enabled': {1}, 'flow_on_tx': {0}, 'flow_watermark': {2}, 'rdy_activ
 for _link in ('pre', 'post', 'quad_opt'):
     SPI_RULES['bridge_slave_reply_' + _link] = dict(SPI_RULES['bridge_slave_' + _link], **_REPLY)
     SPI_RULES['bridge_slave_request_' + _link] = dict(SPI_RULES['bridge_slave_' + _link], **_REQUEST)
+# S-13b.040: the master's reply sessions: the set-up before the link with fast mode
+SPI_RULES['bridge_master_reply'] = dict(SPI_RULES['bridge_master_pre'], fast_mode={1})
 # S-13b.085: a quad data session (S-09.081): the master's receive in quad I/O at 50 MHz with fast mode, the
 # slave's transmit as a quad reply
 SPI_RULES['bridge_master_qdata'] = dict(SPI_RULES['bridge_master_quad_opt'])
@@ -768,6 +770,7 @@ DMA_CFG_SEND, DMA_CFG_RECEIVE = 0x00035021, 0x00035023
 DMA_CFG_MSIZE = 0x00000700               # the memory word size: chosen per buffer
 MASTER_TXCTL, MASTER_RXCTL, SLAVE_RXCTL = 0x0001001D, 0x0001001D, 0x00010015
 SPI_TF, SPI_RF, PA4_BIT = 0x800, 0x400, 0x10
+SPI_FMODE = 1 << 18
 REQUEST_HEADER = 12                      # S-09.020
 
 
@@ -793,7 +796,8 @@ def check_bridge_dma(kind, trace, words=None, parts=None):
     `dma_order` the set-up's writes out of order or one missing; `dma_enable_last` a set-up write after EN.
     master_send: `send_twc`, `send_txctl`; `tf_unmask` TF unmasked before DMA4's done status was seen;
     `send_end` the transmit stopped, EN cleared or PC11 raised before TF was taken, or not TEN, then EN, then
-    PC11. master_receive: `recv_rwc`, `recv_rxctl`; `recv_part` between two parts REN not cleared at the done
+    PC11. master_receive: `recv_rwc`, `recv_rxctl`; `recv_ctl` EN set without fast mode (S-13b.040);
+    `recv_part` between two parts REN not cleared at the done
     status, or SPI0_CTL written to another value; `recv_end` not REN, then EN, then PC11 after the last part.
     slave_receive: `recv_rxctl` (a word count is `recv_rxctl` too); `recv_header` the first part is not the
     12-byte header; `recv_part` between two parts anything but DMA9's status, descriptors and configuration
@@ -905,6 +909,8 @@ def check_bridge_dma(kind, trace, words=None, parts=None):
             if reg == R('CTL'):
                 if val & 1 and not en:
                     en, ctl = True, val
+                    if not val & SPI_FMODE:
+                        bad('recv_ctl', 'SPI0_CTL 0x%x has fast mode off' % val, n)
                     if p == 0 and not running:
                         running = True
                         if setup != ['dscptr', 'cfg', 'rwc', 'rxctl']:

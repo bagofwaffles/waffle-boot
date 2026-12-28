@@ -340,8 +340,16 @@ bool s02_mirror_valid(const uint8_t mirror[S02_MIRROR_SIZE]);
  * sector is erased (step 7). */
 int s02_meta_write(const struct s02_env *env, const uint8_t *rec);
 
-/* S-02.065: the boot-time restore.  *restored tells whether it wrote. */
+/* S-02.065: the boot-time restore.  *restored tells whether it wrote.  The
+ * mirror and the sector are read twice before the erase; when two reads
+ * differ (S02_ERR_VERIFY) or one fails, nothing is erased and the next boot
+ * tries again. */
 int s02_meta_restore(const struct s02_env *env, bool *restored);
+
+/* S-02.065: the mirror's record, s02_meta_size(env) bytes, for a boot whose
+ * restore was not made.  False, rec unchanged, unless the mirror is valid and
+ * two reads of it agree. */
+bool s02_mirror_record(const struct s02_env *env, uint8_t *rec);
 
 /*
  * Whether the bytes read through read from base on hold waffle-boot: LDR

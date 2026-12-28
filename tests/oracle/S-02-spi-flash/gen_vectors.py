@@ -1839,6 +1839,8 @@ def restore_ops(rule, fl):
         return ops, False
     target = bytearray(fl[META])
     target[:META_LEN] = m
+    # before the erase, both read a second time and compared, the sector a page at a time
+    ops += [("read", MIRROR, MIRROR_LEN)] + [("read", META + p, PAGE) for p in range(0, SECTOR, PAGE)]
     return ops + [("erase", META, None)] + _pages(META, target) + [("read", META, SECTOR)], True
 
 
@@ -2002,6 +2004,10 @@ def bootable_cases():
         ("no_final", "slot", good[:-16], False, "parse", "the image ends before a FINAL block"),
         ("final_past_end", "slot", good[:-0x50], False, "parse",
          "a payload runs past the image's end before FINAL"),
+        ("ignored_final", "slot", slot(post=[{"flags": L.IGNORE | F, "target": 0x11A00000, "count": 0}]), False,
+         "parse", "a block with IGNORE and FINAL both set, which ends no stream, before the FINAL block"),
+        ("ignored_final_last", "slot", good[:-16] + L.header(L.IGNORE | F, 0x11A00000, 0, 0), False, "parse",
+         "the same as the last block: no FINAL block ends the stream"),
         ("no_init", "slot", slot(inits=0), False, "one_init_block", "no INIT block"),
         ("two_init", "slot", slot(inits=2), False, "one_init_block", "two INIT blocks"),
         ("init_target_not_code", "slot", slot(init_target=0x11800000), False, "init_in_l1",

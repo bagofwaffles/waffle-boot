@@ -120,7 +120,9 @@ bool wb_pkte_aes256_cbc_decrypt(struct wb_pkte *p, const uint8_t key[32],
 	memset(p->sa, 0, sizeof(p->sa));
 	p->sa[0] = PKTE_CMD0_DECRYPT | PKTE_CMD0_INBOUND | PKTE_CMD0_AES |
 		   PKTE_CMD0_NO_HASH | PKTE_CMD0_IV_STATE | PKTE_CMD0_SAVE_IV;
-	p->sa[1] = PKTE_CMD1_KEY_256 | PKTE_CMD1_CBC | PKTE_CMD1_COPY_PAYLOAD;
+	/* the last block may read as a pad: written out all the same */
+	p->sa[1] = PKTE_CMD1_KEY_256 | PKTE_CMD1_CBC | PKTE_CMD1_COPY_PAYLOAD |
+		   PKTE_CMD1_COPY_PAD;
 	for (i = 0; i < 8u; i++)
 		p->sa[PKTE_SA_KEY + i] = wb_get_le32(key + 4u * i);
 	memset(p->state, 0, sizeof(p->state));

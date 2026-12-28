@@ -19,6 +19,7 @@
 /* S-07.020: >= 10 ms from the last byte, ten within 200 ms; a greeting is
  * 9 bytes, 90 us on the line. */
 #define GREET_GAP_US  10200u
+#define GREET_AGAIN_US 100000u		/* S-07.021: greeted every so often in its wait */
 #define ROUND_US      10000u		/* a charge-wait round */
 #define QUERY_EVERY_US 1000000u		/* S-07.054: "more than 1 s" */
 #define LIMIT_STEP_US 5000u
@@ -43,8 +44,11 @@
 #define ID_OFF_WAIT 0x6Bu
 #define ID_RESET  0x97u
 
-/* S-07.021 (S-07.082): the PSoC bootloader's exit command. */
-static const uint8_t exit_packet[7] = { 0x01, 0x3B, 0x00, 0x00, 0xC4, 0xFF, 0x17 };
+/* S-07.021 (S-07.082): the PSoC bootloader's exit command, then a lone
+ * delimiter, which ends the frame its last bytes began (S-07.086). */
+static const uint8_t exit_packet[8] = { 0x01, 0x3B, 0x00, 0x00, 0xC4, 0xFF, 0x17, 0x00 };
+
+static const uint8_t hello[2] = { 0x01, 0x04 };	/* S-07.020 */
 
 /* ---- S-06 frames ---- */
 
@@ -710,8 +714,6 @@ int fr_psoc_request(struct fr_psoc *p, uint8_t id, const uint8_t *pl, size_t n,
 
 int fr_psoc_greet(struct fr_psoc *p)
 {
-	static const uint8_t hello[2] = { 0x01, 0x04 };
-
 	if (p->off)
 		return FR_PSOC_OFF;
 	p->greeted = false;
@@ -727,18 +729,28 @@ int fr_psoc_greet(struct fr_psoc *p)
 	return p->greeted ? 1 : 0;
 }
 
-/* S-07.021, with the wait ended by the PSoC's greeting (S-07.024): a PSoC
- * that left its bootloader greets as its application starts. Nothing is
- * sent during it but the greeting's answer. */
+/* S-07.021, ended by the PSoC's greeting (S-07.024) or its answer. A PSoC
+ * the exit packet has started says nothing until bytes arrive, so it is
+ * greeted again and again. Nothing else is sent but what a power message
+ * calls for. */
 int fr_psoc_greet_wait(struct fr_psoc *p, uint32_t wait_us)
 {
+	uint64_t end;
 	int rc;
 
 	if (p->off)
 		return FR_PSOC_OFF;
 	put(p, exit_packet, sizeof exit_packet);	/* raw, framed mode kept */
+	end = now(p) + wait_us;
 	p->quiet = true;
-	rc = wait_until(p, now(p) + wait_us, true);
+	for (;;) {
+		const uint64_t next = now(p) + GREET_AGAIN_US;
+
+		rc = wait_until(p, next < end ? next : end, true);
+		if (rc == FR_PSOC_OFF || p->greeted || now(p) >= end)
+			break;
+		fr_psoc_send(p, ID_GREET, hello, 2);
+	}
 	p->quiet = false;
 	if (rc == FR_PSOC_OFF)
 		return rc;

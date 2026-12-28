@@ -107,6 +107,11 @@ def _():
     assert order.check_rtc(mmrtrace.parse(rtc))['fail'][0].startswith('S-13a.071')
     rtc = 'w %x 1\n' % 0x200D1280
     assert order.check_rtc(mmrtrace.parse(rtc))['fail'] != []
+    rtc = 'r %x 5\nw %x 1\n' % (order.RTC_INIT, 0x200D1280)               # read as set up
+    assert order.check_rtc(mmrtrace.parse(rtc))['fail'] == []
+    for off in (0x15, 0x25):                                              # PWDN, RDEN
+        rtc = 'r %x %x\nw %x 1\n' % (order.RTC_INIT, off, 0x200D1280)
+        assert order.check_rtc(mmrtrace.parse(rtc))['fail'][0].startswith('S-13a.072')
 
 
 @group('spi decode and config rules')

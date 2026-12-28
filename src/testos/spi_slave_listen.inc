@@ -33,7 +33,6 @@ static int testos_listen(const struct wb_spi_slave *s, uint32_t start_us)
 	for (k = OPXY_REQ_HDR0; k <= OPXY_REQ_HDR2; k++)
 		wb_spi_testos_reqstat[k] = 0u;
 	request_setup(p, ctl, !en_last);
-	listen_mark(p);
 	rc = hand_over(s, WB_SPI_SLAVE_SESSION, start_us);
 	if (rc != WB_SPI_OK) {
 		wb_spi_testos_reqstat[OPXY_REQ_RC] = (uint32_t)rc;

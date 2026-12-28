@@ -11,8 +11,9 @@
  *
  * The frames are tools/testos_mon.py's, id OPXY_DEV_REQ_ID. Registers and
  * this image's own memory only (opxy_dev_mem_ok): no write reaches the flash
- * or OTP controller, and no read the OTP. The one eMMC access is a read of
- * the yaffs2 region's tags and headers (src/board/dev/yaffs_dump.c).
+ * or OTP controller, and no read the OTP or a register that a read changes.
+ * The one eMMC access is a read of the yaffs2 region's tags and headers
+ * (src/board/dev/yaffs_dump.c).
  */
 #include "waffle/board/boot.h"
 #include "waffle/board/emmc_bridge.h"
@@ -21,9 +22,12 @@
 #include "waffle/drivers/bf70x/core.h"
 #include "waffle/drivers/bf70x/coremmr.h"
 #include "waffle/drivers/bf70x/cplb.h"
+#include "waffle/drivers/bf70x/msi.h"
 #include "waffle/drivers/bf70x/port.h"
+#include "waffle/drivers/bf70x/rtc.h"
 #include "waffle/drivers/bf70x/spi.h"
 #include "waffle/drivers/bf70x/time.h"
+#include "waffle/drivers/bf70x/uart.h"
 #include "waffle/drivers/bf70x/usb.h"
 #include "waffle/drivers/mmr.h"
 #include "waffle/boot/memmap.h"
@@ -33,6 +37,42 @@
 #include "waffle/display/panel.h"
 
 #if !defined(OPXY_TEST_OS)
+
+/* Receive registers of controllers this image does not use (HRM Appendix A). */
+#define TWI0_RXDATA8     0x2004A088u
+#define SPORT_RXPRI_A(n) (0x2004D044u + 0x1000u * (n))
+#define SPORT_RXSEC_A(n) (0x2004D04Cu + 0x1000u * (n))
+#define SPORT_RXPRI_B(n) (0x2004D0C4u + 0x1000u * (n))
+#define SPORT_RXSEC_B(n) (0x2004D0CCu + 0x1000u * (n))
+
+/*
+ * S-10c.110: the words a read changes: a receive FIFO gives up its next entry,
+ * an interrupt status clears. The MSI's register list ends at MSI_ENSHIFT; the
+ * window of its data FIFO is past it.
+ */
+static const struct { uint32_t at, end; } read_changes[] = {
+	{ SPI_RFIFO(0u), SPI_RFIFO(0u) + 4u },
+	{ SPI_RFIFO(1u), SPI_RFIFO(1u) + 4u },
+	{ SPI_RFIFO(2u), SPI_RFIFO(2u) + 4u },
+	{ UART_RBR(0u), UART_RBR(0u) + 4u },
+	{ UART_RBR(1u), UART_RBR(1u) + 4u },
+	{ MSI0_BASE + 0x114u, MSI0_BASE + 0x1000u },
+	{ USB0_BASE, USB0_IRQ + 2u },		/* INTRTX, INTRRX, IRQ */
+	{ USB0_FIFO(0u), USB0_FIFO(12u) },
+	{ USB0_BASE + 0x200u, USB0_BASE + 0x204u },	/* DMA_IRQ */
+	{ USB0_BASE + 0x364u, USB0_BASE + 0x368u },	/* LPM_IRQ */
+	{ RTC0_STAT, RTC0_STAT + 4u },
+	{ RTC0_INITSTAT, RTC0_INITSTAT + 4u },
+	{ TWI0_RXDATA8, TWI0_RXDATA8 + 8u },		/* and RXDATA16 */
+	{ SPORT_RXPRI_A(0u), SPORT_RXPRI_A(0u) + 4u },
+	{ SPORT_RXSEC_A(0u), SPORT_RXSEC_A(0u) + 4u },
+	{ SPORT_RXPRI_B(0u), SPORT_RXPRI_B(0u) + 4u },
+	{ SPORT_RXSEC_B(0u), SPORT_RXSEC_B(0u) + 4u },
+	{ SPORT_RXPRI_A(1u), SPORT_RXPRI_A(1u) + 4u },
+	{ SPORT_RXSEC_A(1u), SPORT_RXSEC_A(1u) + 4u },
+	{ SPORT_RXPRI_B(1u), SPORT_RXPRI_B(1u) + 4u },
+	{ SPORT_RXSEC_B(1u), SPORT_RXSEC_B(1u) + 4u },
+};
 
 /* This image and its heap, and the registers. The OTP controller takes no
  * access; the master's flash controller takes no write. */
@@ -48,8 +88,14 @@ bool opxy_dev_mem_ok(uint32_t addr, bool write)
 	/* S-01.019: the display record, read only (S-13c.021). */
 	const bool disp = addr >= S01_DISPLAY_RECORD_START && end <= S01_DISPLAY_RECORD_END;
 
+	uint32_t i;
+
 	if ((addr & 3u) != 0u || otp || (write && flash))
 		return false;
+	for (i = 0; !write && i < sizeof(read_changes) / sizeof(read_changes[0]); i++) {
+		if (addr >= read_changes[i].at && addr < read_changes[i].end)
+			return false;
+	}
 	return image || mmr || core || (!write && disp);
 }
 

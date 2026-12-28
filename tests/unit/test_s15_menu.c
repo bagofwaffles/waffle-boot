@@ -69,6 +69,9 @@ struct fake {
 	struct s15_settings saved;        /* the last one's settings */
 	unsigned powers;                  /* S-07.089: power_set calls */
 	bool power_no;                    /* S-15.209: the PSoC keeps no power settings */
+	unsigned keys_reads;              /* S-15.015: the keys asked for at a hold's end */
+	unsigned keys_late;               /* a key whose release waits until then, + 1 */
+	bool keys_dead;                   /* no answer */
 	bool power_c; uint8_t power_m;    /* the last one's values */
 	unsigned dir_checks, vol_checks;
 	unsigned order;                   /* sequence counter */
@@ -265,6 +268,21 @@ static bool f_power_ready(void *c)
 	return !F.power_no;
 }
 
+/* S-15.015: the keys read as a hold's time ends: what waited on the link, here
+ * one key's release, comes as a key event; keys_dead: no answer. */
+static bool f_keys_read(void *c)
+{
+	(void)c;
+	F.keys_reads++;
+	if (F.keys_late != 0u) {
+		const unsigned k = F.keys_late - 1u;
+
+		F.keys_late = 0;
+		s15_menu_key(&M, k, false);
+	}
+	return !F.keys_dead;
+}
+
 static void f_continue(void *c)
 {
 	size_t n = 0;
@@ -383,7 +401,7 @@ static const struct s15_env_ops env = {
 	f_sysinfo, f_scan, f_option, f_settings, NULL, f_lost, f_continue,
 	f_logread, f_files, f_clear, f_once_check, f_once,
 	NULL, NULL, NULL, NULL, NULL, f_os_files, f_os_file, f_key_save, f_power,
-	f_power_ready,
+	f_power_ready, f_keys_read,
 };
 
 /* A board with no boot store, no continue_os for the host and no file
@@ -393,7 +411,7 @@ static const struct s15_env_ops env_bare = {
 	f_manifest, f_remove, f_erase, f_format, f_os_write, f_reset,
 	f_sysinfo, f_scan, f_option, NULL, NULL, f_lost, NULL,
 	NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-	NULL,
+	NULL, NULL,
 };
 
 static void clear_records(void)
@@ -949,6 +967,7 @@ static const struct rstate rstates[] = {
 	{ "screen=battery", S15_SCR_BATTERY, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "armed=0,packs=0,screen=system", S15_SCR_SYSTEM, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "armed=1,packs=0,screen=system", S15_SCR_SYSTEM, false, false, true, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
+	{ "armed=1,packs=0,pending=2,screen=system", S15_SCR_SYSTEM, false, false, true, OPT_OFF, true, 2u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "armed=0,packs=1,screen=system", S15_SCR_SYSTEM, false, true, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "armed=1,packs=1,screen=system", S15_SCR_SYSTEM, false, true, true, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "color=0,devmode=0,macos=0,opt=off,screen=settings", S15_SCR_SETTINGS, false, false, false, OPT_OFF, false, 0u, false, false, MTP_OFF, false, false, false, false, false, false },
@@ -981,6 +1000,7 @@ static const struct rstate rstates[] = {
 	{ "screen=result", S15_SCR_RESULT, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "macos=0,mtp=off,screen=factory", S15_SCR_FACTORY, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, false, false, false, false },
 	{ "macos=1,mtp=off,screen=factory", S15_SCR_FACTORY, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
+	{ "armed=1,mtp=off,screen=factory", S15_SCR_FACTORY, false, false, true, OPT_OFF, true, 0u, false, false, MTP_OFF, false, false, true, false, false, false },
 	{ "mtp=vendor,screen=factory", S15_SCR_FACTORY, false, false, false, OPT_OFF, true, 0u, false, false, MTP_VENDOR, false, false, true, false, false, false },
 	{ "mtp=standard,screen=factory", S15_SCR_FACTORY, false, false, false, OPT_OFF, true, 0u, false, false, MTP_STANDARD, false, false, true, false, false, false },
 	{ "mtp=off,osw=done,screen=factory", S15_SCR_FACTORY, false, false, false, OPT_OFF, true, 0u, false, false, MTP_OFF, true, false, true, false, false, false },
@@ -1015,7 +1035,9 @@ static const struct rstate rstates[] = {
 static unsigned held_key(const struct rstate *st)
 {
 	if (st->screen == S15_SCR_SYSTEM && st->armed)
-		return 0x14u;
+		return st->pending == 2u ? 0x07u : 0x14u;	/* S-15.061 */
+	if (st->screen == S15_SCR_FACTORY && st->armed)
+		return 0x12u;		/* S-15.094 */
 	if (st->screen == S15_SCR_PACKS && st->pending != 0u)
 		return st->pending == 1u ? 0x06u : 0x07u;
 	if (st->screen == S15_SCR_FORMAT && st->fpend)
@@ -1115,7 +1137,9 @@ static void setup_state(const struct rstate *st)
 			press(0x07);
 		else if (st->osw_done || st->osw_written) {
 			F.osw = st->osw_written ? S15_OSW_OK : S15_OSW_FAILED;
-			press(0x12);			/* S-15.094: the write, done */
+			hold(0x12);			/* S-15.094: the write, done */
+		} else if (st->armed) {
+			ev(held_key(st), true);
 		}
 		CHECK((M.osw == S15_OSW_VIEW_DONE) == (st->osw_done || st->osw_written),
 		      "setup %s: osw", st->name);
@@ -1168,8 +1192,16 @@ static void add(struct toks *t, const char *s)
 		snprintf(t->t[t->n++], sizeof t->t[0], "%s", s);
 }
 
-/* M.armed before the event, for the OS file's holds. */
+/* M.armed before the event, for the OS file's holds, the calibration's reset
+ * and the developer menu's OS write. */
 static enum s15_arm os_armed_before;
+
+static enum s15_arm os_armed(void)
+{
+	return M.armed == S15_ARM_OS_INSTALL || M.armed == S15_ARM_OS_REMOVE ||
+	       M.armed == S15_ARM_VOLCAL || M.armed == S15_ARM_OS_WRITE ?
+	       M.armed : S15_ARM_NONE;
+}
 
 /* What happened, from the records. */
 static void observe(struct toks *t, const struct rstate *st,
@@ -1203,7 +1235,7 @@ static void observe(struct toks *t, const struct rstate *st,
 		add(t, "redraw");
 	/* S-15.094: the developer menu drawn again from the OS write's screen */
 	if (M.screen == S15_SCR_FACTORY && osw_before && M.osw == S15_OSW_VIEW_NONE &&
-	    appended("5 Write /os.ldr to boot partition"))
+	    appended("5 Write /os.ldr to boot partition (hold to select)"))
 		add(t, "redraw");
 	if (usb_called(S15_USB_DISK))
 		add(t, "open_disk");
@@ -1299,9 +1331,17 @@ static void observe(struct toks *t, const struct rstate *st,
 	}
 	/* S-15.204: an OS file's hold begun, or canceled with its screen
 	 * drawn idle again; S-15.205: its removal */
-	if (os_armed_before == S15_ARM_NONE && (M.armed == S15_ARM_OS_INSTALL ||
-						M.armed == S15_ARM_OS_REMOVE))
-		add(t, M.armed == S15_ARM_OS_INSTALL ? "os_arm:2" : "os_arm:3");
+	if (os_armed_before == S15_ARM_NONE && os_armed() != S15_ARM_NONE)
+		add(t, M.armed == S15_ARM_OS_INSTALL ? "os_arm:2" :
+		       M.armed == S15_ARM_OS_REMOVE ? "os_arm:3" :
+		       M.armed == S15_ARM_VOLCAL ? "volcal_arm" : "osw_arm");
+	if ((os_armed_before == S15_ARM_VOLCAL && M.armed == S15_ARM_NONE && F.volcal == 0u &&
+	     M.screen == S15_SCR_SYSTEM &&
+	     on_screen("item:2 Reset volume calibration (hold to select)")) ||
+	    (os_armed_before == S15_ARM_OS_WRITE && M.armed == S15_ARM_NONE &&
+	     F.os_write == 0u && M.screen == S15_SCR_FACTORY &&
+	     on_screen("item:5 Write /os.ldr to boot partition (hold to select)")))
+		add(t, "os_cancel");
 	if (os_armed_before != S15_ARM_NONE && M.armed == S15_ARM_NONE &&
 	    M.screen == S15_SCR_OS_FILE && F.os_write == 0u && F.n_removed == 0u &&
 	    on_screen("item:2 Install\tReplaces the OS at restart"))
@@ -1448,7 +1488,7 @@ static void rules_hold(const struct rstate *st)
 	pb = M.armed == S15_ARM_OPTION;
 	fb = M.armed == S15_ARM_FORMAT;
 	kb = M.armed == S15_ARM_PACK;
-	os_armed_before = st->screen == S15_SCR_OS_FILE ? M.armed : S15_ARM_NONE;
+	os_armed_before = os_armed();
 	tick(S15_HOLD_MS - 1u);
 	observe(&got, st, NO_KEY, before, ab, pb, fb, false, kb);
 	rule(R_HOLD, got.n == 0u && M.screen == before && M.armed != S15_ARM_NONE &&
@@ -1457,7 +1497,13 @@ static void rules_hold(const struct rstate *st)
 	tick(1u);
 	observe(&got, st, NO_KEY, before, ab, pb, fb, false, kb);
 	snprintf(want, sizeof want, "remove:%u", st->pending);
-	ok = st->screen == S15_SCR_SYSTEM ? tok(&got, "factory_reset") :
+	/* S-15.061: the request, its result's view */
+	ok = st->screen == S15_SCR_SYSTEM && st->pending == 2u ? tok(&got, "psoc:48 01") &&
+	     F.volcal == 1u && F.n_removed == 0u && M.screen == S15_SCR_RESULT :
+	     st->screen == S15_SCR_SYSTEM ? tok(&got, "factory_reset") :
+	     /* S-15.094: the write, its result shown */
+	     st->screen == S15_SCR_FACTORY ? tok(&got, "os_write") && F.os_write == 1u &&
+	     M.screen == S15_SCR_FACTORY && M.osw == S15_OSW_VIEW_DONE :
 	     st->screen == S15_SCR_PACKS ? tok(&got, want) :
 	     st->screen == S15_SCR_FORMAT ? tok(&got, "format") :
 	     /* S-15.204: the write, its result's view; S-15.205: the removal */
@@ -1579,7 +1625,7 @@ static void test_files_scan(void)
 	CHECK(F.saves == 1u && F.files_scans == 0u, "S-12.062 a setting saved: no scan");
 	reset_fake(); default_boot(); BOOT.files_way = S15_FILES_RESTORED; start();
 	press(0x08);
-	press(0x12);
+	hold(0x12);
 	CHECK(F.os_write == 1u && F.files_scans == 0u, "S-12.062 the OS write: no scan");
 
 	/* a slave that stopped answering: no scan is asked of it */
@@ -1642,9 +1688,7 @@ static void test_rules(void)
 				kb = M.armed == S15_ARM_PACK;
 				armed_st = M.armed != S15_ARM_NONE;
 				ob = M.osw != S15_OSW_VIEW_NONE;
-				os_armed_before = M.armed == S15_ARM_OS_INSTALL ||
-						  M.armed == S15_ARM_OS_REMOVE ?
-						  M.armed : S15_ARM_NONE;
+				os_armed_before = os_armed();
 				ev(key, down);
 				observe(&got, st, key, before, ab, pb, fb, ob, kb);
 				next = M.screen;
@@ -1816,7 +1860,21 @@ static void test_rules(void)
 				if (tok_has(&got, "mtp_"))
 					rule(R_MTP_TARGET, before == S15_SCR_SETTINGS && down &&
 					     d == 5u, n, key, down, &got);
-				if (before == S15_SCR_FACTORY && st->mtp == MTP_OFF &&
+				/* S-15.061, S-15.094: the item's own key, no knob
+				 * click, begins the hold; no key runs either */
+				rule(R_HOLD, !tok(&got, "psoc:48 01") && !tok(&got, "os_write"),
+				     n, key, down, &got);
+				if (down && !armed_st &&
+				    ((before == S15_SCR_SYSTEM && d == 2u) ||
+				     (before == S15_SCR_FACTORY && d == 5u &&
+				      st->mtp == MTP_OFF && !st->osw_done && !st->osw_written))) {
+					const bool knob = key >= 0x0au && key <= 0x0du;
+
+					rule(R_HOLD, next == before && (knob ? got.n == 0u :
+					     only(&got, d == 2u ? "volcal_arm" : "osw_arm")),
+					     n, key, down, &got);
+				}
+				if (before == S15_SCR_FACTORY && st->mtp == MTP_OFF && !armed_st &&
 				    !st->osw_done && !st->osw_written && down) {
 					if (d == 2u)
 						rule(R_MTP_TARGET, only(&got, st->macos ?
@@ -1882,7 +1940,7 @@ static void test_rules(void)
 				if (tok(&got, "once_check") || tok(&got, "once"))
 					rule(R_OS_ONCE, down && ((d == 3u &&
 					     before == S15_SCR_FACTORY && st->mtp == MTP_OFF &&
-					     !st->osw_done && !st->osw_written) ||
+					     !armed_st && !st->osw_done && !st->osw_written) ||
 					     (d == 1u && before == S15_SCR_OS_FILE && !armed_st)),
 					     n, key, down, &got);
 
@@ -1913,8 +1971,7 @@ static void test_rules(void)
 				if (before == S15_SCR_OS_DONE && down)
 					rule(R_OS_FILES, d == 8u ? next == S15_SCR_OS_FILES :
 					     next == before && got.n == 0u, n, key, down, &got);
-				rule(R_OS_FILES, !tok(&got, "os_remove") &&
-				     !(tok(&got, "os_write") && before != S15_SCR_FACTORY),
+				rule(R_OS_FILES, !tok(&got, "os_remove"),
 				     n, key, down, &got);
 				if (tok(&got, "continue"))
 					rule(R_CONTINUE, down && ((d == 6u &&
@@ -2081,6 +2138,10 @@ static void test_os_files(void)
 		"g.ldr", "b.LDR", "a.ldr", ".hidden.ldr", "notes.txt", "f.ldr",
 		"e.ldr", "d.ldr", "c.ldr", "h.ldr", "an-os-file-with-a-name-that-is-far-too-long.ldr",
 	};
+	static char too_long[S15_OS_NAME_MAX + 1u];	/* one character past the most */
+
+	memset(too_long, 'a', S15_OS_NAME_MAX);
+	memcpy(too_long + S15_OS_NAME_MAX - 4u, ".ldr", 4);
 
 	reset_fake(); default_boot(); os_files_two(); start();
 	press(0x13);
@@ -2150,6 +2211,46 @@ static void test_os_files(void)
 	      strcmp(F.osf_path, "/yaffs2/os/op-xy-1.2.0.ldr") == 0 && F.osf_place == 1u,
 	      "S-15.204 Boot once: place 2's file, then the restart");
 	expect_screen("os_once_restarting");
+
+	/* /os changed since the list: the place is another file's, or past the
+	 * list, or /os can't be read; no start, and the reason under the file */
+	for (int k = 0; k < 3; k++) {
+		reset_fake(); default_boot(); os_files_two(); start();
+		F.once_rc = S15_ONCE_STARTED;
+		press(0x13); press(0x07);
+		if (k == 0)
+			F.osf_names[F.osf_n++] = "a.ldr";
+		else if (k == 1)
+			F.osf_n = 1;
+		else
+			F.osf_fails = true;
+		press(0x06);
+		CHECK(F.once == 0u && F.once_checks == 1u && M.screen == S15_SCR_OS_FILE &&
+		      strcmp(F.osf_path, "") == 0, "S-15.204 a changed /os starts nothing (%d)", k);
+		expect_screen("os_file_once_moved");
+	}
+	/* a file added after its place changes nothing */
+	reset_fake(); default_boot(); os_files_two(); start();
+	F.once_rc = S15_ONCE_STARTED;
+	press(0x13); press(0x07);
+	F.osf_names[F.osf_n++] = "z.ldr";
+	press(0x06);
+	CHECK(F.once == 1u, "S-15.204 its place kept: started");
+
+	/* S-15.203: a name too long to be listed is counted, in no place */
+	reset_fake(); default_boot(); start();
+	F.osf_n = 1;
+	F.osf_names[0] = too_long;
+	press(0x13);
+	expect_screen("os_files_long");
+	press(0x15);
+	F.osf_n = 2;
+	F.osf_names[1] = "b.ldr";
+	F.osf_sizes[1] = 1048576u;
+	press(0x13);
+	CHECK(M.osf.n == 1u && M.osf.more == 1u &&
+	      on_screen("dim:/os: the first 1 of 2") && on_screen("item:1 b.ldr\t1.0 MiB"),
+	      "S-15.203 one listed of two");
 
 	reset_fake(); default_boot(); start();
 	press(0x13);
@@ -2244,6 +2345,15 @@ static void test_os_list(void)
 	CHECK(s15_os_file_path(&l, 5, path, sizeof path) &&
 	      strcmp(path, "/yaffs2/os/g.ldr") == 0 && !s15_os_file_path(&l, 6, path, sizeof path) &&
 	      !s15_os_file_path(&l, 0, path, 12), "S-15.203 paths");
+	/* 127 characters fit, 128 are counted, in no place */
+	memset(path, 'z', sizeof path);
+	memcpy(path + S15_OS_NAME_MAX - 4u, ".ldr", 5);
+	s15_os_files_init(&l);
+	s15_os_files_offer(&l, path);
+	CHECK(l.n == 0u && l.more == 1u && !s15_os_file_name(path), "S-15.203 128 characters");
+	s15_os_files_offer(&l, path + 1);
+	CHECK(l.n == 1u && l.more == 1u && strcmp(l.name[0], path + 1) == 0,
+	      "S-15.203 127 characters");
 	s15_size_text(&b, 0u);
 	CHECK(strcmp(b.s, "0.0 KiB") == 0, "size 0");
 	s15_size_text(&b, 8388608u);
@@ -2495,6 +2605,19 @@ static void test_screens(void)
 	CHECK(F.saves == 0u && !M.dev_mode && !M.host_event, "S-15.193 host key: not saved");
 	press(0x06);
 	CHECK(F.saves == 1u && F.saved.dev_mode && M.dev_mode, "S-15.193 the unit's key saves");
+	/* nor does the unit's next change of another setting save it */
+	reset_fake(); default_boot(); start();
+	press(0x07);
+	s15_menu_host_event(&M, 0x06, true);
+	s15_menu_host_event(&M, 0x06, false);
+	M.host_link = false;		/* a host's HL_SET */
+	press(0x12);
+	CHECK(F.saves == 1u && !F.saved.mtp_macos && F.saved.dev_mode && F.saved.host_link &&
+	      !M.dev_mode && !M.host_link, "S-15.193 only the unit's change is saved");
+	press(0x06);
+	press(0x06);
+	CHECK(F.saves == 3u && !F.saved.dev_mode && !F.saved.mtp_macos && F.saved.host_link,
+	      "S-15.193 the unit's own change of it is");
 
 	/* S-15.173: Settings' 3 opens Display, whose digit 3 steps the scheme
 	 * in enum ui_scheme's order, Amber, Mono, Paper, Night, the twelve
@@ -3169,8 +3292,20 @@ static void test_reset_and_system(void)
 	press(0x12);
 	clear_records();
 	press(0x07);
-	CHECK(F.volcal == 1u && M.screen == S15_SCR_MAIN &&
-	      usb_called(S15_USB_MAIN), "S-15.061 0x48 {01}, then main");
+	CHECK(F.volcal == 0u && M.screen == S15_SCR_SYSTEM, "S-15.061 no press resets it");
+	s15_menu_host_event(&M, 0x07, true);
+	CHECK(M.armed == S15_ARM_NONE, "S-15.061 no host's key either");
+	s15_menu_host_event(&M, 0x07, false);
+	ev(0x07, true);
+	expect_screen("system_volcal_armed");
+	tick(S15_HOLD_MS);
+	CHECK(F.volcal == 1u && F.n_usb == 0u && M.screen == S15_SCR_RESULT,
+	      "S-15.061 0x48 {01} at the hold's time");
+	expect_screen("volcal_done");
+	expect_title("volcal");
+	ev(0x07, false);
+	press(0x15);
+	CHECK(F.volcal == 1u && M.screen == S15_SCR_SYSTEM, "S-15.061 then 8 goes back");
 
 	/* S-15.062 - S-15.065 */
 	reset_fake(); default_boot(); start();
@@ -3321,6 +3456,9 @@ static void test_no_hold(void)
 	press(0x09);
 	CHECK(!M.host_no_hold, "S-15.202 4 again turns it off");
 	expect_screen("factory");
+	/* the white knob is digit 4 too, and never confirms or turns this */
+	press(0x0d);
+	CHECK(!M.host_no_hold && M.screen == S15_SCR_FACTORY, "S-15.202 never the white knob");
 }
 
 /* No log line ever holds the key's text. */
@@ -3500,6 +3638,14 @@ static void test_factory(void)
 		F.osw = (enum s15_os_write)r;
 		press(0x08);
 		press(0x12);
+		s15_menu_host_event(&M, 0x12, true);
+		CHECK(F.os_write == 0u && M.armed == S15_ARM_NONE,
+		      "S-15.094 no press writes, nor a host's key");
+		s15_menu_host_event(&M, 0x12, false);
+		ev(0x12, true);
+		expect_screen("factory_os_write_armed");
+		tick(S15_HOLD_MS);
+		ev(0x12, false);
 		CHECK(appended("Looking for /os.ldr...") && F.os_write == 1u,
 		      "S-15.094 reads /os.ldr");
 		CHECK(F.osw_in.result == S15_OSW_FAILED && F.osw_in.why == S15_OSW_WHY_NONE &&
@@ -3596,7 +3742,7 @@ static void test_os_write(void)
 		press(0x08);
 		clear_records();
 		n_app = 0;
-		press(0x12);
+		hold(0x12);
 		CHECK(F.os_write == 1u, "%s: one write", c->name);
 		expect_last_lines(c->name, c->lines);
 		expect_title("factory_oswrite");
@@ -3642,7 +3788,7 @@ static void test_os_write(void)
 		 * the OS, also when select 0 failed (the restart resets the
 		 * slave, S-05.033). */
 		if (strcmp(c->result, "ok") == 0) {
-			press(0x12);
+			hold(0x12);
 			press(0x13);
 			CHECK(F.cont == 1u && F.cont_view && F.reset_w7 == 0u &&
 			      M.screen == S15_SCR_STARTING, "%s: 6 continues", c->name);
@@ -3655,7 +3801,7 @@ static void test_os_write(void)
 	s15_menu_init(&M, &wb_device_opxy, &BOOT, &env_bare, &LOG);
 	s15_menu_start(&M);
 	press(0x08);
-	press(0x12);
+	hold(0x12);
 	CHECK(M.osw_written && M.osw == S15_OSW_VIEW_DONE, "bare: the write succeeds");
 	press(0x13);
 	CHECK(F.reset_w7 == 1u && F.restart_line && F.cont == 0u &&
@@ -4292,7 +4438,7 @@ static void test_os_once(void)
 	reset_fake(); default_boot(); start();
 	press(0x08);
 	F.once_rc = S15_ONCE_STARTED;
-	press(0x12);
+	hold(0x12);
 	clear_records();
 	press(0x08);
 	CHECK(F.once_checks == 0u && F.once == 0u && M.osw == S15_OSW_VIEW_DONE,
@@ -4913,13 +5059,20 @@ static void raw_press(unsigned key)
 	s15_menu_event(&M, key, false);
 }
 
+static void raw_hold(unsigned key)
+{
+	s15_menu_event(&M, key, true);
+	tick(S15_HOLD_MS);
+	s15_menu_event(&M, key, false);
+}
+
 static void test_hold(void)
 {
 	/* S-15.092: the OS write; digits 6 and 8 read after it, before the
 	 * board's release, have no effect. */
 	reset_fake(); default_boot(); F.osw = S15_OSW_OK; start();
 	press(0x08);
-	raw_press(0x12);
+	raw_hold(0x12);
 	CHECK(s15_menu_held(&M) && M.osw_written, "the OS write holds the keys");
 	raw_press(0x13);
 	raw_press(0x15);
@@ -4935,7 +5088,7 @@ static void test_hold(void)
 	/* A key held across the release acts only after an up and a down. */
 	reset_fake(); default_boot(); F.osw = S15_OSW_OK; start();
 	press(0x08);
-	raw_press(0x12);
+	raw_hold(0x12);
 	s15_menu_event(&M, 0x13, true);
 	s15_menu_release(&M);
 	s15_menu_event(&M, 0x13, true);   /* a repeated down */
@@ -4989,6 +5142,75 @@ static void test_hold(void)
 	raw_press(0x12);
 	raw_press(0x06);
 	CHECK(M.keytest && !s15_menu_held(&M), "the key test");
+}
+
+/* S-15.015: at the end of a hold's time the keys are read before its action
+ * runs: a release that waited cancels it, and so does no answer. */
+static void test_hold_end(void)
+{
+	reset_fake(); default_boot(); start();
+	press(0x12);
+	ev(0x14, true);
+	tick(S15_HOLD_MS - 1u);
+	CHECK(F.keys_reads == 0u && M.armed == S15_ARM_RESET, "S-15.015 not read before");
+	tick(1);
+	CHECK(F.keys_reads == 1u && F.n_removed == 3u, "S-15.015 still down: it runs");
+	tick(S15_HOLD_MS);
+	CHECK(F.keys_reads == 1u && F.n_removed == 3u, "S-15.015 once");
+
+	reset_fake(); default_boot(); start();
+	press(0x12);
+	ev(0x14, true);
+	F.keys_late = 0x14u + 1u;
+	tick(S15_HOLD_MS + 3000u);
+	CHECK(F.keys_reads == 1u && F.n_removed == 0u && F.erase_fat == 0u &&
+	      M.armed == S15_ARM_NONE && M.screen == S15_SCR_SYSTEM,
+	      "S-15.015 a late release cancels");
+	hold(0x14);
+	CHECK(F.n_removed == 3u, "S-15.015 the next hold runs");
+
+	/* another key's late release changes nothing */
+	reset_fake(); default_boot(); start();
+	press(0x12);
+	ev(0x14, true);
+	F.keys_late = 0x01u + 1u;
+	tick(S15_HOLD_MS);
+	CHECK(F.n_removed == 3u, "S-15.015 another key's release");
+
+	reset_fake(); default_boot(); start();
+	press(0x12);
+	ev(0x14, true);
+	F.keys_dead = true;
+	tick(S15_HOLD_MS);
+	CHECK(F.keys_reads == 1u && F.n_removed == 0u && M.armed == S15_ARM_NONE,
+	      "S-15.015 no answer cancels");
+	F.keys_dead = false;
+	tick(S15_HOLD_MS);
+	CHECK(F.n_removed == 0u, "S-15.015 not without a new press");
+	ev(0x14, false);
+	hold(0x14);
+	CHECK(F.n_removed == 3u, "S-15.015 a new press");
+
+	/* the time alone, told before a key event, runs nothing: that event is
+	 * the release */
+	reset_fake(); default_boot(); start();
+	press(0x12);
+	ev(0x14, true);
+	T += S15_HOLD_MS + 1u;
+	s15_menu_time(&M, T);
+	CHECK(F.n_removed == 0u && F.keys_reads == 0u, "S-15.015 the time alone");
+	ev(0x14, false);
+	tick(0);
+	CHECK(F.n_removed == 0u && M.armed == S15_ARM_NONE, "S-15.015 the release first");
+
+	/* a host's hold: its queue has every event, the PSoC is not asked */
+	reset_fake(); default_boot(); start();
+	press(0x12);
+	press(0x12);
+	s15_menu_host_event(&M, 0x06, true);
+	F.keys_dead = true;
+	tick(S15_HOLD_MS);
+	CHECK(F.format == 1u && F.keys_reads == 0u, "S-15.015 a host's hold");
 }
 
 /* A step row's label ends before its bar or result: the phases' and the steps'. */
@@ -5301,6 +5523,18 @@ static void test_host_link(void)
 	CHECK(M.screen == S15_SCR_MAIN && s15_menu_approve_result(&M) == S15_APPROVE_TIMEOUT,
 	      "60 s: timed out");
 	expect_screen("main_plain");
+	/* a key starts the time again: a hold let go near its end leaves 60 s */
+	CHECK(s15_menu_approve_open(&M), "S-15.198 asked again");
+	tick(S15_APPROVE_MS - 1000u);
+	ev(0x06, true);
+	tick(3000u);
+	ev(0x06, false);
+	tick(S15_APPROVE_MS - 1u);
+	CHECK(M.screen == S15_SCR_APPROVE, "S-15.198 60 s from the last key");
+	s15_menu_host_event(&M, 0x06, true);	/* a host's key is none */
+	tick(1u);
+	CHECK(s15_menu_approve_result(&M) == S15_APPROVE_TIMEOUT, "S-15.198 then timed out");
+	s15_menu_host_event(&M, 0x06, false);
 	/* not over a hold or the upgrade screen */
 	press(0x12);
 	ev(0x14, true);
@@ -5375,7 +5609,7 @@ static void test_host_link(void)
 		/* the developer menu's own write is as it was */
 		reset_fake(); default_boot(); start();
 		press(0x08);
-		press(0x12);
+		hold(0x12);
 		press(0x15);
 		CHECK(M.screen == S15_SCR_FACTORY, "the unit's write: back to Developer");
 	}
@@ -5702,6 +5936,7 @@ int main(void)
 	test_os_once();
 	test_os_write();
 	test_hold();
+	test_hold_end();
 	test_upgrade();
 	test_select_screen();
 	test_select_canceled();

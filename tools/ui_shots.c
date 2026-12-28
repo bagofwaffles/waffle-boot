@@ -1235,14 +1235,14 @@ int main(int argc, char **argv)
 	osw_dir = d;
 	osw_how = OSW_RUN;
 	setup(); start();
-	press(0x08); press(0x12);
+	press(0x08); hold(0x12);
 	osw_how = OSW_DONE;
 	setup(); start();
-	press(0x08); press(0x12);
+	press(0x08); hold(0x12);
 	bad |= shot(d, "oswrite-done");
 	osw_how = OSW_FAILED;
 	setup(); start();
-	press(0x08); press(0x12);
+	press(0x08); hold(0x12);
 	bad |= shot(d, "oswrite-failed");
 	bad |= osw_bad;
 

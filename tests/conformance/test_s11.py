@@ -142,7 +142,7 @@ NOTES = ('content=', 'select:', 'skip:')
 ALL_ON = dict(steps_off=(), answer=lambda pickable: ('install', pickable))
 
 
-WRITES = ('meta', 'meta_fails', 'progress', 'progress_fails', 'nordic')
+WRITES = ('meta', 'meta_fails', 'progress', 'progress_fails', 'nordic', 'emmc')
 STEP_OF = {'os_write': 1, 'sw_version': 1, 'bootloader_write': 2, 'nordic_send:ble': 3, 'nordic_slot': 4,
            'nordic_send:bl0': 4, 'nordic_send:bl1': 4, 'psoc_program': 5,
            'fs_remove': 0, 'fs_move': 0, 'fs_copy': 0}
@@ -401,8 +401,9 @@ class Refusals(unittest.TestCase):
                     continue
                 for comp in e['components']:
                     self.assertIn('upgrade/' + model().COMPONENTS[comp][0], after, comp)
-                for p in e.get('staged', []):
-                    self.assertIn('upgrade/' + p, after)
+                for p in e.get('staged', []):       # the run has moved the content to its place (S-11.079)
+                    at = p.replace('firmware/blackfin/content/', 'content/', 1)
+                    self.assertIn(at if at != p else 'upgrade/' + p, after)
 
     @scenario('S-11/SC-11-REFUSE')
     def test_SC_11_REFUSE_read_errors(self):
@@ -926,7 +927,7 @@ class Runs(unittest.TestCase):
     @scenario('S-11/SC-11-RUN-FAIL')
     def test_SC_11_RUN_FAIL(self):
         """The Nordic failing the application transfer: steps 0-3 run, step 3 Failure, record 03 00; after it
-        one metadata write setting the state to 0 with os_version as it was, then the Nordic's exit; the next
+        the eMMC's flush and one metadata write setting the state to 0 with os_version as it was, then the Nordic's exit; the next
         boot, keys not held, boots the OS and writes nothing. Variant content-only: the content step failing
         on a move, no metadata write at all."""
         z = fwzip.build({'os': os_img(300, 1), 'ble': img(200, 2)}, version=(1, 2, 0))
@@ -945,7 +946,8 @@ class Runs(unittest.TestCase):
         self.assertEqual((r.outcome, r.step, r.result), ('failed', 3, m.FAILURE))
         self.assertEqual(out['fail/record'], '0300')
         w = writes(lg)
-        self.assertEqual(w[w.index('progress:3,0'):], ['progress:3,0', 'meta:state=0', 'nordic:exit_dfu_if_in_dfu'])
+        self.assertEqual(w[w.index('progress:3,0'):],
+                         ['progress:3,0', 'emmc:flush', 'meta:state=0', 'nordic:exit_dfu_if_in_dfu'])
         self.assertEqual(out['fail/meta'], '0x0 ' + OLD)
         self.assertEqual(out['boot'], 'os 0x0')
         self.assertEqual(log(out['boot/log']), [])
@@ -1003,12 +1005,17 @@ class Runs(unittest.TestCase):
     @scenario('S-11/SC-11-PSOC')
     def test_SC_11_PSOC(self):
         """backplane.cyacd: the PSoC at the package's version (Already installed: no programming), older
-        (OK), failing (Failure; the run stops)."""
+        (OK), failing (Failure; the run stops). S-11.071: with no external power it fails with nothing
+        programmed and a Nordic step runs; with a battery that is not usable the Nordic's fails too."""
         z = fwzip.build({'backplane': img(300, 5)}, version=(1, 2, 0))
         s = Session()
         self.install(s, 'equal', z, extra=['copro 0.0.0.0 0.0.0.0 1.2.0.0'])
         self.install(s, 'older', z, extra=['copro 0.0.0.0 0.0.0.0 1.1.0.0'])
         self.install(s, 'fails', z, extra=['set psoc 0'])
+        self.install(s, 'no_cable', z, extra=['set psoc 1', 'set power no_cable'])
+        zb = fwzip.build({'ble': img(200, 2), 'backplane': img(300, 5)}, version=(1, 2, 0))
+        self.install(s, 'both_no_cable', zb)
+        self.install(s, 'both_battery', zb, extra=['set power battery'])
         out = s.run()
         self.assertNotIn('psoc_program', log(out['equal/log']))
         self.assertEqual(Result(out['equal']).outcome, 'nothing')
@@ -1017,6 +1024,16 @@ class Runs(unittest.TestCase):
         r = Result(out['fails'])
         self.assertEqual((r.outcome, r.step, r.result), ('failed', 5, 1))
         self.assertNotIn('progress:6,0', log(out['fails/log']))
+        r = Result(out['no_cable'])
+        self.assertEqual((r.outcome, r.step, r.result), ('failed', 5, 1))
+        self.assertNotIn('psoc_program', log(out['no_cable/log']))
+        r = Result(out['both_no_cable'])
+        self.assertEqual((r.outcome, r.step, r.result), ('failed', 5, 1))
+        self.assertIn('nordic_send:ble', log(out['both_no_cable/log']))
+        self.assertNotIn('psoc_program', log(out['both_no_cable/log']))
+        r = Result(out['both_battery'])
+        self.assertEqual((r.outcome, r.step, r.result), ('failed', 3, 1))
+        self.assertNotIn('nordic_send:ble', log(out['both_battery/log']))
 
     @scenario('S-11/SC-11-SIG')
     def test_SC_11_SIG(self):

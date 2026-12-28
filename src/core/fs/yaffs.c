@@ -87,8 +87,10 @@ static bool remove_at(char *path, size_t len)
 	bool dir = false;
 	uint32_t size;
 
+	/* a listed child that cannot be read is no removed one: without a
+	 * failure here its parent would list it again for ever */
 	if (!lstat_kind(path, &dir, &size))
-		return true;
+		return false;
 	if (!dir)
 		return yaffs_unlink(path) == 0;
 	for (;;) {
@@ -133,13 +135,21 @@ static bool refuse(struct wire_yaffs *y)
 	return y->guarded;
 }
 
+/* rc, a write's that took place counted */
+static int wrote(struct wire_yaffs *y, int rc)
+{
+	if (rc == 0)
+		y->writes++;
+	return rc;
+}
+
 static int g_write(void *ctx, uint32_t lba, const void *buf, uint32_t count)
 {
 	struct wire_yaffs *y = ctx;
 
 	if (refuse(y))
 		return -1;
-	return y->bd->write(y->bd->ctx, lba, buf, count);
+	return wrote(y, y->bd->write(y->bd->ctx, lba, buf, count));
 }
 
 /* bd's reliable write, or its plain write where it has none, as the glue
@@ -151,8 +161,8 @@ static int g_write_reliable(void *ctx, uint32_t lba, const void *buf, uint32_t c
 	if (refuse(y))
 		return -1;
 	if (y->bd->write_reliable != NULL)
-		return y->bd->write_reliable(y->bd->ctx, lba, buf, count);
-	return y->bd->write(y->bd->ctx, lba, buf, count);
+		return wrote(y, y->bd->write_reliable(y->bd->ctx, lba, buf, count));
+	return wrote(y, y->bd->write(y->bd->ctx, lba, buf, count));
 }
 
 static int g_erase(void *ctx, uint32_t lba, uint32_t count)
@@ -358,20 +368,43 @@ bool wire_yaffs_for_write(struct wire_yaffs *y, bool busy)
 	return true;
 }
 
-void wire_yaffs_unmount(struct wire_yaffs *y)
+/* The chunks yaffs2 holds in its cache for the eMMC. */
+static uint32_t held(const struct yaffs_dev *d)
 {
-	if (y->fd >= 0)
-		(void)wire_yaffs_staging_close(y);
-	if (y->mounted)
-		(void)yaffs_unmount(y->mount);
+	uint32_t n = 0;
+
+	for (int i = 0; i < d->cache_mgr.n_caches; i++)
+		if (d->cache_mgr.cache[i].object != NULL && d->cache_mgr.cache[i].dirty)
+			n++;
+	return n;
+}
+
+/*
+ * Forced: a file someone left open (an earlier master, whose descriptors
+ * no one closes) must not keep the volume mounted for the rest of the
+ * power-on. yaffs2 writes the chunks it holds first and does not say when
+ * one was not written, so the writes that took place are counted.
+ */
+bool wire_yaffs_unmount(struct wire_yaffs *y)
+{
+	bool ok = y->fd < 0 || wire_yaffs_staging_close(y);
+
+	if (y->mounted) {
+		const uint32_t n = held(&y->dev), w0 = y->writes;
+
+		if (yaffs_unmount2(y->mount, 1) != 0 || y->writes - w0 < n)
+			ok = false;
+	}
 	y->mounted = false;
 	y->restored = false;
 	y->guarded = false;
+	y->unmount_failed = !ok;
+	return ok;
 }
 
 void wire_yaffs_detach(struct wire_yaffs *y)
 {
-	wire_yaffs_unmount(y);
+	(void)wire_yaffs_unmount(y);
 	if (y->added)
 		yaffs_remove_device(&y->dev);
 	y->added = false;
@@ -379,27 +412,15 @@ void wire_yaffs_detach(struct wire_yaffs *y)
 
 bool wire_yaffs_format(struct wire_yaffs *y)
 {
-	const struct wb_blockdev *bd = y->bd;
-
 	if (!y->added)
 		return false;
-	wire_yaffs_unmount(y);
-	memset(y->buf, 0, sizeof(y->buf));
-	for (uint32_t b = y->first_block; b <= y->last_block; b++) {
-		uint32_t lba = b * WB_YAFFS_SECTORS_PER_BLOCK;
-
-		if (bd->erase != NULL) {
-			if (bd->erase(bd->ctx, lba, WB_YAFFS_SECTORS_PER_BLOCK))
-				return false;
-			continue;
-		}
-		for (uint32_t s = 0; s < WB_YAFFS_SECTORS_PER_BLOCK;
-		     s += WB_YAFFS_SECTORS_PER_CHUNK) {
-			if (bd->write(bd->ctx, lba + s, y->buf,
-				      WB_YAFFS_SECTORS_PER_CHUNK))
-				return false;
-		}
+	if (!wire_yaffs_unmount(y)) {
+		(void)wire_yaffs_mount(y);	/* nothing erased (S-12.057) */
+		return false;
 	}
+	for (uint32_t b = y->first_block; b <= y->last_block; b++)
+		if (wb_yaffs_erase_block(y->bd, b * WB_YAFFS_SECTORS_PER_BLOCK) != 0)
+			return false;
 	return wire_yaffs_mount(y) == WIRE_MOUNT_OK;
 }
 
@@ -572,8 +593,13 @@ bool wire_yaffs_stat(struct wire_yaffs *y, const char *rel, bool *is_dir,
 
 bool wire_yaffs_remove(struct wire_yaffs *y, const char *rel)
 {
-	return y->mounted && full(y, y->path, rel) &&
-	       remove_at(y->path, wb_strlen(y->path));
+	struct yaffs_stat st;
+
+	if (!y->mounted || !full(y, y->path, rel))
+		return false;
+	if (yaffs_lstat(y->path, &st) != 0 && yaffsfs_GetLastError() == -ENOENT)
+		return true;				/* missing: nothing to do */
+	return remove_at(y->path, wb_strlen(y->path));
 }
 
 bool wire_yaffs_mkdir(struct wire_yaffs *y, const char *rel)

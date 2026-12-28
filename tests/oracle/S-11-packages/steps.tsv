@@ -838,6 +838,198 @@ keyboard	"{""forced"": 1, ""present"": 1, ""rel"": ""newer"", ""selected"": 1, "
 keyboard	"{""forced"": 1, ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
 keyboard	"{""forced"": 1, ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 0}"	Skipped	exit
 keyboard	"{""forced"": 1, ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 0}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	OK	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Bad file	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	OK	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Bad file	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	Failure	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Failure	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	OK	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Bad file	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	OK	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Bad file	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""ok"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	OK	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Bad file	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""no_cable"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Failure	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Failure	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""battery"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	OK	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Bad file	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""equal"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 1, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+ble bootloader	"{""forced"": 0, ""power"": ""silent"", ""present0"": 1, ""present1"": 1, ""rel"": ""newer"", ""selected"": 0, ""slot"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	OK	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Bad file	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""ok"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	Failure	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Failure	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""no_cable"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	Failure	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Failure	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""battery"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Already installed	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 1, ""write_ok"": 1}"	OK	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Bad file	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 1, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""equal"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 1, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
+keyboard	"{""forced"": 0, ""power"": ""silent"", ""present"": 1, ""rel"": ""newer"", ""selected"": 0, ""staged"": ""bad"", ""switched_on"": 0, ""write_ok"": 1}"	Skipped	exit
 os	"{""option"": 0, ""present"": 1, ""selected"": 1, ""staged"": ""bad"", ""write_ok"": 1}"	Bad file	exit
 os	"{""option"": 0, ""present"": 1, ""selected"": 1, ""staged"": ""bad"", ""write_ok"": 0}"	Bad file	exit
 os	"{""option"": 0, ""present"": 0, ""selected"": 1, ""staged"": ""bad"", ""write_ok"": 1}"	Not found	exit

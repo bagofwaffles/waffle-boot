@@ -326,18 +326,11 @@ static int meta_sector_store(const struct s02_env *env)
 	return rc;
 }
 
-/*
- * S-02.064 step 0: the sector read twice into the scratch and compared, so
- * that a read that returned wrong bytes with no error is not written into
- * both copies. Nothing is erased when the two reads differ.
- */
-static int meta_sector_read(const struct s02_env *env)
+/* A second read of the metadata sector against the scratch's. */
+static int meta_sector_again(const struct s02_env *env)
 {
 	uint32_t off;
 
-	if (env->flash->read(env->flash->ctx, S02_META_OFF, env->scratch,
-			     S02_SECTOR_SIZE) != 0)
-		return S02_ERR_IO;
 	for (off = 0; off < S02_SECTOR_SIZE; off += S02_PAGE_SIZE) {
 		uint8_t page[S02_PAGE_SIZE];
 
@@ -348,6 +341,29 @@ static int meta_sector_read(const struct s02_env *env)
 			return S02_ERR_VERIFY;
 	}
 	return S02_OK;
+}
+
+/*
+ * S-02.064 step 0: the sector read twice into the scratch and compared, so
+ * that a read that returned wrong bytes with no error is not written into
+ * both copies. Nothing is erased when the two reads differ.
+ */
+static int meta_sector_read(const struct s02_env *env)
+{
+	if (env->flash->read(env->flash->ctx, S02_META_OFF, env->scratch,
+			     S02_SECTOR_SIZE) != 0)
+		return S02_ERR_IO;
+	return meta_sector_again(env);
+}
+
+/* A second read of the mirror against the first. */
+static int mirror_again(const struct s02_env *env, const uint8_t *mirror, uint32_t size)
+{
+	uint8_t again[S02_MIRROR_SIZE];
+
+	if (env->flash->read(env->flash->ctx, S02_MIRROR_OFF, again, 2u * size) != 0)
+		return S02_ERR_IO;
+	return same(again, mirror, 2u * size) ? S02_OK : S02_ERR_VERIFY;
 }
 
 /* S-02.060, S-02.061, S-02.064 */
@@ -398,6 +414,7 @@ int s02_meta_restore(const struct s02_env *env, bool *restored)
 {
 	const uint32_t size = s02_meta_size(env);
 	uint8_t mirror[S02_MIRROR_SIZE];
+	int rc;
 
 	*restored = false;
 	if (env->scratch_len < S02_SECTOR_SIZE)
@@ -411,8 +428,29 @@ int s02_meta_restore(const struct s02_env *env, bool *restored)
 		return S02_ERR_IO;
 	if (same(env->scratch, mirror, size))
 		return S02_OK;
+	/* What the erase loses is programmed again as it was read, so a read
+	 * that returned wrong bytes with no error would stay for good: both
+	 * are read again, and nothing is erased unless the reads agree. */
+	rc = mirror_again(env, mirror, size);
+	if (rc == S02_OK)
+		rc = meta_sector_again(env);
+	if (rc != S02_OK)
+		return rc;
 	/* The mirror wins; the rest of the sector is kept as read. */
 	wb_copy(env->scratch, mirror, size);
 	*restored = true;
 	return meta_sector_store(env);
+}
+
+/* S-02.065 */
+bool s02_mirror_record(const struct s02_env *env, uint8_t *rec)
+{
+	const uint32_t size = s02_meta_size(env);
+	uint8_t mirror[S02_MIRROR_SIZE];
+
+	if (env->flash->read(env->flash->ctx, S02_MIRROR_OFF, mirror, 2u * size) != 0 ||
+	    !s02_mirror_valid_n(mirror, size) || mirror_again(env, mirror, size) != S02_OK)
+		return false;
+	wb_copy(rec, mirror, size);
+	return true;
 }

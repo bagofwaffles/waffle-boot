@@ -89,6 +89,8 @@ FILL = w.check_stream.ldr.FILL
 # blocks the unit's scan() refuses where the front is: they must fail the tool's check too
 STRADDLE = with_block(make_image(), mkldr.header(0, 0x11A03F00, 0x200, 0), bytes(0x200))
 FILLED = with_block(make_image(), mkldr.header(FILL, 0x11A04000, 0x20, 0))
+# a block that ends no stream (S-05.024): refused as no bootable stream
+IGNORED_FINAL = with_block(make_image(), mkldr.header(mkldr.IGNORE | mkldr.FINAL, 0x11A00000, 0, 0))
 
 
 class ImageChecks(unittest.TestCase):
@@ -108,8 +110,9 @@ class ImageChecks(unittest.TestCase):
         self.assertEqual(w.check_image(img)[0], [])
 
     def test_not_a_stream(self):
-        probs, _ = w.check_image(b'\x00' * 64)
-        self.assertTrue(any('parse' in p for p in probs))
+        for img in (b'\x00' * 64, IGNORED_FINAL):
+            probs, _ = w.check_image(img)
+            self.assertTrue(any('parse' in p for p in probs))
 
     def test_no_front(self):
         probs, _ = w.check_image(make_image(front_crc_ok=False))

@@ -952,9 +952,17 @@ void opxy_menu_show_now(struct opxy_master *m)
 
 void opxy_menu_tick(struct opxy_master *m)
 {
+	s15_menu_tick(&m->sv.menu, (uint32_t)wb_time_ms(&m->hw.time));
+	/* the tick may have asked for the keys, or run a hold's action */
+	if (m->sv.view_on)
+		ui_view_tick(&m->sv.view, (uint32_t)wb_time_ms(&m->hw.time));
+}
+
+void opxy_menu_time(struct opxy_master *m)
+{
 	const uint32_t now = (uint32_t)wb_time_ms(&m->hw.time);
 
-	s15_menu_tick(&m->sv.menu, now);
+	s15_menu_time(&m->sv.menu, now);
 	if (m->sv.view_on)
 		ui_view_tick(&m->sv.view, now);
 }
@@ -1639,9 +1647,17 @@ static void env_volcal(void *ctx)
 	s07_volcal(&m->psoc);
 }
 
+/* A long call as the others are; the export withdraws and offers the disk
+ * itself (S-12.018). */
 static void env_system_info(void *ctx)
 {
-	opxy_system_info(ctx);
+	struct opxy_master *m = ctx;
+
+	opxy_host_hold_begin(m);
+	s15_menu_hold(&m->sv.menu);
+	opxy_menu_show_now(m);
+	opxy_system_info(m);
+	opxy_host_hold_end(m);
 }
 
 /*
@@ -1880,6 +1896,7 @@ void opxy_menu_env(struct opxy_master *m, struct s15_env_ops *env)
 	env->key_save = OPXY_TESTOS_OR(NULL, env_key_save);	/* S-15.206 */
 	env->power_set = OPXY_TESTOS_OR(NULL, env_power_set);	/* S-15.209 */
 	env->power_ready = OPXY_TESTOS_OR(NULL, env_power_ready);
+	env->keys_read = opxy_held_keys_read;
 	env->continue_os = OPXY_TESTOS_OR(NULL, env_continue_os);
 	env->start_log_read = env_start_log_read;
 	env->files_scan = env_files_scan;

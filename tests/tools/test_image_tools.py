@@ -332,6 +332,15 @@ class FrontMerge(unittest.TestCase):
         with self.assertRaises(SystemExit):
             mkldr.merged(elf32.Elf(fimage(extra=[span])), elf32.Elf(front()), elf32.Elf(stub()))
 
+    def test_run_in_the_front_data_cache_refused(self):
+        # The upper half of L1 data A is the front's data cache, so the front
+        # does not check a run there (FR_READABLE).
+        for addr in (0x11804000, 0x11805000, 0x11806FF8):
+            run = ('.l1.cache', elf32.SHT_PROGBITS, WA, addr, b'\x67' * 8)
+            with self.assertRaises(SystemExit, msg='%08x' % addr) as cm:
+                mkldr.merged(elf32.Elf(fimage(extra=[run])), elf32.Elf(front()), elf32.Elf(stub()))
+            self.assertIn('%08x' % addr, str(cm.exception))
+
     def test_noload_over_the_front_refused(self):
         for addr in (0x08030800, 0x08030000, 0x08002000, 0x11803000):
             bss = ('.l2.bss', elf32.SHT_NOBITS, WA, addr, 0x100)

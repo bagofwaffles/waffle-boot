@@ -98,6 +98,9 @@
  *                         succeed
  *   slot 0                the boot slot the Nordic answers
  *   psoc 1 | os 1 | bootloader 1  the writes succeed
+ *   power ok | no_cable | battery  S-11.071's reading before a Nordic or
+ *                         the PSoC step: enough, no external power, the
+ *                         battery not usable
  *   staged - | bad | read_error  S-11.095's check of each image a step
  *                         would write or send: passes, fails (Bad file),
  *                         a read of the image fails (Internal error); the
@@ -257,6 +260,8 @@ static void lb_select(void *c, bool on)
 
 		s09_slave_request(&sl, lb.req, k < lb.req_n ? k : lb.req_n);
 	}
+	if (!on)
+		(void)s09_slave_work(&sl);
 	lb.sel = on;
 }
 
@@ -496,12 +501,13 @@ static struct {
 	unsigned stagefail, removefail, movefail, metafail, recordfail;
 	long cut;			/* -1: none */
 	char cut_at[LOG_TOKEN];		/* "": none */
+	int power;			/* S-11.071: 1 no cable, 2 battery */
 	int staged;			/* S-11.095: 0 passes, 1 bad, 2 read error */
 	uint8_t off;			/* S-11.073: S11_STEP_BIT() each */
 	enum s11_answer answer;		/* S-11.096 */
 	uint8_t give;			/* the steps given with an install */
 } cfg = { true, true, true, true, true, true, true, 0, -1, 0, false, 0,
-	  0, 0, 0, 0, 0, 0, -1, "", 0, 0,
+	  0, 0, 0, 0, 0, 0, -1, "", 0, 0, 0,
 	  S11_ANSWER_UNASKED, 0 };
 
 static struct {
@@ -603,6 +609,12 @@ static bool r_record(void *ctx, uint8_t s)
 	return wire_yaffs_staging_close(&Y) && ok;
 }
 
+static void r_flush(void *ctx)
+{
+	(void)ctx;
+	change("emmc:flush");
+}
+
 static bool r_enter(void *ctx)
 {
 	(void)ctx;
@@ -632,7 +644,7 @@ static enum s11_result r_step(void *ctx, unsigned s)
 }
 
 static const struct s11_run_ops run_ops = {
-	r_meta, r_complete, r_record, r_enter, r_versions, r_exit, r_step, NULL,
+	r_meta, r_complete, r_record, r_flush, r_enter, r_versions, r_exit, r_step, NULL,
 };
 
 /* The content step's volume: the yaffs2 one, its changes logged. */
@@ -772,9 +784,16 @@ static bool s_psoc(void *ctx)
 	return cfg.psoc;
 }
 
+/* S-11.071 */
+static bool s_power(void *ctx, unsigned step)
+{
+	(void)ctx;
+	return cfg.power != 2 && (cfg.power != 1 || step != S11_STEP_KEYBOARD);
+}
+
 static const struct s11_step_ops step_ops = {
 	s_content, s_os, s_sw, s_bootloader, s_failure, s_send, s_slot,
-	s_psoc, NULL,
+	s_psoc, s_power, NULL,
 };
 
 /* Steps as "0,1,2", or "-". */
@@ -1209,6 +1228,9 @@ static bool set(const struct h_cmd *c)
 					cfg.give = (uint8_t)(cfg.give |
 							     S11_STEP_BIT((unsigned)(*p - '0')));
 	}
+	else if (strcmp(k, "power") == 0)
+		cfg.power = strcmp(v, "no_cable") == 0 ? 1 :
+			    strcmp(v, "battery") == 0 ? 2 : 0;
 	else if (strcmp(k, "staged") == 0)
 		cfg.staged = strcmp(v, "bad") == 0 ? 1 :
 			     strcmp(v, "read_error") == 0 ? 2 : 0;

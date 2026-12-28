@@ -13,7 +13,7 @@
 
 int wb_spi_check(unsigned n, const struct wb_spi_config *c)
 {
-	if (n >= WB_SPI_COUNT || (c->ctl & (SPI_CTL_EN | SPI_CTL_MMSE)) ||
+	if (n >= WB_SPI_COUNT || (c->ctl & (SPI_CTL_EN | SPI_CTL_MMSE | SPI_CTL_RESERVED)) ||
 	    (c->ctl & SPI_CTL_SIZE_MASK) == SPI_CTL_SIZE_MASK ||
 	    (c->ctl & SPI_CTL_MIOM_MASK) == SPI_CTL_MIOM_MASK ||
 	    c->clk > 0xFFFFu || c->dly > 0x3FFu || c->sel > 7u)
@@ -375,6 +375,24 @@ static void begin(const struct wb_spi *s)
 	wb_mmr_write32(SPI_STAT(s->n), SPI_STAT_W1C);
 }
 
+/*
+ * A transfer that timed out may leave words in the FIFOs, which only the
+ * controller's disable empties (HRM, SPI_CTL.EN). The select goes high
+ * first, so the device sees its frame end before the pins are let go; the
+ * control value is kept, fast mode included.
+ */
+static void fifos_empty(const struct wb_spi *s)
+{
+	uint32_t ctl;
+
+	wb_spi_select(s, false);
+	ctl = wb_mmr_read32(SPI_CTL(s->n));
+	wb_mmr_write32(SPI_CTL(s->n), ctl & ~SPI_CTL_EN);
+	wb_mmr_sync();
+	wb_mmr_write32(SPI_CTL(s->n), ctl);
+	wb_mmr_sync();
+}
+
 /* Both channels off, status cleared; a receive overrun or mode fault fails. */
 static int finish(const struct wb_spi *s, int rc)
 {
@@ -384,6 +402,8 @@ static int finish(const struct wb_spi *s, int rc)
 	wb_mmr_write32(SPI_TXCTL(s->n), 0);
 	wb_mmr_write32(SPI_STAT(s->n), stat & SPI_STAT_W1C);
 	wb_mmr_sync();
+	if (rc == WB_SPI_TIMEOUT)
+		fifos_empty(s);
 	if (rc == WB_SPI_OK && (stat & (SPI_STAT_ROR | SPI_STAT_MF)))
 		rc = fault_note(s->n, WB_SPI_ERR_HW, stat, 0u,
 				WB_SPI_STAGE_OVERRUN);
@@ -494,7 +514,7 @@ int wb_spi_xfer(const struct wb_spi *s, const uint8_t *tx, uint8_t *rx,
 static int words_rc[WB_SPI_COUNT];
 
 /* Status reads a word in flight gets before the clock is looked at: a byte
- * at SCLK0 / 3 is in within a few. */
+ * at SCLK0 / 6 is in within a few. */
 #define WORD_SPIN 64u
 
 int wb_spi_words_begin(const struct wb_spi *s)
@@ -639,8 +659,6 @@ static unsigned recv_drain(const struct wb_spi *s)
 {
 	unsigned k = 0;
 
-	wb_mmr_write32(SPI_RXCTL(s->n), 0);
-	wb_mmr_sync();
 	while (k < RECV_DMA_DRAIN && !(wb_mmr_read32(SPI_STAT(s->n)) & SPI_STAT_RFE)) {
 		(void)wb_mmr_read32(SPI_RFIFO(s->n));
 		k++;
@@ -692,7 +710,7 @@ int wb_spi_recv_dma(const struct wb_spi *s, uint8_t *rx, size_t n)
 	if (s->n < WB_SPI_COUNT)
 		recv_drained[s->n] = 0u;
 	if (!counted_ok(s, n) || wb_spi_word_bytes(s) != 1u ||
-	    (s->ctl & SPI_CTL_MIOM_MASK) ||
+	    (s->ctl & SPI_CTL_MIOM_MASK) || ((at | n) & (WB_DCACHE_LINE - 1u)) != 0u ||
 	    (wb_dma_enabled(ch) && (wb_mmr_read32(DMA_STAT(ch)) & DMA_STAT_RUN_MASK) != 0u))
 		return refused(s);
 	/* a channel left enabled and idle (a boot ROM's, say) is stopped: it
@@ -726,6 +744,10 @@ int wb_spi_recv_dma(const struct wb_spi *s, uint8_t *rx, size_t n)
 	if (rc != WB_SPI_OK)
 		(void)fault_record(s->n, rc, wb_mmr_read32(SPI_STAT(s->n)),
 				   wb_mmr_read32(DMA_XCNT_CUR(ch)), stage, true);
+	/* the controller's channel off before the DMA's, so that no request
+	 * is left waiting for a stopped channel */
+	wb_mmr_write32(SPI_RXCTL(s->n), 0u);
+	wb_mmr_sync();
 	wb_dma_stop_idle(ch, s->t);
 	if (rc != WB_SPI_OK)
 		recv_drained[s->n] = (uint8_t)recv_drain(s);
@@ -813,11 +835,14 @@ static uint32_t testos_stat(const struct wb_spi *p)
 #define SLAVE_PART_MAX (WB_SPI_BRIDGE_MAX - WB_DCACHE_LINE)
 
 struct wb_spi_array wb_spi_tx_array WB_L1_BSS, wb_spi_rx_array WB_L1_BSS;
-/* A receive's partial first and last cache lines, its dropped words, and a
- * reply's two queued words: L1, which no cache line holds. */
+/* A receive's partial first and last cache lines and its dropped words: L1,
+ * which no cache line holds. */
 static _Alignas(32) uint8_t bounce[2][WB_DCACHE_LINE] WB_L1_BSS;
 static _Alignas(32) uint8_t dropped[WB_DCACHE_LINE] WB_L1_BSS;
-static _Alignas(8) uint32_t queued[2] WB_L1_BSS;
+/* A reply's two queued words, in DDR as the reply is, so that the channel
+ * goes from the one to the other within one memory; written back by
+ * queued_put(). */
+static _Alignas(8) uint32_t queued[2];
 
 /* A master's receive session open: its later parts find EN set. */
 static bool rx_open[WB_SPI_COUNT];
@@ -848,6 +873,14 @@ static bool arr_put(struct wb_spi_array *a, uint32_t cfg, uint8_t *mem,
 		}
 	}
 	return true;
+}
+
+/* The two words queued behind a reply (S-13b.044). */
+static bool queued_put(struct wb_spi_array *a)
+{
+	wb_dma_cache_send((uint32_t)(uintptr_t)queued, sizeof queued);
+	return arr_put(a, WB_DMA_ARRAY_SEND, (uint8_t *)queued, NULL,
+		       sizeof queued, false);
 }
 
 /*
@@ -982,10 +1015,10 @@ static int dma_wait(const struct wb_spi *s, unsigned ch, wb_mmr_addr count,
 }
 
 /*
- * A master's transfer given up: recorded, both channels stopped once idle
- * with their status acknowledged, TF masked and its latch cleared, both
- * controller channels off, the status cleared and EN clear; after a rung's
- * send SPI_CTL 0 and its clock put back.
+ * A master's transfer given up: recorded, both controller channels off, then
+ * both DMA channels stopped once idle with their status acknowledged, TF
+ * masked and its latch cleared, the status cleared and EN clear; after a
+ * rung's send SPI_CTL 0 and its clock put back.
  */
 static int master_fail(const struct wb_spi *s, int rc, uint32_t stage,
 		       bool rx, uint32_t ctl, bool rung)
@@ -994,12 +1027,13 @@ static int master_fail(const struct wb_spi *s, int rc, uint32_t stage,
 
 	(void)fault_record(n, rc, wb_mmr_read32(SPI_STAT(n)),
 			   wb_mmr_read32(rx ? SPI_RWC(n) : SPI_TWC(n)), stage, rx);
+	wb_mmr_write32(SPI_TXCTL(n), 0u);
+	wb_mmr_write32(SPI_RXCTL(n), 0u);
+	wb_mmr_sync();
 	wb_dma_stop_idle(WB_DMA_SPI0_TX + 2u * n, s->t);
 	wb_dma_stop_idle(WB_DMA_SPI0_RX + 2u * n, s->t);
 	wb_mmr_write32(SPI_IMSK_CLR(n), SPI_STAT_TF);
 	wb_mmr_write32(SPI_ILAT_CLR(n), SPI_STAT_TF);
-	wb_mmr_write32(SPI_TXCTL(n), 0u);
-	wb_mmr_write32(SPI_RXCTL(n), 0u);
 	wb_mmr_write32(SPI_STAT(n), SPI_STAT_W1C);
 	wb_mmr_write32(SPI_CTL(n), ctl);	/* EN cleared, MIOM kept */
 	if (rung) {
@@ -1109,9 +1143,16 @@ int wb_spi_dma_send(const struct wb_spi *s, const struct wb_spi_config *rung,
 	return WB_SPI_OK;
 }
 
+/*
+ * A reply session is received in fast mode (S-13b.040): the bit is sampled at
+ * the next transmit edge, a full cycle after the slave put it out, since at
+ * SCLK0 / 4 the slave's output delay leaves no set-up time at the edge
+ * between.
+ */
 int wb_spi_dma_recv(const struct wb_spi *s, uint8_t *buf, size_t n)
 {
 	const unsigned ch = WB_DMA_SPI0_RX + 2u * s->n;
+	const uint32_t ctl = s->ctl | SPI_CTL_FMODE;
 	struct wb_spi_array *a = &wb_spi_rx_array;
 	uint32_t stage = WB_SPI_STAGE_NONE, stat;
 	int rc;
@@ -1126,14 +1167,14 @@ int wb_spi_dma_recv(const struct wb_spi *s, uint8_t *buf, size_t n)
 		/* the session's first part: EN clear, EN last */
 		fresh[s->n] = true;
 		fault_open(s->n);
-		wb_mmr_write32(SPI_CTL(s->n), s->ctl);
+		wb_mmr_write32(SPI_CTL(s->n), ctl);
 		wb_mmr_write32(SPI_TXCTL(s->n), 0u);	/* the transmit channel off */
 		wb_mmr_write32(SPI_STAT(s->n), SPI_STAT_W1C);
 		wb_mmr_write32(DMA_STAT(ch), DMA_W1C);
 		wb_dma_array_start(ch, a->d, WB_DMA_ARRAY_RECV);
 		wb_mmr_write32(SPI_RWC(s->n), (uint32_t)(n / wb_spi_word_bytes(s)));
 		wb_mmr_write32(SPI_RXCTL(s->n), MASTER_RXCTL);
-		wb_mmr_write32(SPI_CTL(s->n), s->ctl | SPI_CTL_EN);	/* EN last */
+		wb_mmr_write32(SPI_CTL(s->n), ctl | SPI_CTL_EN);	/* EN last */
 		rx_open[s->n] = true;
 	} else {
 		/* a later part (S-13b.040): SPI_CTL untouched */
@@ -1161,7 +1202,7 @@ void wb_spi_dma_close(const struct wb_spi *s)
 {
 	if (!rx_open[s->n])
 		return;
-	wb_mmr_write32(SPI_CTL(s->n), s->ctl);	/* EN cleared */
+	wb_mmr_write32(SPI_CTL(s->n), s->ctl);	/* EN and fast mode cleared */
 	wb_dma_stop(WB_DMA_SPI0_RX + 2u * s->n);
 	wb_mmr_sync();
 	rx_open[s->n] = false;
@@ -1261,7 +1302,7 @@ int wb_spi_dma_send_bytes(const struct wb_spi *s, const uint8_t *buf, size_t n,
 		*left = boot_part_fail(s, rc, WB_SPI_STAGE_TX_END);
 		return rc;
 	}
-	/* TF may come as the last byte starts: four bytes' time at SCLK0 / 3
+	/* TF may come as the last byte starts: two bytes' time at SCLK0 / 6
 	 * before the select may rise */
 	end = wb_core_cycles() + s->t->cycles_per_us;
 	while (wb_core_cycles() < end)
@@ -1382,12 +1423,15 @@ static int slave_end(const struct wb_spi_slave *s, int rc, bool reply)
 	return slave_fail(s, rc, reply, WB_SPI_STAGE_NONE, 0u);
 }
 
-/* The listen's buffer for the request's first part, and its length; and
- * DMA9's current address and count as the listen left it, which move with
- * the first word the channel takes (wb_spi_slave_heard()). */
+/* The listen's buffer for the request's first part, and its length; and what
+ * DMA9's current address and count may read before its first word: what they
+ * held before the channel started, and the first descriptor's
+ * (wb_spi_slave_heard()). */
 static uint8_t *listen_rx[WB_SPI_COUNT];
 static size_t listen_head[WB_SPI_COUNT];
-static uint32_t listen_at[WB_SPI_COUNT][2];
+static struct {
+	uint32_t addr[2], count[2];
+} listen_at[WB_SPI_COUNT];
 
 /*
  * S-13b.083's request set-up, ctl the request's SPI_CTL without EN: SPI2
@@ -1408,22 +1452,13 @@ static void request_setup(const struct wb_spi *p, uint32_t ctl, bool en_first)
 	wb_mmr_write32(SPI_TXCTL(p->n), 0u);	/* only the receive channel */
 	wb_dma_stop_idle(ch, p->t);
 	wb_mmr_write32(SPI_IMSK_CLR(p->n), SPI_STAT_RF);
+	listen_at[p->n].addr[0] = wb_mmr_read32(DMA_ADDR_CUR(ch));
+	listen_at[p->n].count[0] = wb_mmr_read32(DMA_XCNT_CUR(ch));
 	wb_dma_array_start(ch, wb_spi_rx_array.d, WB_DMA_ARRAY_RECV);
 	wb_mmr_write32(SPI_RXCTL(p->n), SLAVE_RXCTL);
 	if (!en_first)
 		wb_mmr_write32(SPI_CTL(p->n), ctl | SPI_CTL_EN);	/* EN last */
 	wb_mmr_sync();
-}
-
-/* DMA9's current address and count before the master can clock a word:
- * the channel has fetched its descriptor by now, and only a word taken
- * moves either (wb_spi_slave_heard()). */
-static void listen_mark(const struct wb_spi *p)
-{
-	const unsigned ch = WB_DMA_SPI0_RX + 2u * p->n;
-
-	listen_at[p->n][0] = wb_mmr_read32(DMA_ADDR_CUR(ch));
-	listen_at[p->n][1] = wb_mmr_read32(DMA_XCNT_CUR(ch));
 }
 
 /* The first part's array: rx's head bytes. */
@@ -1437,6 +1472,8 @@ static bool head_array(const struct wb_spi *p, uint8_t *rx, size_t head)
 	arr_done(&wb_spi_rx_array);
 	listen_rx[p->n] = rx;
 	listen_head[p->n] = head;
+	listen_at[p->n].addr[1] = wb_spi_rx_array.d[0].addr;
+	listen_at[p->n].count[1] = wb_spi_rx_array.d[0].count;
 	return true;
 }
 
@@ -1454,7 +1491,6 @@ int wb_spi_slave_listen(const struct wb_spi_slave *s, uint8_t *rx, size_t head,
 		return refused(p);
 	OPXY_TESTOS(testos_armed_listen = false; if ((wb_spi_testos_req & 0xFF00u) != 0u) return testos_listen(s, start_us);)
 	request_setup(p, dir_ctl(p, false) | (quad ? SPI_CTL_MIOM_QUAD : 0u), false);
-	listen_mark(p);
 	rc = hand_over(s, WB_SPI_SLAVE_SESSION, start_us);
 	return rc == WB_SPI_OK ? rc :
 	       slave_fail(s, rc, false, WB_SPI_STAGE_MASTER_READY, 0u);
@@ -1467,17 +1503,25 @@ void wb_spi_slave_unlisten(const struct wb_spi_slave *s)
 }
 
 /* A word in: the receive FIFO not empty, the channel's FIFO holding one,
- * its done or error status, or its current address or count moved since
- * the listen (a word the channel took on to memory). */
+ * its done or error status, or its current address or count moved (a word the
+ * channel took on to memory). The current registers are not valid until the
+ * channel's first memory access (HRM, DMA Channel Operation Flow): until then
+ * each holds what it held before the start or the first descriptor's value,
+ * and neither means a word. */
 bool wb_spi_slave_heard(const struct wb_spi_slave *s)
 {
 	const unsigned n = s->spi.n, ch = WB_DMA_SPI0_RX + 2u * n;
+	uint32_t v;
 
-	return (wb_mmr_read32(DMA_STAT(ch)) &
-		(DMA_STAT_IRQDONE | DMA_STAT_IRQERR | DMA_STAT_FIFOFILL_MASK)) != 0u ||
-	       !(wb_mmr_read32(SPI_STAT(n)) & SPI_STAT_RFE) ||
-	       wb_mmr_read32(DMA_ADDR_CUR(ch)) != listen_at[n][0] ||
-	       wb_mmr_read32(DMA_XCNT_CUR(ch)) != listen_at[n][1];
+	if ((wb_mmr_read32(DMA_STAT(ch)) &
+	     (DMA_STAT_IRQDONE | DMA_STAT_IRQERR | DMA_STAT_FIFOFILL_MASK)) != 0u ||
+	    !(wb_mmr_read32(SPI_STAT(n)) & SPI_STAT_RFE))
+		return true;
+	v = wb_mmr_read32(DMA_ADDR_CUR(ch));
+	if (v != listen_at[n].addr[0] && v != listen_at[n].addr[1])
+		return true;
+	v = wb_mmr_read32(DMA_XCNT_CUR(ch));
+	return v != listen_at[n].count[0] && v != listen_at[n].count[1];
 }
 
 /* The bytes still to come of the part under way: the current descriptor's
@@ -1702,8 +1746,7 @@ int wb_spi_slave_send(const struct wb_spi_slave *s, const uint8_t *tx,
 	arr_reset(a);
 	if (!arr_put(a, WB_DMA_ARRAY_SEND, (uint8_t *)(uintptr_t)tx, NULL, n,
 		     false) ||
-	    !arr_put(a, WB_DMA_ARRAY_SEND, (uint8_t *)queued, NULL,
-		     sizeof queued, false))
+	    !queued_put(a))
 		return refused(p);
 	arr_done(a);
 	wb_dma_cache_send((uint32_t)(uintptr_t)tx, (uint32_t)n);
@@ -2030,8 +2073,7 @@ int wb_spi_slave_qtest(const struct wb_spi_slave *s, const uint8_t *tx,
 		arr_reset(a);
 		if (!arr_put(a, WB_DMA_ARRAY_SEND, (uint8_t *)(uintptr_t)tx, NULL, n,
 			     false) ||
-		    !arr_put(a, WB_DMA_ARRAY_SEND, (uint8_t *)queued, NULL,
-			     sizeof queued, false))
+		    !queued_put(a))
 			return refused(p);
 		arr_done(a);
 		wb_dma_cache_send((uint32_t)(uintptr_t)tx, (uint32_t)n);

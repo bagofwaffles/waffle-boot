@@ -121,10 +121,11 @@ extern const unsigned opxy_gpio_slave_n;
 
 /* S-13b.010, .011: SPI2 master on SEL1, 8-bit, MSB first, mode 3, SCK
  * SCLK0 / 4 = 25 MHz for every command but the read of a slot's stream for
- * the slave, which is at SCLK0 / 2 = 50 MHz, S-13b.011's ceiling. */
+ * the slave, which is at SCLK0 / 3 = 33.3 MHz: SCK's high and low times stay
+ * above the part's 9 ns at that rate. */
 extern const struct wb_spi_config opxy_spi_flash;
-#define OPXY_SPI_FLASH_STREAM_CLK 1u
-/* S-13b.020, .021: SPI0 master on SEL3, mode 1, 8-bit, SCLK0 / 3. */
+#define OPXY_SPI_FLASH_STREAM_CLK 2u
+/* S-13b.020, .021: SPI0 master on SEL3, mode 1, 8-bit, SCLK0 / 6. */
 extern const struct wb_spi_config opxy_spi_boot_link;
 /*
  * S-13b.022: the time left between a byte's end on the boot link and the

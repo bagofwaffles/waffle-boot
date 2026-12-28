@@ -318,12 +318,17 @@ def _has_zip64(z, infos):
     return False
 
 
+CONTENT_DEPTH = 16      # S-11.031: the most folders a member's path may have below content/
+
+
 def _name_ok(n):
     if not n or '\\' in n:
         return False
     parts = n.split('/')
     if parts[-1] == '':        # a directory member's trailing '/'
         parts = parts[:-1]
+    if n.startswith(CONTENT_DIR) and n[len(CONTENT_DIR):].count('/') > CONTENT_DEPTH:
+        return False
     return all(p not in ('', '.', '..') for p in parts)
 
 
@@ -520,6 +525,19 @@ def _staged_result(c):
     return {'ok': None, 'bad': BAD_FILE, 'read_error': INTERNAL}[c.get('staged', 'ok')]
 
 
+# ---- S-11.071: the power a Nordic or the PSoC step needs
+
+POWER = ('ok', 'no_cable', 'battery', 'silent')     # silent: the PSoC answers no request
+
+
+def powered(step, c):
+    """c's `power`, read before the step's image check: a battery that is not usable (S-07.053) stops each of
+    the three steps, no external power of 500 mA the PSoC's alone; a silent PSoC stops none, since the install
+    may be its repair."""
+    power = c.get('power', 'ok')
+    return not (power == 'battery' or (power == 'no_cable' and step == 5))
+
+
 # ---- S-11.066-S-11.071: step results
 
 def switched_on(step, c):
@@ -602,6 +620,8 @@ def step_result(step, c):
             return NOT_FOUND
         if c.get('rel') == 'equal' and not forced:
             return ALREADY
+        if not powered(step, c):
+            return FAILURE                          # S-11.071: nothing sent
         if staged is not None:
             return staged
         if not c.get('in_dfu', True):
@@ -612,6 +632,8 @@ def step_result(step, c):
             return NOT_FOUND
         if c.get('rel') == 'equal' and not forced:
             return ALREADY
+        if not powered(step, c):
+            return FAILURE                          # S-11.071: nothing sent
         slot = c.get('slot', 0)
         if slot not in (0, 1):
             return FAILURE
@@ -627,6 +649,8 @@ def step_result(step, c):
             return NOT_FOUND
         if c.get('rel') == 'equal' and not forced:
             return ALREADY
+        if not powered(step, c):
+            return FAILURE                          # S-11.071: nothing sent
         if staged is not None:
             return staged
         return OK if c.get('write_ok', True) else FAILURE
@@ -637,10 +661,10 @@ def step_result(step, c):
 
 def end_nordic(step, c):
     """S-11.064 item 3 after a step with conditions c stopped or ended the run: 'no_exit' when its result is a
-    Failure of the Nordic application step after its prepare was sent (S-08.048; item 5's queries answered
-    "in DFU", so the transfer began with the prepare), otherwise 'exit' (the query, and the exit when in
+    Failure of the Nordic application step after its prepare was sent (S-08.048; the power held and item 5's
+    queries answered "in DFU", so the transfer began with the prepare), otherwise 'exit' (the query, and the exit when in
     DFU)."""
-    if step == 3 and step_result(step, c) == FAILURE and c.get('in_dfu', True):
+    if step == 3 and step_result(step, c) == FAILURE and c.get('in_dfu', True) and powered(step, c):
         return 'no_exit'
     return 'exit'
 
@@ -660,7 +684,9 @@ def run(results, content_only=False, nordic_images=False, nordic_dfu_ok=True, ve
         steps_off=(), selected=None):
     """results: {step: code} for the steps that would run. Every run starts at step 0 and its records
     carry count 0 (S-11.061, S-11.062). Returns a dict: outcome, ran (list of (step, code)), writes (ordered
-    list of ('meta', what) / ('progress', (step, 0)) / ('nordic', what)).
+    list of ('meta', what) / ('progress', (step, 0)) / ('nordic', what) / ('emmc', 'flush')).
+    The eMMC's cache is flushed before the metadata write that says the run is over (S-11.064 item 0), so
+    never in a content-only run, nor after a refused DFU entry, before which nothing was written there.
     nordic_images: the Nordic steps whose images the package carries (True: both); with steps_off, the
     switched-off steps (S-11.073), and selected, the steps selected (S-11.096; None: every step), they
     decide the DFU entry (dfu_entry).
@@ -689,6 +715,7 @@ def run(results, content_only=False, nordic_images=False, nordic_dfu_ok=True, ve
         w.append(('progress', (step, 0)))
     if step == DONE:
         if not content_only:
+            w.append(('emmc', 'flush'))
             os_ok = (1, OK) in ran
             w.append(('meta', 'os_version=package,state=0' if version_file and os_ok else 'state=0'))
         w.append(('progress', (0, 0)))
@@ -696,6 +723,7 @@ def run(results, content_only=False, nordic_images=False, nordic_dfu_ok=True, ve
         outcome = 'nothing to do' if nothing else 'done'
     else:
         if not content_only:
+            w.append(('emmc', 'flush'))
             w.append(('meta', 'state=0'))
         outcome = 'failed'
     w.append(('nordic', 'exit_dfu_if_in_dfu'))

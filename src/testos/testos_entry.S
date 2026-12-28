@@ -17,10 +17,12 @@
  * from the reset event, which has no counterpart here:
  *   - empties the branch predictor and switches it off first, as start.S
  *     does (S-13a.042), since it is entered with prediction on;
- *   - turns the data and instruction CPLBs and caches off before its first
- *     memory access: S-05.011 says no cache line is valid for the image's
- *     bytes, but says nothing of the CPLB tables, and a page the loading
- *     bootloader installed might not cover the test OS's own memory;
+ *   - writes the data cache's lines of the image's DDR load range back to
+ *     memory: the loader may have copied the image through a write-back
+ *     cache, and a line still dirty would be lost when the cache goes off;
+ *   - then turns the data and instruction CPLBs and caches off before its
+ *     first memory access: a page the loading bootloader installed might
+ *     not cover the test OS's own memory;
  *   - copies .l1.text, the code that must run from L1 (cplb.c's cache and
  *     CPLB set-up, the SEC entry), from its load address in the DDR block
  *     to L1 code (bf703_testos.ld's _wb_l1_text_*): with the data CPLBs
@@ -102,6 +104,48 @@
 #define BPCLR_L     0x8001
 #define BPEN_BIT    8
 
+/* From L1DM_DCTL to L1DM_DCPLB_DFLT, the default's SYSEOM (no exception on
+ * a miss outside L1) and L1DM_DCTL.ENCPLB. The same test checks them. */
+#define DFLT_FROM_DCTL   12
+#define DFLT_SYSEOM_BIT  4
+#define DCTL_ENCPLB_BIT  1
+
+/*
+ * The data cache's dirty lines of [_wb_ddr_image_start, _wb_ddr_load_end)
+ * written to memory, with interrupts off and IMASK as found afterwards. A
+ * FLUSH raises an exception where the CPLBs in force have no page, so the
+ * default first allows a miss; it is written with ENCPLB clear and CFG kept,
+ * which keeps the cache's lines (PRM, the CPLB replacement sequence). With
+ * the cache off a FLUSH does nothing. Registers alone, no memory access.
+ */
+.macro DCACHE_WRITE_BACK
+	CLI R2;
+	P0.L = DCTL_LO;
+	P0.H = CTL_HI;
+	SSYNC;
+	R0 = [P0];
+	R1 = R0;
+	BITCLR(R1, DCTL_ENCPLB_BIT);
+	[P0] = R1;
+	SSYNC;
+	R1 = [P0 + DFLT_FROM_DCTL];
+	BITSET(R1, DFLT_SYSEOM_BIT);
+	[P0 + DFLT_FROM_DCTL] = R1;
+	CSYNC;
+	[P0] = R0;
+	SSYNC;
+	P1.L = _wb_ddr_image_start;
+	P1.H = _wb_ddr_image_start;
+	P2.L = _wb_ddr_load_end;
+	P2.H = _wb_ddr_load_end;
+.Lflush\@:
+	FLUSH [P1++];
+	CC = P1 < P2 (IU);
+	IF CC JUMP .Lflush\@;
+	SSYNC;
+	STI R2;
+.endm
+
 	.section .wb.reset, "ax"
 	.p2align 2
 
@@ -123,6 +167,8 @@ _wb_testos_entry:
 	R0 = SYSCFG;
 	BITCLR(R0, BPEN_BIT);
 	SYSCFG = R0;
+
+	DCACHE_WRITE_BACK
 
 	/* CPLBs and caches off: only these core MMRs are touched until
 	 * both sets are off. */
@@ -254,10 +300,11 @@ _wb_testos_entry:
  * OP-1F's OS 1.7.3 (S-05.040), the shape both devices' loaders take
  * (S-05.043): the stream's FIRST and FINAL targets are 0x11A00000, the
  * ROM's default application entry, and its one L1 block is this, there.
- * It turns the predictor and the CPLBs off as the shim does, before its
- * one branch, since what the loading bootloader left may not cover DDR,
- * then jumps to the shim in the DDR image. The shim's .l1.text copy goes
- * to L1 code after it.
+ * It turns the predictor off, writes the image back and turns the CPLBs off
+ * as the shim does, since what the loading bootloader left may not cover
+ * DDR and the shim itself may still be in the data cache, then jumps to
+ * the shim in the DDR image. The shim's .l1.text copy goes to L1 code
+ * after it.
  */
 	.section .wb.l1entry, "ax"
 	.p2align 3
@@ -274,6 +321,7 @@ _wb_testos_l1_entry:
 	R0 = SYSCFG;
 	BITCLR(R0, BPEN_BIT);
 	SYSCFG = R0;
+	DCACHE_WRITE_BACK
 	P0.L = DCTL_LO;
 	P0.H = CTL_HI;
 	SSYNC;

@@ -36,7 +36,9 @@
  * CMD36 and CMD38, bounded retries; neither while a boot partition is
  * selected. test_board_yaffs_emmc runs yaffs2 on that device.
  */
+#define _DEFAULT_SOURCE
 #include <string.h>
+#include <sys/mman.h>
 
 #include "support/check.h"
 #include "support/fake_core.h"
@@ -46,6 +48,8 @@
 #include "waffle/drivers/bf70x/msi.h"
 #include "waffle/bridge/records.h"
 #include "waffle/bridge/slave.h"
+#include "waffle/util/crc.h"
+#include "yaffsfs.h"
 
 /* MSI source SCLK0 / 2, as the driver's tests. */
 #define SRC_HZ 50000000u
@@ -275,6 +279,29 @@ static bool emmc_hook(void *ctx, enum fake_mmr_op op, unsigned width,
 
 static struct opxy_slave s;
 
+/* The model's data phase moves no bytes: a sector read that succeeds finds
+ * zeros, so neither boot partition's header is active. */
+static int (*model_read)(void *ctx, uint32_t sector, uint32_t count, uint8_t *buf);
+
+static int read_zeros(void *ctx, uint32_t sector, uint32_t count, uint8_t *buf)
+{
+	const int rc = model_read(ctx, sector, count, buf);
+
+	if (rc == 0)
+		memset(buf, 0, (size_t)count * S03_SECTOR);
+	return rc;
+}
+
+/* The release's own part: the image staged and checked (S-05.020 step 1). */
+static uint32_t os_release(uint32_t len, uint32_t crc)
+{
+	if (s.st.emmc_ops.read != read_zeros) {
+		model_read = s.st.emmc_ops.read;
+		s.st.emmc_ops.read = read_zeros;
+	}
+	return s.st.store.os_status(s.st.store.ctx, len, crc);
+}
+
 /*
  * S-03.001's geometry: SEC_COUNT (EXT_CSD 212-215), OPTIMAL_WRITE_SIZE
  * (EXT_CSD 265, a number) and the CSD's ERASE_GRP_SIZE (bits 46:42) and
@@ -396,7 +423,7 @@ static void stuck_run(enum stuck stuck, bool cmd2_first, uint64_t min_us)
 
 	/* No eMMC command from here on. */
 	n = emmc.n;
-	CHECK(s.st.store.os_status(s.st.store.ctx, 0u, 0u) == 1u);	/* S-03.046 */
+	CHECK(os_release(0u, 0u) == 1u);	/* S-03.046 */
 	CHECK(s.staged == S05_FAIL_SELECT);
 	CHECK(s.st.store.emmc(s.st.store.ctx, S09_SELECT, 1u, 0u, NULL, 0u) != 0);
 	CHECK(s.st.store.emmc(s.st.store.ctx, S09_READ_SECTOR, 0u, 0u, data,
@@ -530,7 +557,7 @@ static void select_guard(void)
 	/* The slave's own load: BP1's select fails, and its select 0 after it
 	 * (S-03.046); no image is read. */
 	emmc.fail_select = 3u;
-	CHECK(s.st.store.os_status(s.st.store.ctx, 0u, 0u) == 1u);
+	CHECK(os_release(0u, 0u) == 1u);
 	n = data_cmds();
 	CHECK(file_req(S09_STAT, "/yaffs2", &err) == -1 && err == S09_ENODEV);
 	CHECK(s.st.store.emmc(s.st.store.ctx, S09_READ_SECTOR, 0u, 0u, data,
@@ -721,6 +748,12 @@ static void test_shutdown_unmount(void)
 		CHECK(file_req(S09_STAT, "/yaffs2", &err) == 0);
 	}
 
+	/* a volume yaffs2 does not let go (here one it no longer has): the
+	 * unmount says so (S-09.041), and the next mount works */
+	CHECK(yaffs_unmount("/yaffs2") == 0);
+	CHECK(file_req(S09_UNMOUNT, "", &err) == -1 && err == 0u);
+	CHECK(file_req(S09_MOUNT, "", &err) >= 0 && err == 0u);
+
 	/* An eMMC request after the notification: the bring-up, then the
 	 * select itself. */
 	shutdown_run(0u);
@@ -751,7 +784,7 @@ static void test_features_once(void)
 	CHECK(emmc.sw[34] == 1u && emmc.sw[33] == 1u && emmc.sw[163] == 1u);
 	CHECK(s.st.store.emmc(s.st.store.ctx, S09_READ_SECTOR, 0u, 0u, data,
 			   S03_SECTOR) == 0);
-	(void)s.st.store.os_status(s.st.store.ctx, 0u, 0u);
+	(void)os_release(0u, 0u);
 	CHECK(features() == 3u);
 }
 
@@ -767,10 +800,10 @@ static void test_file_release(void)
 	CHECK(s.st.store.emmc(s.st.store.ctx, S09_SELECT, 0u, 0u, NULL, 0u) == 0);
 	n = data_cmds();
 	emmc.fail_select = 6u;		/* a boot partition's select would fail */
-	CHECK(s.st.store.os_status(s.st.store.ctx, 742764u, 0x1234ABCDu) == 1u);
+	CHECK(os_release(742764u, 0x1234ABCDu) == 1u);
 	CHECK(s.staged == S05_FAIL_NO_OS && s.staged_len == 0u);
 	CHECK(data_cmds() == n && s.st.part == S03_PART_USER);
-	CHECK(s.st.store.os_status(s.st.store.ctx, 0u, 0u) == 1u);	/* S-03.046 */
+	CHECK(os_release(0u, 0u) == 1u);	/* S-03.046 */
 	CHECK(s.staged == S05_FAIL_SELECT);
 	emmc.fail_select = 0;
 }
@@ -795,7 +828,7 @@ static void test_features_fail(void)
 	CHECK(s.hw.msi.c == &opxy_msi);
 
 	t0 = fake_core_peek_cycles();
-	CHECK(s.st.store.os_status(s.st.store.ctx, 0u, 0u) == 1u);	/* S-03.046 */
+	CHECK(os_release(0u, 0u) == 1u);	/* S-03.046 */
 	CHECK(s.staged == S05_FAIL_SELECT);
 	CHECK((fake_core_peek_cycles() - t0) / CCLK_MHZ <= 8000000u);
 	CHECK(emmc.sw[34] == 2u * S03_RETRIES && features() == emmc.sw[34]);
@@ -851,6 +884,85 @@ static void test_user_bd_erase(void)
 	CHECK(!bd.erase_zeroes(bd.ctx));
 	s.st.ext_csd[181] = 0xFEu;
 	CHECK(bd.erase_zeroes(bd.ctx));
+}
+
+/* S-12.057: a format's erase request empties a block as a reclaim does:
+ * one erase, or zeros written on an eMMC whose erase does not leave them;
+ * outside the volume it is the erase whatever the eMMC says. */
+static void test_format_erase(void)
+{
+	const uint32_t block = 7u * S03_GROUP_SECTORS;
+
+	reset(GOOD);
+	opxy_slave_storage(&s);
+	CHECK(s.st.store.emmc(s.st.store.ctx, S09_SELECT, 0u, 0u, NULL, 0u) == 0);
+	s.st.ext_csd[181] = 0u;
+	log_start();
+	CHECK(s.st.store.emmc(s.st.store.ctx, S09_ERASE, block, 0u, NULL, 0u) == 0);
+	CHECK(logged(38) == 1u && logged(25) == 0u);
+	s.st.ext_csd[181] = 1u;
+	log_start();
+	CHECK(s.st.store.emmc(s.st.store.ctx, S09_ERASE, block, 0u, NULL, 0u) == 0);
+	CHECK(logged(38) == 0u && logged(25) == 8u);
+	for (unsigned i = 0, at = 0; i < emmc.log_n; i++)
+		if (emmc.log_idx[i] == 25u)
+			CHECK(emmc.log_arg[i] == block + 128u * at++);
+	log_start();
+	CHECK(s.st.store.emmc(s.st.store.ctx, S09_ERASE, S03_YAFFS2_LAST + 1u, 0u, NULL, 0u) == 0);
+	CHECK(logged(38) == 1u && logged(25) == 0u);
+	/* another argument is refused, not made into zeros (S-09.040) */
+	log_start();
+	CHECK(s.st.store.emmc(s.st.store.ctx, S09_ERASE, block, 1u, NULL, 0u) != 0);
+	CHECK(logged(38) == 0u && logged(25) == 0u);
+}
+
+/* S-09.084: how long a pushed copy counts. The bytes are no OS image, so a
+ * release that judges the copy says "refused", one that finds none "no OS". */
+static void test_pushed_copy(void)
+{
+	static uint8_t img[4096];
+	void *const want = (void *)(uintptr_t)OPXY_STAGING;
+	void *const got = mmap(want, sizeof img, PROT_READ | PROT_WRITE,
+			       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	const uint32_t half = sizeof img / 2u;
+	struct s09_store_ops *op = &s.st.store;
+	uint32_t crc;
+
+	if (got != want) {
+		if (got != MAP_FAILED)
+			(void)munmap(got, sizeof img);
+		printf("test_pushed_copy: skipped, no memory at the staging area\n");
+		return;
+	}
+	for (size_t i = 0; i < sizeof img; i++)
+		img[i] = (uint8_t)(i * 7u + 1u);
+	crc = wire_crc32(0u, img, sizeof img);
+	reset(GOOD);
+	opxy_slave_storage(&s);
+	s.st.emmc.crc32 = wire_crc32;
+	s.st.emmc.crc32_fast = NULL;
+#define PUSH() (op->stage_write(op->ctx, 0u, img, half) == 0 && \
+		op->stage_write(op->ctx, half, img + half, half) == 0)
+	/* the release that judged it, whatever it answered */
+	CHECK(PUSH());
+	CHECK(os_release(sizeof img, crc) == 1u && s.staged == S05_FAIL_REFUSED);
+	CHECK(os_release(sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
+	CHECK(op->stage_write(op->ctx, sizeof img, img, 4u) != 0);
+	/* the slave's own load over it */
+	CHECK(PUSH());
+	CHECK(os_release(0u, 0u) == 1u);
+	CHECK(os_release(sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
+	/* a write at 0 */
+	CHECK(PUSH());
+	CHECK(op->stage_write(op->ctx, 0u, img, half) == 0);
+	CHECK(os_release(sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
+	/* an init: no bytes at 0 */
+	CHECK(PUSH());
+	CHECK(op->stage_write(op->ctx, 0u, NULL, 0u) == 0);
+	CHECK(op->stage_write(op->ctx, sizeof img, img, 4u) != 0);
+	CHECK(os_release(sizeof img, crc) == 1u && s.staged == S05_FAIL_NO_OS);
+#undef PUSH
+	(void)munmap(got, sizeof img);
 }
 
 /* S-03.068: a flush reaches the eMMC only where EXT_CSD shows a cache. */
@@ -1101,10 +1213,15 @@ static void test_1f_footprint(void)
 	CHECK(s.st.store.emmc(s.st.store.ctx, S09_READ_SECTOR, 0x47FFFFu, 0u, data,
 			      S03_SECTOR) == 0);
 	CHECK(data_cmds() == n + 1u);
-	/* a boot partition's sectors are not the user area's */
+	/* a boot partition ends at its own size (S-13b.054) */
+	CHECK(s.st.emmc.boot_size != 0u);
 	CHECK(s.st.store.emmc(s.st.store.ctx, S09_SELECT, 1u, 0u, NULL, 0u) == 0);
-	CHECK(s.st.store.emmc(s.st.store.ctx, S09_READ_SECTOR, 0x500000u, 0u, data,
-			      S03_SECTOR) == 0);
+	CHECK(s.st.store.emmc(s.st.store.ctx, S09_READ_SECTOR,
+			      s.st.emmc.boot_size / S03_SECTOR - 1u, 0u, data, S03_SECTOR) == 0);
+	n = data_cmds();
+	CHECK(s.st.store.emmc(s.st.store.ctx, S09_READ_SECTOR,
+			      s.st.emmc.boot_size / S03_SECTOR, 0u, data, S03_SECTOR) != 0);
+	CHECK(data_cmds() == n);
 	/* the OP-XY reads its FAT region */
 	reset(GOOD);
 	opxy_storage_init(&s.st, &s.hw, &wb_device_opxy, true);
@@ -1129,6 +1246,8 @@ int main(void)
 	RUN(test_file_release);
 	RUN(test_features_fail);
 	RUN(test_user_bd_erase);
+	RUN(test_format_erase);
+	RUN(test_pushed_copy);
 	RUN(test_flush_needs_cache);
 	RUN(test_user_bd_reliable);
 	RUN(test_geometry_accepted);

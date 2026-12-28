@@ -220,6 +220,8 @@ static void test_mem_readable(void)
 	CHECK(!fr_mem_readable(0x11808000u, 4u));
 	CHECK(!fr_mem_readable(0x11908000u, 4u));
 	CHECK(!fr_mem_readable(0x11802000u, 4u));
+	CHECK(!fr_mem_readable(0x11804000u, 4u));
+	CHECK(!fr_mem_readable(0x11806FFCu, 4u));
 	CHECK(!fr_mem_readable(0x11807000u, 4u));
 	CHECK(!fr_mem_readable(0x08002000u, 4u));
 	CHECK(!fr_mem_readable(FR_HANDOFF_ADDR, 4u));

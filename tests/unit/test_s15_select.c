@@ -112,11 +112,14 @@ static void test_hold(void)
 		      s15_select_fill(&s, T0 + 6999u) == 99u &&
 		      s15_select_hold_left(&s, T0 + 6999u) == 1u,
 		      "key %02X: 4999 ms held: waiting, 99%%", keys[i]);
+		CHECK(!s15_select_due(&s, T0 + 6999u) && s15_select_due(&s, T0 + 7000u),
+		      "key %02X: due at 5000 ms, before the tick decides", keys[i]);
 		CHECK(s15_select_tick(&s, T0 + 7000u) == S15_SELECT_INSTALL &&
 		      s.end == S15_SELECT_END_HELD &&
 		      s.selected == S15_SELECT_BIT(S15_STEP_CONTENT),
 		      "key %02X: 5000 ms held: install the selection", keys[i]);
 		CHECK(s15_select_fill(&s, T0 + 7000u) == 100u, "the bar full");
+		CHECK(!s15_select_due(&s, T0 + 7000u), "decided: not due again");
 		s15_select_key(&s, K8, true, T0 + 8000u);
 		press(K2, T0 + 8000u);
 		CHECK(s15_select_tick(&s, T0 + 90000u) == S15_SELECT_INSTALL &&

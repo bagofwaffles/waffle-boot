@@ -136,6 +136,7 @@
 #define WB_USB_EP_MAX       12u	/* endpoints 0-11 */
 #define WB_USB_FIFO_BYTES   16384u
 #define WB_USB_EP0_SIZE     64u
+#define WB_USB_PACKET_MAX   4096u	/* a FIFO's largest packet (HRM "USB_TXFIFOSZ") */
 
 /* SEC sources (HRM Table 28-3). */
 #define WB_SID_USB0_STAT    77u
@@ -169,7 +170,7 @@ enum wb_usb_state {
 
 /*
  * Bring the controller up for device mode with the pull-up off: the PHY
- * (USB_PHY_CTL.EN; USB_PLL_OSC stays at its reset value and PLLSTABLE is not
+ * (USB_PHY_CTL.EN; USB_PLL_OSC stays as the part starts and PLLSTABLE is not
  * waited on, S-13a.080), the SEC sources, and the TinyUSB device stack.
  * Nothing is visible on the bus until wb_usb_attach().
  */

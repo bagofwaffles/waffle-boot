@@ -113,10 +113,23 @@ int wb_sec_disable(uint32_t sid)
 	return WB_SEC_OK;
 }
 
+/*
+ * SEC_CSTAT.SIDV says that SEC_CSID holds an interrupt not yet acknowledged;
+ * it is read first, so that an interrupt raised between the two reads is
+ * found by the second. With it clear and the source not pending, the core had
+ * IVG11 latched with nothing behind it: an acknowledge or an end would be an
+ * error in the SEC, or would answer an interrupt it raises meanwhile, so
+ * neither is written. The SEC raises its next interrupt as usual. A source
+ * that is pending is served whatever SIDV says.
+ */
 void wb_sec_dispatch(void)
 {
-	uint32_t sid = wb_mmr_read32(SEC0_CSID0) & 0xFFu;
+	const bool valid = (wb_mmr_read32(SEC0_CSTAT0) & SEC_CSTAT_SIDV) != 0u;
+	const uint32_t sid = wb_mmr_read32(SEC0_CSID0) & 0xFFu;
 
+	if (!valid && (sid >= WB_SEC_SOURCES ||
+		       !(wb_mmr_read32(SEC0_SSTAT(sid)) & SEC_SSTAT_PND)))
+		return;
 	wb_mmr_write32(SEC0_CSID0, sid);	/* acknowledge */
 	if (sid < WB_SEC_SOURCES && handlers[sid].fn != NULL) {
 		handlers[sid].fn(handlers[sid].ctx, sid);
@@ -132,9 +145,11 @@ int wb_sec_fault_reset(uint32_t sid)
 	if (sid >= WB_SEC_SOURCES)
 		return WB_SEC_ERR_SID;
 	configured = true;
-	wb_mmr_set32(SEC0_SCTL(sid), SEC_SCTL_FEN | SEC_SCTL_SEN);
-	wb_mmr_set32(SEC0_FCTL, SEC_FCTL_EN | SEC_FCTL_SREN);
+	/* HRM, Configuring a System Source as a Fault: the source last. The
+	 * fault delay keeps its reset value, 0. */
 	wb_mmr_set32(SEC0_GCTL, SEC_CTL_EN);
+	wb_mmr_set32(SEC0_FCTL, SEC_FCTL_EN | SEC_FCTL_SREN);
+	wb_mmr_set32(SEC0_SCTL(sid), SEC_SCTL_FEN | SEC_SCTL_SEN);
 	wb_mmr_sync();
 	return WB_SEC_OK;
 }

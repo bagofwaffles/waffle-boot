@@ -36,6 +36,10 @@ static bool buf_ok(const uint8_t *buf)
  * cleared: one controller, so one value. */
 static uint32_t cmd_istat;
 
+/* S-13b.053: reads failed at the bypass clock; 25 MHz until power-off. One
+ * controller, so one value; a new bring-up keeps it. */
+bool wb_msi_slow;
+
 void wb_msi_fault_clear(struct wb_msi *m)
 {
 	m->fault = (struct wb_msi_fault){ 0 };
@@ -85,6 +89,21 @@ static void begin(struct wb_msi *m, uint32_t idx, uint32_t arg)
 static int refuse_buf(struct wb_msi *m, uint32_t idx, const uint8_t *buf)
 {
 	begin(m, idx, (uint32_t)(uintptr_t)buf);
+	return fault(m, WB_MSI_STEP_ARG, (uint8_t)idx, WB_MSI_ERR_ARG);
+}
+
+/*
+ * S-13b.054: sectors past the end of the selected partition refused, nothing
+ * sent. A partition or a size not known refuses nothing.
+ */
+static int range_ok(struct wb_msi *m, uint32_t idx, uint32_t sector, uint32_t count)
+{
+	const uint32_t size = m->part == 0u ? m->user_sectors :
+			      m->part <= 2u ? m->boot_sectors : 0u;
+
+	if (size == 0u || (count <= size && sector <= size - count))
+		return WB_MSI_OK;
+	begin(m, idx, sector);
 	return fault(m, WB_MSI_STEP_ARG, (uint8_t)idx, WB_MSI_ERR_ARG);
 }
 
@@ -139,6 +158,7 @@ int wb_msi_init(struct wb_msi *m, const struct wb_msi_config *c,
 	m->desc = desc;
 	m->ndesc = ndesc;
 	m->width = 1;
+	m->part = WB_MSI_PART_UNKNOWN;
 
 	wb_mmr_write32(MSI_CTL, MSI_CTL_RESETS);
 	rc = poll(m, MSI_CTL, MSI_CTL_RESETS, 0, c->xfer_timeout_us);
@@ -154,6 +174,9 @@ int wb_msi_init(struct wb_msi *m, const struct wb_msi_config *c,
 	wb_mmr_write32(MSI_IDSTS, MSI_IDSTS_ALL);
 	wb_mmr_write32(MSI_TMOUT, c->tmout);
 	wb_mmr_write32(MSI_FIFOTH, c->fifoth);
+	/* A read's block starts only with room for all of it: the FIFO holds
+	 * two blocks, and the DMA leaves less than one watermark in it. */
+	wb_mmr_write32(MSI_CDTHRCTL, MSI_CDTHRCTL_BLOCK);
 	wb_mmr_write32(MSI_CTYPE, 0);
 	wb_mmr_write32(MSI_BUSMODE, MSI_BUSMODE_DE | MSI_BUSMODE_FB);
 	wb_mmr_write32(MSI_CTL, MSI_CTL_INTDMAC);
@@ -176,13 +199,18 @@ int wb_msi_set_clock(struct wb_msi *m, uint32_t clkdiv, bool low_power)
 		return WB_MSI_ERR_OFF;
 	if (clkdiv > 0xFFu)
 		return WB_MSI_ERR_ARG;
-	rc = poll(m, MSI_STAT, MSI_STAT_DBUSY, 0, m->c->busy_timeout_us);
-	if (rc != WB_MSI_OK)
-		return rc;
+	/* A clock that is off cannot glitch: an eMMC still busy from before a
+	 * reset then has CMD1's time to finish (S-13b.051). */
+	if (wb_mmr_read32(MSI_CLKEN) & MSI_CLKEN_EN0) {
+		rc = poll(m, MSI_STAT, MSI_STAT_DBUSY, 0, m->c->busy_timeout_us);
+		if (rc != WB_MSI_OK)
+			return rc;
+	}
 	wb_mmr_write32(MSI_CLKEN, 0);
 	rc = update_clock(m);
 	if (rc != WB_MSI_OK)
 		return rc;
+	wb_mmr_write32(MSI_UHS_EXT, 0);		/* the source: SCLK0 / 2 */
 	wb_mmr_write32(MSI_CLKDIV, clkdiv);
 	rc = update_clock(m);
 	if (rc != WB_MSI_OK)
@@ -208,7 +236,9 @@ static int send(const struct wb_msi *m, uint32_t idx, uint32_t arg,
 		return WB_MSI_ERR_OFF;
 	wb_mmr_write32(MSI_ISTAT, MSI_IS_CMDDONE | MSI_IS_CMD_ERR);
 	wb_mmr_write32(MSI_CMDARG, arg);
-	if (!(flags & MSI_CMD_STPABORT))
+	/* After a failed data phase the CIU may still wait for its data: the
+	 * status is asked for all the same. */
+	if (!(flags & MSI_CMD_STPABORT) && !(idx == 13u && m->unsettled))
 		flags |= MSI_CMD_WTPRIVDATA;
 	rc = start(m, CMD_BASE | flags | (idx & 0x3Fu));
 	if (FAULTS)
@@ -244,14 +274,20 @@ int wb_msi_cmd(const struct wb_msi *m, uint32_t idx, uint32_t arg,
 	return send(m, idx, arg, flags & ~(uint32_t)MSI_CMD_DXPECT, resp);
 }
 
+static int settle(struct wb_msi *m);
+
 /* A command with an R1 response, its error bits checked. */
 static int r1(struct wb_msi *m, uint32_t idx, uint32_t arg, uint32_t flags)
 {
 	uint32_t resp[4] = { 0 };
 	int rc;
 
-	if (idx != 12u && idx != 13u)
+	if (idx != 12u && idx != 13u) {
 		begin(m, idx, arg);
+		rc = settle(m);
+		if (rc != WB_MSI_OK)
+			return rc;
+	}
 	rc = send(m, idx, arg, WB_MSI_R1 | flags, resp);
 	if (rc != WB_MSI_OK)
 		return fault_is(m, rc == WB_MSI_ERR_OFF ? WB_MSI_STEP_OFF : WB_MSI_STEP_CMD,
@@ -280,6 +316,13 @@ static int wait_dat0(struct wb_msi *m, uint32_t timeout_us)
 	return rc != WB_MSI_OK ? fault(m, WB_MSI_STEP_BUSY, m->cmd_idx, rc) : rc;
 }
 
+/* The last CMD13's reply: READY_FOR_DATA in transfer state. */
+static bool shown_ready(const struct wb_msi *m)
+{
+	return (m->last_r1 & WB_MMC_R1_READY) != 0u &&
+	       WB_MMC_R1_STATE(m->last_r1) == WB_MMC_STATE_TRAN;
+}
+
 /* CMD13 until READY_FOR_DATA in transfer state (S-13b.054, .055). */
 static int wait_ready(struct wb_msi *m)
 {
@@ -295,26 +338,124 @@ static int wait_ready(struct wb_msi *m)
 			return rc;
 		if (m->last_r1 & WB_MMC_R1_SWITCH_ERROR)
 			return fault(m, WB_MSI_STEP_SWITCH, 13u, WB_MSI_ERR_EMMC);
-		if ((m->last_r1 & WB_MMC_R1_READY) &&
-		    WB_MMC_R1_STATE(m->last_r1) == WB_MMC_STATE_TRAN)
+		if (shown_ready(m))
 			return WB_MSI_OK;
 	} while (!late);
 	return fault(m, WB_MSI_STEP_STATE, 13u, WB_MSI_TIMEOUT);
 }
 
-/* After an R1b command or a write: DAT0 released, then CMD13. */
+/* How much longer than its own waits a failed operation leaves the eMMC, over
+ * all the operations after it: 8 s and this are inside a request's T_EXEC. */
+#define SETTLE_US 1500000u
+
+/* An operation's end, rc as it is: one that failed left the eMMC in a state
+ * not known, a write that may still be programming included. */
+static int ended(struct wb_msi *m, int rc)
+{
+	if (rc != WB_MSI_OK && !m->powered_off) {
+		m->unsettled = true;
+		m->settle_end = wb_time_deadline(m->t, SETTLE_US);
+	}
+	return rc;
+}
+
+/* After an R1b command or a write: DAT0 released, then CMD13. Error bits in
+ * a CMD13 that shows the eMMC ready, as after a refused switch, leave nothing
+ * to wait for. */
 static int wait_busy_end(struct wb_msi *m)
 {
 	int rc = wait_dat0(m, m->c->busy_timeout_us);
 
-	return rc != WB_MSI_OK ? rc : wait_ready(m);
+	if (rc == WB_MSI_OK) {
+		rc = wait_ready(m);
+		if (rc == WB_MSI_ERR_EMMC && shown_ready(m))
+			return rc;
+	}
+	return ended(m, rc);
 }
 
-static void stop_dma(void)
+/* A busy time that may pass busy_timeout_us, seen on DAT0; 0: none given,
+ * and wait_busy_end() alone bounds it. */
+static int wait_long(struct wb_msi *m, uint32_t timeout_us)
 {
-	wb_mmr_write32(MSI_CTL, wb_mmr_read32(MSI_CTL) | MSI_CTL_FIFORST |
-		       MSI_CTL_DMARST);
+	return timeout_us != 0u ? ended(m, wait_dat0(m, timeout_us)) : WB_MSI_OK;
+}
+
+/* CMD12 only when CMD13 shows the eMMC sending or receiving: in transfer
+ * state CMD12 is illegal (S-13b.057). */
+static void stop_if_open(struct wb_msi *m)
+{
+	const int rc = r1(m, 13, (uint32_t)m->rca << 16, 0);
+	const uint32_t state = WB_MMC_R1_STATE(m->last_r1);
+
+	if ((rc == WB_MSI_OK || rc == WB_MSI_ERR_EMMC) &&
+	    (state == WB_MMC_STATE_DATA || state == WB_MMC_STATE_RCV))
+		(void)r1(m, 12, 0, MSI_CMD_STPABORT);
+}
+
+/* S-13b.057: before the next command but CMD12 and CMD13. */
+static int settle(struct wb_msi *m)
+{
+	bool late;
+	int rc;
+
+	if (!m->unsettled)
+		return WB_MSI_OK;
+	do {
+		late = wb_time_passed(m->settle_end);
+		stop_if_open(m);
+		rc = r1(m, 13, (uint32_t)m->rca << 16, 0);
+		if (rc == WB_MSI_OK && shown_ready(m)) {
+			m->unsettled = false;
+			return WB_MSI_OK;
+		}
+	} while (!late);
+	return fault(m, WB_MSI_STEP_STATE, 13u, rc == WB_MSI_OK ? WB_MSI_TIMEOUT : rc);
+}
+
+/* The resets of a failed data phase clear themselves within some clocks. */
+#define RESET_US 1000u
+
+/* HRM ch. 33: the FIFO's leftovers, the DMA interface, then the internal
+ * DMA, which stops at once; its bus mode is set again as wb_msi_init() did. */
+static void reset_data_path(const struct wb_msi *m)
+{
+	wb_mmr_write32(MSI_CTL, wb_mmr_read32(MSI_CTL) | MSI_CTL_FIFORST);
+	(void)poll(m, MSI_CTL, MSI_CTL_FIFORST, 0, RESET_US);
+	wb_mmr_write32(MSI_CTL, wb_mmr_read32(MSI_CTL) | MSI_CTL_DMARST);
+	(void)poll(m, MSI_CTL, MSI_CTL_DMARST, 0, RESET_US);
+	wb_mmr_write32(MSI_BUSMODE, wb_mmr_read32(MSI_BUSMODE) | MSI_BUSMODE_SWR);
+	(void)poll(m, MSI_BUSMODE, MSI_BUSMODE_SWR, 0, RESET_US);
+	wb_mmr_write32(MSI_BUSMODE, MSI_BUSMODE_DE | MSI_BUSMODE_FB);
 	wb_mmr_sync();
+}
+
+/*
+ * S-13b.057: after a data command that failed, in this order: the eMMC
+ * stopped, with CMD12 whatever its state when stop is set; its busy end and
+ * CMD13 (S-13b.055); then the controller's data path reset. Until CMD13 has
+ * shown the eMMC ready, no other command is sent (settle()). In a bring-up the
+ * eMMC is left as it is: the next try starts it afresh, with CMD0.
+ */
+static void recover(struct wb_msi *m, bool stop)
+{
+	if (!m->powered_off && !m->starting) {
+		m->unsettled = true;
+		if (stop)
+			(void)r1(m, 12, 0, MSI_CMD_STPABORT);
+		else
+			stop_if_open(m);
+		if (wait_dat0(m, m->c->busy_timeout_us) == WB_MSI_OK) {
+			int rc = wait_ready(m);
+
+			/* The first CMD13 may carry CMD12's own error bits. */
+			if (rc == WB_MSI_ERR_EMMC)
+				rc = wait_ready(m);
+			m->unsettled = rc != WB_MSI_OK;
+		}
+		m->settle_end = wb_time_deadline(m->t, SETTLE_US);
+	}
+	reset_data_path(m);
 }
 
 static uint32_t sat_us(uint64_t us)
@@ -344,12 +485,21 @@ static int data(struct wb_msi *m, uint32_t idx, uint32_t arg,
 {
 	uint32_t addr = (uint32_t)(uintptr_t)buf, len = count * WB_MSI_BLOCK;
 	uint32_t i, n = (count + WB_MSI_DESC_BLOCKS - 1u) / WB_MSI_DESC_BLOCKS;
+	/* the error summary may take a write's busy end for an error, so there
+	 * its bits decide (S-13b.057) */
+	const uint32_t bad = write ? MSI_IS_WRITE_ERR : MSI_IS_DATA_ERR;
+	const uint32_t bad_ids = MSI_IDSTS_FBE | MSI_IDSTS_DU |
+				 (write ? 0u : MSI_IDSTS_CES);
 	uint32_t flags, allow, moved, ids = 0;
 	uint64_t cap, stall;
 	bool late;
 	int rc;
 
+	m->crc_error = false;
 	begin(m, idx, arg);
+	rc = settle(m);
+	if (rc != WB_MSI_OK)
+		return rc;
 	for (i = 0; i < n; i++) {
 		struct wb_msi_desc *d = &m->desc[i];
 		uint32_t left = len - i * WB_MSI_DESC_BLOCKS * WB_MSI_BLOCK;
@@ -397,7 +547,7 @@ static int data(struct wb_msi *m, uint32_t idx, uint32_t arg,
 		rc = fault_is(m, WB_MSI_STEP_R1, (uint8_t)idx, WB_MSI_ERR_EMMC, cmd_istat);
 	WB_MSI_PHASE(WB_MSI_PH_CMD);
 	if (rc != WB_MSI_OK) {
-		stop_dma();
+		recover(m, false);
 		return rc;
 	}
 
@@ -433,9 +583,9 @@ static int data(struct wb_msi *m, uint32_t idx, uint32_t arg,
 		}
 		is = wb_mmr_read32(MSI_ISTAT);
 		ids = wb_mmr_read32(MSI_IDSTS);
-		if ((is & MSI_IS_DATA_ERR) ||
-		    (ids & (MSI_IDSTS_FBE | MSI_IDSTS_DU | MSI_IDSTS_CES))) {
+		if ((is & bad) || (ids & bad_ids)) {
 			rc = fault_is(m, WB_MSI_STEP_DATA, (uint8_t)idx, WB_MSI_ERR_DATA, is);
+			m->crc_error = (is & MSI_IS_DCRC) != 0u;
 			break;
 		}
 		if (is & MSI_IS_DTO) {
@@ -449,25 +599,16 @@ static int data(struct wb_msi *m, uint32_t idx, uint32_t arg,
 	} while (!late);
 	if (rc == WB_MSI_OK)
 		rc = fault(m, WB_MSI_STEP_DATA_TIME, (uint8_t)idx, WB_MSI_TIMEOUT);
-	stop_dma();
 	/* After a fatal bus error only a controller reset recovers the MSI
 	 * (HRM ch. 33, "Fatal Bus Errors (FBE)"; MSI_IDSTS.FBE). */
 	if (ids & MSI_IDSTS_FBE) {
 		wb_mmr_write32(MSI_CTL, wb_mmr_read32(MSI_CTL) | MSI_CTL_RESETS);
 		(void)poll(m, MSI_CTL, MSI_CTL_RESETS, 0, m->c->xfer_timeout_us);
 	}
-	/* After a multi-block data phase that failed, CMD12 takes the eMMC
-	 * out of its data state, as the HRM advises on a data error (ch. 33,
-	 * "Error Handling"), and the busy end and CMD13 follow whatever CMD12
-	 * returned, so that the next command finds the eMMC in transfer state
-	 * (S-13b.054). CMD25 after CMD23 is multi-block even for one block. */
-	if (idx == 18u || idx == 25u) {
-		(void)r1(m, 12, 0, MSI_CMD_STPABORT);
-		/* The first CMD13 may carry CMD12's own error bits. */
-		if (wait_dat0(m, m->c->busy_timeout_us) == WB_MSI_OK &&
-		    wait_ready(m) == WB_MSI_ERR_EMMC)
-			(void)wait_ready(m);
-	}
+	/* CMD12 takes the eMMC out of a multi-block command's data state, as
+	 * the HRM advises on a data error (ch. 33, "Error Handling"). CMD25
+	 * after CMD23 is multi-block even for one block. */
+	recover(m, idx == 18u || idx == 25u);
 	return rc;
 }
 
@@ -475,7 +616,7 @@ static int stop_transmission(struct wb_msi *m)
 {
 	int rc = r1(m, 12, 0, MSI_CMD_STPABORT);
 
-	return rc != WB_MSI_OK ? rc : wait_dat0(m, m->c->busy_timeout_us);
+	return ended(m, rc != WB_MSI_OK ? rc : wait_dat0(m, m->c->busy_timeout_us));
 }
 
 /*
@@ -497,7 +638,7 @@ static int stop_read(struct wb_msi *m)
 		if (!had)
 			wb_msi_fault_clear(m);
 	}
-	return rc != WB_MSI_OK ? rc : wait_dat0(m, m->c->busy_timeout_us);
+	return ended(m, rc != WB_MSI_OK ? rc : wait_dat0(m, m->c->busy_timeout_us));
 }
 
 /* cppcheck-suppress constParameterPointer ; the IDMAC writes ext_csd */
@@ -513,14 +654,21 @@ static int switch_byte(struct wb_msi *m, uint8_t index, uint8_t value)
 {
 	uint32_t arg = 3u << 24 | (uint32_t)index << 16 |
 		       (uint32_t)value << 8;
-	int rc = r1(m, 6, arg, 0);
+	int rc;
 
+	if (index == WB_EXT_CSD_PART_CONFIG)
+		m->part = WB_MSI_PART_UNKNOWN;
+	rc = r1(m, 6, arg, 0);
 	busy_start(m);
 	/* A flush keeps the eMMC busy for as long as its cache takes (S-03.068). */
-	if (rc == WB_MSI_OK && index == WB_EXT_CSD_FLUSH_CACHE &&
-	    m->c->flush_timeout_us != 0u)
-		rc = wait_dat0(m, m->c->flush_timeout_us);
-	return rc != WB_MSI_OK ? rc : wait_busy_end(m);
+	if (rc == WB_MSI_OK)
+		rc = wait_long(m, index == WB_EXT_CSD_FLUSH_CACHE ?
+			       m->c->flush_timeout_us : m->c->switch_timeout_us);
+	if (rc == WB_MSI_OK)
+		rc = wait_busy_end(m);
+	if (rc == WB_MSI_OK && index == WB_EXT_CSD_PART_CONFIG)
+		m->part = value & 7u;
+	return rc;
 }
 
 int wb_msi_power_off(struct wb_msi *m, uint8_t power_off_long_time)
@@ -546,6 +694,8 @@ int wb_msi_switch_poll(void *ctx, uint8_t index, uint8_t value, uint32_t limit_m
 
 	if (!switch_allowed(index))
 		return -1;
+	if (index == WB_EXT_CSD_PART_CONFIG)
+		m->part = WB_MSI_PART_UNKNOWN;
 	rc = r1(m, 6, 3u << 24 | (uint32_t)index << 16 | (uint32_t)value << 8, 0);
 	if (rc != WB_MSI_OK) {
 		out = -1;
@@ -637,26 +787,63 @@ static uint32_t max_blocks(const struct wb_msi *m)
 	return m->ndesc * WB_MSI_DESC_BLOCKS;
 }
 
+static int read_once(struct wb_msi *m, uint32_t sector, uint32_t n, const uint8_t *buf)
+{
+	int rc;
+
+	if (n == 1u)
+		return data(m, 17, sector, buf, 1, false);
+	rc = data(m, 18, sector, buf, n, false);
+	if (rc == WB_MSI_OK) {
+		rc = stop_read(m);
+		WB_MSI_PHASE(WB_MSI_PH_STOP);
+	}
+	return rc;
+}
+
+/* A read is made again only this soon after its start: what is left of a
+ * request's T_EXEC then holds a transfer's 8 s. */
+#define READ_AGAIN_US 1000000u
+
+/*
+ * S-13b.053: blocks whose CRC fails at the bypass clock are read once more,
+ * then at 25 MHz, where the clock stays until power-off.
+ */
+static int read_blocks(struct wb_msi *m, uint32_t sector, uint32_t n,
+		       const uint8_t *buf, uint64_t again)
+{
+	int rc = read_once(m, sector, n, buf);
+	unsigned i;
+
+	for (i = 0; i < 2u; i++) {
+		if (rc != WB_MSI_ERR_DATA || !m->crc_error || m->unsettled ||
+		    m->clkdiv != 0u || wb_time_passed(again))
+			break;
+		if (i != 0u) {
+			wb_msi_slow = true;
+			if (wb_msi_set_clock(m, 1u, true) != WB_MSI_OK)
+				break;
+		}
+		rc = read_once(m, sector, n, buf);
+	}
+	return rc;
+}
+
 int wb_msi_emmc_read(void *ctx, uint32_t sector, uint32_t count,
 		     uint8_t *buf)
 {
 	struct wb_msi *m = ctx;
-	int rc = WB_MSI_OK;
+	const uint32_t idx = count == 1u ? 17u : 18u;
+	const uint64_t again = wb_time_deadline(m->t, READ_AGAIN_US);
+	int rc;
 
 	if (count == 0 || !buf_ok(buf))
-		return refuse_buf(m, count == 1u ? 17u : 18u, buf);
+		return refuse_buf(m, idx, buf);
+	rc = range_ok(m, idx, sector, count);
 	while (count != 0 && rc == WB_MSI_OK) {
 		uint32_t n = count < max_blocks(m) ? count : max_blocks(m);
 
-		if (n == 1) {
-			rc = data(m, 17, sector, buf, 1, false);
-		} else {
-			rc = data(m, 18, sector, buf, n, false);
-			if (rc == WB_MSI_OK) {
-				rc = stop_read(m);
-				WB_MSI_PHASE(WB_MSI_PH_STOP);
-			}
-		}
+		rc = read_blocks(m, sector, n, buf, again);
 		sector += n;
 		buf += n * WB_MSI_BLOCK;
 		count -= n;
@@ -668,10 +855,11 @@ int wb_msi_emmc_write(void *ctx, uint32_t sector, uint32_t count,
 		      const uint8_t *buf)
 {
 	struct wb_msi *m = ctx;
-	int rc = WB_MSI_OK;
+	int rc;
 
 	if (count == 0 || !buf_ok(buf))
 		return refuse_buf(m, count == 1u ? 24u : 25u, buf);
+	rc = range_ok(m, count == 1u ? 24u : 25u, sector, count);
 	while (count != 0 && rc == WB_MSI_OK) {
 		uint32_t n = count < max_blocks(m) ? count : max_blocks(m);
 
@@ -699,7 +887,9 @@ int wb_msi_emmc_write_reliable(void *ctx, uint32_t sector, uint32_t count,
 	if (count == 0 || count > max_blocks(m) || count > 0xFFFFu ||
 	    !buf_ok(buf))
 		return refuse_buf(m, 25u, buf);
-	rc = r1(m, 23, WB_MMC_CMD23_RELIABLE | count, 0);
+	rc = range_ok(m, 25u, sector, count);
+	if (rc == WB_MSI_OK)
+		rc = r1(m, 23, WB_MMC_CMD23_RELIABLE | count, 0);
 	if (rc == WB_MSI_OK)
 		rc = data(m, 25, sector, buf, count, true);
 	if (rc == WB_MSI_OK)
@@ -721,11 +911,15 @@ int wb_msi_emmc_erase_arg(void *ctx, uint32_t first_sector, uint32_t arg)
 
 	if (!erase_arg_ok(arg))
 		return WB_MSI_ERR_ARG;
-	rc = r1(m, 35, first_sector, 0);
+	rc = range_ok(m, 35u, first_sector, 1u);
+	if (rc == WB_MSI_OK)
+		rc = r1(m, 35, first_sector, 0);
 	if (rc == WB_MSI_OK)
 		rc = r1(m, 36, first_sector, 0);
 	if (rc == WB_MSI_OK)
 		rc = r1(m, 38, arg, 0);
+	if (rc == WB_MSI_OK)
+		rc = wait_long(m, m->c->flush_timeout_us);
 	if (rc == WB_MSI_OK)
 		rc = wait_busy_end(m);
 	return rc;
@@ -761,6 +955,13 @@ static int op_cond(const struct wb_msi *m)
 	return WB_MSI_TIMEOUT;
 }
 
+/* A little-endian word of EXT_CSD. */
+static uint32_t le32(const uint8_t *p)
+{
+	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
+	       (uint32_t)p[3] << 24;
+}
+
 static int bring_up(struct wb_msi *m, uint8_t *ext_csd)
 {
 	uint8_t type, timing;
@@ -769,6 +970,7 @@ static int bring_up(struct wb_msi *m, uint8_t *ext_csd)
 	m->rca = WB_MMC_RCA;
 	m->width = 1;
 	m->hs_timing = 0;
+	m->unsettled = false;		/* CMD0 starts the eMMC afresh */
 	wb_mmr_write32(MSI_CTYPE, 0);
 	rc = wb_msi_set_clock(m, m->c->ident_clkdiv, false);
 	if (rc == WB_MSI_OK)
@@ -815,9 +1017,13 @@ static int bring_up(struct wb_msi *m, uint8_t *ext_csd)
 		return rc;
 	m->hs_timing = timing;
 	/* 50 MHz (bypass) for bit 1 or 4, else 25 MHz. */
-	rc = wb_msi_set_clock(m, (type & 0x12u) ? 0u : 1u, true);
-	if (rc == WB_MSI_OK)
+	rc = wb_msi_set_clock(m, (type & 0x12u) && !wb_msi_slow ? 0u : 1u, true);
+	if (rc == WB_MSI_OK) {
 		rc = wb_msi_read_ext_csd(m, ext_csd);
+		/* the next try stays at 25 MHz */
+		if (rc != WB_MSI_OK && m->crc_error && m->clkdiv == 0u)
+			wb_msi_slow = true;
+	}
 	return rc;
 }
 
@@ -830,7 +1036,16 @@ int wb_msi_emmc_init(struct wb_msi *m, uint8_t *ext_csd)
 		return WB_MSI_ERR_ARG;
 	for (i = 0; i < 4u; i++)
 		m->csd[i] = 0;
+	m->part = WB_MSI_PART_UNKNOWN;
+	m->starting = true;
 	rc = bring_up(m, ext_csd);
+	m->starting = false;
+	if (rc == WB_MSI_OK) {
+		m->part = ext_csd[WB_EXT_CSD_PART_CONFIG] & 7u;
+		m->user_sectors = le32(ext_csd + WB_EXT_CSD_SEC_COUNT);
+		/* BOOT_SIZE_MULT counts 128 KiB */
+		m->boot_sectors = ext_csd[WB_EXT_CSD_BOOT_SIZE_MULT] * 256u;
+	}
 	/* S-13b.059: nothing of a CSD from a bring-up that failed */
 	if (rc != WB_MSI_OK)
 		for (i = 0; i < 4u; i++)

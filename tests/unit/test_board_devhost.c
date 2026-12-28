@@ -22,6 +22,7 @@
 #include "waffle/drivers/bf70x/port.h"
 #include "waffle/drivers/bf70x/spi.h"
 #include "waffle/drivers/bf70x/sec.h"
+#include "waffle/util/bytes.h"
 
 #define CRC1_CTL 0x200B1000u
 
@@ -281,6 +282,38 @@ static void test_mem_ok(void)
 	CHECK(opxy_dev_mem_ok(0x8FFFFF28u, false));
 	CHECK(!opxy_dev_mem_ok(0x8FFFFF00u, true));	/* but not write */
 	CHECK(!opxy_dev_mem_ok(0x8FFFFF2Cu, false));	/* just past it */
+}
+
+/* S-10c.110: no read of a register that the read changes, on either
+ * processor; its neighbors and a write are as before. */
+static void test_mem_read_changes(void)
+{
+	static const uint32_t no[] = {
+		0x20055050u, 0x20056050u, 0x20057050u,	/* SPI_RFIFO */
+		0x2005F020u, 0x2005F420u,		/* UART_RBR */
+		0x20076200u, 0x20076FFCu,		/* past the MSI's registers */
+		0x200D0000u, 0x200D0004u, 0x200D0008u,	/* USB interrupt status */
+		0x200D0020u, 0x200D004Cu,		/* USB FIFOs */
+		0x200D0200u, 0x200D0364u,		/* USB DMA and LPM status */
+		0x200D128Cu, 0x200D129Cu,		/* RTC_STAT, RTC_INITSTAT */
+		0x2004A088u, 0x2004A08Cu,		/* TWI_RXDATA8, RXDATA16 */
+		0x2004D044u, 0x2004D04Cu, 0x2004D0C4u, 0x2004D0CCu,	/* SPORT0's RX */
+		0x2004E044u, 0x2004E04Cu, 0x2004E0C4u, 0x2004E0CCu,	/* SPORT1's */
+	};
+	static const uint32_t yes[] = {
+		0x20055004u, 0x20055040u, 0x20055058u, 0x2005F008u, 0x2005F024u,
+		0x20076044u, 0x20076110u, 0x20077000u, 0x200D000Cu, 0x200D0050u,
+		0x200D0060u, 0x200D0204u, 0x200D0360u, 0x200D1280u, 0x200D1298u,
+		0x2004A084u, 0x2004A02Cu, 0x2004D040u, 0x2004D048u, 0x2004E0C8u,
+	};
+	unsigned i;
+
+	for (i = 0; i < sizeof(no) / sizeof(no[0]); i++) {
+		CHECK(!opxy_dev_mem_ok(no[i], false));
+		CHECK(opxy_dev_mem_ok(no[i], true) == (no[i] >> 12 != 0x20057u));
+	}
+	for (i = 0; i < sizeof(yes) / sizeof(yes[0]); i++)
+		CHECK(opxy_dev_mem_ok(yes[i], false));
 }
 
 /*
@@ -1099,6 +1132,76 @@ static void test_forwards_and_log(void)
 	CHECK(!m.sv.log.cdc_on);
 }
 
+/* A host link request with n argument bytes, arg the first; the job's state after. */
+static uint8_t hl_send(unsigned link, uint8_t route, uint8_t call, uint8_t arg, uint8_t n)
+{
+	struct s06_frame f;
+
+	memset(&f, 0, sizeof f);
+	f.route = route;
+	f.id = HL_FRAME_ID;
+	f.len = (uint8_t)(2u + n);
+	f.payload[0] = call;
+	f.payload[2] = arg;
+	CHECK(opxy_hostlink_frame(&m, link, &f));
+	return m.sv.hl.job.state;
+}
+
+/* The link a job's events go to is the one its accepted request came on; a
+ * refused request on another link does not take them. */
+static void test_event_route(void)
+{
+	host_reset();
+	m.hw.time = opxy_time;
+	s06_link_init(&m.link[S06_LINK_MIDI], &port, NULL, S06_ADDR_MASTER, S06_ADDR_HOST);
+	m.node.link[S06_LINK_MIDI] = &m.link[S06_LINK_MIDI];
+	opxy_hostlink_start(&m);
+	m.sv.menu.host_link = true;
+	m.sv.menu.screen = S15_SCR_MAIN;
+	m.sv.hl.session = HL_S_APPROVED;
+	CHECK(hl_send(S06_LINK_MIDI, 0x31, HL_RUN, HL_A_RESTART, 1) == HL_J_QUEUED);
+	CHECK(m.sv.hl_link == S06_LINK_MIDI && m.sv.hl_route == 0x13u);
+	/* busy: a job is queued; bad: no action has this number */
+	(void)hl_send(S06_LINK_CDC, 0x21, HL_RUN, HL_A_RESTART, 1);
+	(void)hl_send(S06_LINK_CDC, 0x21, HL_PSOC_RESET, 0, 0);
+	m.sv.hl.job.state = HL_J_DONE;
+	(void)hl_send(S06_LINK_CDC, 0x21, HL_RUN, 0xEE, 1);
+	CHECK(m.sv.hl_link == S06_LINK_MIDI && m.sv.hl_route == 0x13u);
+	CHECK(hl_send(S06_LINK_CDC, 0x21, HL_RUN, HL_A_RESTART, 1) == HL_J_QUEUED);
+	CHECK(m.sv.hl_link == S06_LINK_CDC && m.sv.hl_route == 0x12u);
+}
+
+/* S-10c.139: the challenge is a hash of what the unit alone knows, the stored
+ * key among it: the first of a start, with the clock standing still. */
+static void test_key_challenge(void)
+{
+	static const uint8_t zero[32];
+	uint8_t b[16] = { 0 }, want[32], got[HL_KEY_CHALLENGE_LEN];
+	br_sha256_context c;
+	uint32_t ms;
+
+	host_reset();
+	m.hw.time = opxy_time;
+	opxy_hostlink_start(&m);
+	memcpy(m.sv.store.key, "bench key one", 13);
+	m.sv.store.key_len = 13;
+	fake_core_set_cycle_step(0);
+	fake_core_set_cycles(0x123456789Aull);
+	ms = (uint32_t)wb_time_ms(&m.hw.time);
+	m.sv.hl_ops.key_challenge(&m, got);
+	wb_put_le32(b, 0x3456789Au);
+	wb_put_le32(b + 4, 0x12u);
+	wb_put_le32(b + 8, ms);
+	wb_put_le32(b + 12, 1u);
+	br_sha256_init(&c);
+	br_sha256_update(&c, b, sizeof b);
+	br_sha256_update(&c, zero, sizeof zero);
+	br_sha256_update(&c, "bench key one", 13);
+	br_sha256_out(&c, want);
+	CHECK(memcmp(got, want, sizeof got) == 0);
+	fake_core_set_cycle_step(1);
+}
+
 /* The /user root's one bound: volume sectors at their user-area sectors,
  * the two halves of S-03.072's mapping each in its piece, and nothing read
  * or written for a range not wholly inside the volume. */
@@ -1161,6 +1264,8 @@ int main(void)
 {
 	RUN(test_front_version);
 	RUN(test_forwards_and_log);
+	RUN(test_event_route);
+	RUN(test_key_challenge);
 	RUN(test_user_bounds);
 	RUN(test_normal);
 	RUN(test_cache_table);
@@ -1169,6 +1274,7 @@ int main(void)
 	RUN(test_asfound);
 	RUN(test_stock);
 	RUN(test_mem_ok);
+	RUN(test_mem_read_changes);
 	RUN(test_gate);
 	RUN(test_stream_report);
 	RUN(test_options_scope);

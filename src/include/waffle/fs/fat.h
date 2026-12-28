@@ -39,6 +39,8 @@ struct wire_fat {
 	DWORD clmt[WIRE_FAT_CLMT];
 	bool mounted;
 	bool open;			/* fil is open */
+	DIR root;			/* wire_fat_root()'s, its next index root_at */
+	size_t root_at;			/* 0: not open */
 	/* the log export */
 	struct wire_yaffs *yaffs;
 	yaffs_DIR *logs;
@@ -79,7 +81,8 @@ bool wire_fat_write_file(struct wire_fat *f, const char *path,
 			 uint64_t utc);
 
 /* s11_root_fn on the volume's root (S-11.046), ctx = f: names by S-12.011
- * as FatFs gives them, in directory order. */
+ * as FatFs gives them, in directory order. A walk starts at index 0 and
+ * must not change the root. */
 bool wire_fat_root(void *ctx, size_t index, char *name, size_t cap,
 		   bool *is_dir);
 

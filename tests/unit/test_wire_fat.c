@@ -257,6 +257,17 @@ static void test_display(void)
 			 i != 0 ? "\n" : "", name);
 	CHECK(!strcmp(got, wirev_display_names), "displayed names:\n%s\nwant\n%s",
 	      got, wirev_display_names);
+	/* the same names by any order of indexes */
+	{
+		char first[S11_PATH_MAX], third[S11_PATH_MAX], again[S11_PATH_MAX];
+
+		CHECK(wire_fat_root(&F, 2, third, sizeof(third), &dir) &&
+		      wire_fat_root(&F, 0, first, sizeof(first), &dir) &&
+		      wire_fat_root(&F, 2, again, sizeof(again), &dir) &&
+		      !strcmp(third, again) && wire_fat_root(&F, 2, again, sizeof(again), &dir) &&
+		      !strcmp(third, again) && !strncmp(got, first, strlen(first)) &&
+		      strcmp(first, third), "names by index");
+	}
 	/* S-11.046: the first file holding "tfw", case-sensitive */
 	CHECK(s11_disk_pick(wire_fat_root, &F, name) && !strcmp(name, "OPXY.tfw"),
 	      "package picked: %s", name);

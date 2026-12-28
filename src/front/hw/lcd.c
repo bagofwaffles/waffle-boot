@@ -13,12 +13,10 @@
  * write cycle has ended at the pins. Target only; nothing here waits but
  * a channel's stop, at most 100 us (wb_dma_stop_idle()).
  *
- * The front runs with the data CPLBs off, so the bank does not have the
- * I/O device space attribute the full bootloader's table gives it
- * (drivers/bf70x/cplb.c). Nothing in the processor's manuals says a run of
- * stores to one address then still reaches the bus as one write cycle
- * each, so every byte is followed by SSYNC: each byte has gone out before
- * the next is stored.
+ * The bank is I/O device space in the front's data pages (start/cache.c),
+ * as in the full bootloader's. Every byte is still followed by SSYNC, so
+ * that each has gone out before the next is stored, however a run of stores
+ * to one address reaches the bus.
  */
 #include "front/handoff.h"
 #include "front/hw/hw.h"
@@ -114,8 +112,8 @@ static bool b_te(void *ctx)
 }
 
 /* wb_lcd_frame_start(): the destination one byte per write cycle at the
- * bank's fixed address, then the source, one byte at a time. The front
- * runs with the data cache off: nothing to flush. */
+ * bank's fixed address, then the source, one byte at a time. The frame is
+ * in the uncached DDR page (start/cache.c): nothing to flush. */
 static void b_dma_start(void *ctx, const uint8_t *p, uint32_t n)
 {
 	(void)ctx;

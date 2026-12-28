@@ -81,11 +81,20 @@ static void reply_fw_str(struct s10c_host *h, enum s10c_link link,
 	reply_fw(h, link, 0x84, text, wb_strlen(text));
 }
 
+/* The most payload bytes a TE reply carries: 11 bytes of frame, and a byte of
+ * high bits for each seven or fewer, in the longest message (S-10c.005). */
+#define TE_REPLY_MAX 242u
+_Static_assert(11u + TE_REPLY_MAX + (TE_REPLY_MAX + 6u) / 7u == S10C_SYSEX_MAX_SENT,
+	       "a TE reply's longest payload fills the longest message");
+
+/* A longer payload is cut: the info text with every field at its limit. */
 static void te_reply(struct s10c_host *h, const struct s10c_te_req *req,
 		     uint8_t status, const uint8_t *p, size_t n)
 {
 	uint8_t msg[S10C_SYSEX_MAX_SENT];
 
+	if (n > TE_REPLY_MAX)
+		n = TE_REPLY_MAX;
 	h->ops->send_sysex(h->ctx, msg, s10c_te_reply_build(h->dev, req, status,
 							    p, n, msg));
 }
@@ -387,7 +396,7 @@ bool s10c_host_frame(struct s10c_host *h, enum s10c_link link, uint8_t route,
 	static const uint8_t unlock[4] = { 0xCA, 0xFE, 0xBA, 0xBE };
 	char text[S10C_INFO_TEXT_MAX];
 	uint8_t fsn[16];
-	uint32_t words[4];
+	uint32_t words[4] = { 0 };
 	struct s10c_setmeta m;
 	size_t tn;
 	bool ok;
@@ -596,7 +605,7 @@ static void te_request(struct s10c_host *h, const uint8_t *m, size_t mn)
 		te_reply(h, &req, 0x00, (const uint8_t *)text, n);
 		break;
 	case 0x02:				/* S-10c.085, quirk Q-C1 */
-		if (n > 242u)
+		if (n > TE_REPLY_MAX)
 			te_reply_str(h, &req, 0x01, "buffer overflow");
 		else
 			te_reply(h, &req, 0x00, h->buf, n);

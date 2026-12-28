@@ -95,6 +95,7 @@ struct s07_psoc {
 
 	bool greeted;			/* S-07.020 */
 	bool greeting;			/* a greeting sequence is running */
+	bool owed;			/* ... and the PSoC's own ended it (S-07.024) */
 	bool started;			/* S-07.025 */
 	bool off;			/* S-07.051 step 3: nothing more */
 	bool shut;			/* S-07.072: the shutdown ran */
@@ -191,6 +192,12 @@ void s07_subscribe(struct s07_psoc *p);
 /* S-07.032: the key-status request. Its reply is the known key state from
  * then on (S-07.031), keys held at power-on included, set without events. */
 int s07_key_status(struct s07_psoc *p, struct s07_key_status *ks);
+
+/* S-07.034: the keys' state asked for now, after the messages that have
+ * arrived. The answer is taken as a bitmap (S-07.031): each key that differs
+ * from the known state is an event. *answered false: no answer, no event.
+ * S07_OK, or S07_POWEROFF. */
+int s07_keys_ask(struct s07_psoc *p, bool *answered);
 
 /*
  * S-01.023: the link as the front left it. s07_resume() takes its greeting,

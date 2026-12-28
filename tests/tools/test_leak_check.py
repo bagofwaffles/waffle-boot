@@ -56,6 +56,7 @@ class Case(unittest.TestCase):
                         GIT_AUTHOR_NAME=NAME, GIT_AUTHOR_EMAIL=MAIL,
                         GIT_COMMITTER_NAME=NAME, GIT_COMMITTER_EMAIL=MAIL,
                         GIT_AUTHOR_DATE=UTC, GIT_COMMITTER_DATE=UTC)
+        self.write('../cfg/leak-patterns', 'matches-nothing-here\n')
         self.git('init', '-q', '-b', 'main')
 
     def git(self, *args, **env):
@@ -249,6 +250,33 @@ class PrePush(Case):
         self.assertEqual(code, 1)
         self.assertIn('private pattern 1 in a ref name', text)
         self.assertNotIn(SECRET, text)
+
+
+class NoPatterns(Case):
+    """Without a private pattern the hooks refuse; the other modes say so."""
+    def setUp(self):
+        super().setUp()
+        self.sha = self.commit()
+        self.write('../cfg/leak-patterns', '# only a comment\n')
+
+    def test_hooks(self):
+        note = os.path.join(self.repo, 'a.txt')
+        for text in ('# only a comment\n', None):
+            if text is None:
+                os.remove(os.path.join(self.cfg, 'leak-patterns'))
+            self.caught(self.push(self.sha), 'no private pattern', 3)
+            self.caught(self.tool('pre-commit'), 'no private pattern', 3)
+            self.caught(self.tool('commit-msg', note), 'no private pattern', 3)
+            self.caught(self.tool('claude-hook', cwd=self.repo, stdin=json.dumps(
+                {'tool_name': 'Bash', 'cwd': self.repo,
+                 'tool_input': {'command': 'gh pr view 1 -R bagofwaffles/x'}})),
+                'no private pattern', 2)
+
+    def test_other_modes(self):
+        for args in (('tree',), ('history',), ('files', os.path.join(self.repo, 'a.txt'))):
+            code, text = self.tool(*args)
+            self.assertEqual(code, 0, text)
+            self.assertIn('that rule was not applied', text)
 
 
 class Others(Case):

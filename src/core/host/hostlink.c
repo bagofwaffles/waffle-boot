@@ -21,7 +21,7 @@ const struct hl_entry hl_calls[] = {
 	{ HL_RUN, HL_NEEDS },
 	{ HL_RAM_OPEN, HL_NEEDS },  { HL_RAM_DATA, HL_NEEDS },	/* S-10c.135 */
 	{ HL_RAM_END, HL_NEEDS },
-	/* S-10c.131: warned, not approved */
+	/* S-10c.131: the hold for a PSoC that has greeted, else a warning */
 	{ HL_PSOC_OPEN, HL_WARNED },  { HL_PSOC_DATA, HL_WARNED },
 	{ HL_PSOC_CLOSE, HL_WARNED }, { HL_PSOC_STATE, HL_SAFE },
 	{ HL_PSOC_RESET, HL_WARNED },
@@ -369,19 +369,25 @@ static void psoc_step(struct hostlink *h)
 	psoc_event(h);
 }
 
-/* OPEN and RESET: the warning up, then the countdown. */
+/*
+ * OPEN and RESET (S-10c.131). A PSoC that has greeted needs the hold's
+ * session, and nothing counts down after it: the warning's screen shows until
+ * the next pass takes the request on. The keys of a PSoC that has not greeted
+ * may be dead, so that one is warned of for 15 s instead; not in a trusted
+ * session (S-10c.140). Judged here alone: a countdown that runs when the
+ * PSoC greets goes on.
+ */
 static int psoc_ask(struct hostlink *h, uint8_t what)
 {
 	const struct hl_ops *o = h->ops;
 	const bool greeted = o->psoc_greeted(o->ctx);
+	const uint32_t count = greeted || h->session == HL_S_TRUSTED ? 0u : HL_PSOC_COUNT_MS;
 	int rc;
-
-	/* S-10c.140: no countdown in a trusted session: the warning's screen
-	 * shows until the next pass takes the request on */
-	const uint32_t count = h->session == HL_S_TRUSTED ? 0u : HL_PSOC_COUNT_MS;
 
 	if (hl_psoc_busy(h) || h->job.state == HL_J_QUEUED || h->job.state == HL_J_RUNNING)
 		return HL_E_BUSY;
+	if (greeted && !hl_held(h))
+		return HL_E_APPROVAL;
 	rc = o->psoc_warn(o->ctx, what, seconds_left(count, 0));
 	if (rc != HL_OK)
 		return rc;
@@ -638,9 +644,14 @@ struct list_fill {
 static bool list_each(void *arg, const char *name, const struct hl_stat *st)
 {
 	struct list_fill *l = arg;
-	const size_t k = wb_strlen(name);
+	size_t k = wb_strlen(name);
 
-	if (k > 255u || l->n + 6u + k > l->cap)
+	if (l->n == 0u && 6u + k > l->cap) {
+		/* fits no reply: its start, whole characters (S-10c.125) */
+		for (k = l->cap - 6u; k > 0u && ((uint8_t)name[k] & 0xC0u) == 0x80u; k--)
+			;
+	}
+	if (l->n + 6u + k > l->cap)
 		return false;
 	l->out[l->n] = st->type;
 	wb_put_le32(l->out + l->n + 1u, st->size);
@@ -748,10 +759,10 @@ static int put_open(struct hostlink *h, const uint8_t *a, size_t n, uint8_t *d, 
 		*dn = 4u;
 		return HL_OK;
 	}
-	put_drop(h);
 	k = n - 36u;
 	if (k + sizeof(HL_PUT_SUFFIX) - 1u > HL_PATH_MAX)
 		return HL_E_PATH;
+	put_drop(h);
 	h->put.path = p;
 	h->put.path.rest = h->put.path.full + (p.rest - p.full);
 	h->put.tmp = p;
@@ -768,6 +779,27 @@ static int put_open(struct hostlink *h, const uint8_t *a, size_t n, uint8_t *d, 
 	wb_put_le32(d, 0u);
 	*dn = 4u;
 	return HL_OK;
+}
+
+/*
+ * A remove (to NULL) or a rename in the root of the running put ends the put: its
+ * file is closed before the change and removed after it, which may have been
+ * the change. By the root, as one file has more than one spelling.
+ */
+static int put_ends(struct hostlink *h, const struct hl_path *p, const struct hl_path *to)
+{
+	const struct hl_ops *o = h->ops;
+	const bool ends = h->put.open && h->put.tmp.root == p->root;
+	int rc;
+
+	if (ends) {
+		h->put.open = false;
+		o->abandon(o->ctx);
+	}
+	rc = to != NULL ? o->rename(o->ctx, p, to) : o->remove(o->ctx, p);
+	if (ends)
+		(void)o->remove(o->ctx, &h->put.tmp);
+	return rc;
 }
 
 static int put_data(struct hostlink *h, const uint8_t *a, size_t n, uint8_t *d, size_t *dn)
@@ -981,7 +1013,7 @@ static int call(struct hostlink *h, uint8_t op, const uint8_t *a, size_t n,
 
 	if (cls == 0xFFu || !served(h, op))
 		return HL_E_UNKNOWN;
-	/* S-10c.131: the warned class asks for no approval */
+	/* S-10c.131: the warned class judges its approval itself */
 	if (cls == HL_WARNED || is_psoc_call(op))
 		return psoc_call(h, op, a, n, d, dn);
 	/* the path, where the call names one, and the class it gives */
@@ -1082,8 +1114,6 @@ static int call(struct hostlink *h, uint8_t op, const uint8_t *a, size_t n,
 		if (rc == HL_OK) {
 			const uint32_t next = start + l.taken;
 
-			if (!end && l.taken == 0u)
-				return HL_E_BAD;	/* an entry too long for a frame */
 			wb_put_le16(d, end || next >= 0xFFFFu ? 0xFFFFu : (uint16_t)next);
 			*dn = 2u + l.n;
 		}
@@ -1134,7 +1164,7 @@ static int call(struct hostlink *h, uint8_t op, const uint8_t *a, size_t n,
 			return HL_E_READ_ONLY;
 		if (*p.rest == '\0')
 			return HL_E_PATH;	/* never the root itself */
-		rc = op == HL_REMOVE ? o->remove(o->ctx, &p) : o->mkdir(o->ctx, &p);
+		rc = op == HL_REMOVE ? put_ends(h, &p, NULL) : o->mkdir(o->ctx, &p);
 		break;
 	case HL_RENAME: {
 		/* from, NUL, to; both in one root, never across */
@@ -1155,7 +1185,7 @@ static int call(struct hostlink *h, uint8_t op, const uint8_t *a, size_t n,
 			return HL_E_READ_ONLY;
 		if (o->stat(o->ctx, &q, &st) == HL_OK)
 			return HL_E_EXISTS;	/* no name in the way is replaced */
-		rc = o->rename(o->ctx, &p, &q);
+		rc = put_ends(h, &p, &q);
 		break;
 	}
 	default:

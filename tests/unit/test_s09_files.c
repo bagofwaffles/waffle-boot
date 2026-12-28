@@ -148,6 +148,7 @@ static struct {
 } ex;
 
 static struct t_sim sim;
+static unsigned lose_unmounts;	/* so many 0x09 unmount and answer -1 */
 static uint32_t slow_write_us;	/* how long a file write takes the slave */
 
 static int32_t st_file(void *c, const struct s09_req *r, const char *p1,
@@ -156,6 +157,17 @@ static int32_t st_file(void *c, const struct s09_req *r, const char *p1,
 {
 	(void)c;
 	ex.file[r->cmd]++;
+	/* S-09.041, as board/storage/storage.c answers it */
+	if (r->cmd == S09_UNMOUNT && emmc.part != 0) {
+		*err = S09_ENODEV;
+		return -1;
+	}
+	if (r->cmd == S09_UNMOUNT && lose_unmounts != 0u) {
+		lose_unmounts--;
+		(void)wire_s09_file(&S, r, p1, p2, d, n, out, err);
+		*err = 0;
+		return -1;
+	}
 	if (r->cmd == S09_WRITE)
 		sim.now += slow_write_us;
 	if (r->cmd == S09_WRITE)
@@ -180,6 +192,22 @@ static int32_t st_emmc_counted(void *c, uint8_t cmd, uint32_t a0, uint32_t a1,
 static const struct s09_store_ops store = {
 	0, st_erase_group, st_boot_size, NULL /* dev_cmd */, st_emmc_counted, st_file,
 	st_read, st_os, st_cycles, st_adjust, NULL /* stage_write */
+};
+
+/* A file of any length, every read whole. */
+static int32_t st_read_whole(void *c, uint32_t fd, uint8_t *buf, uint32_t n, uint32_t *err)
+{
+	(void)c;
+	(void)fd;
+	ex.pieces++;
+	memset(buf, (int)ex.pieces, n);
+	*err = 0;
+	return (int32_t)n;
+}
+
+static const struct s09_store_ops whole_reads = {
+	0, st_erase_group, st_boot_size, NULL, st_emmc_counted, st_file,
+	st_read_whole, st_os, st_cycles, st_adjust, NULL
 };
 
 static struct s09_slave sl;
@@ -255,6 +283,11 @@ static struct lb_state {
 	 * whole (PA6 high), and its reply is offered from then on */
 	uint8_t slow_cmd;
 	uint32_t slow_us, busy_until;
+	/* a read's next piece takes this long: PC5 stays high and the slave
+	 * takes no session meanwhile (S-09.060) */
+	uint32_t piece_us, piece_until;
+	bool piece_never;		/* the second piece is never read */
+	bool piece_att;			/* PC5 low once then, nothing waiting */
 	uint32_t hold_at, rep_ready, rep_hold_at;
 	unsigned merged, dropped, stale, blind;
 	uint8_t late_cmd;	/* that request's session: PA6 never rises after
@@ -368,6 +401,8 @@ static bool lb_ready(void *c)
 static bool lb_attention(void *c)
 {
 	(void)c;
+	if ((int32_t)(lb.piece_until - sim.now) > 0)
+		return false;
 	if (lb.spurious_att || lb.att_stuck) {
 		lb.spurious_att = false;
 		return !lb.dead;
@@ -456,6 +491,20 @@ static void lb_request_end(void)
 	lb_deliver(lb.req, lb.req_n);
 }
 
+/* What the slave does with no reply left to send. */
+static void lb_work(void)
+{
+	if (lb.piece_never) {
+		lb.spurious_att |= lb.piece_att && ex.pieces != 0u;
+		lb.piece_att &= ex.pieces == 0u;
+		return;
+	}
+	if (!s09_slave_work(&sl))
+		return;
+	lb.busy_until = lb.piece_until = sim.now + lb.piece_us;
+	lb.rep_ready = lb.busy_until;
+}
+
 static void lb_select(void *c, bool on)
 {
 	(void)c;
@@ -482,10 +531,13 @@ static void lb_select(void *c, bool on)
 
 			(void)s09_slave_reply(&sl, &gone, &gone_n);
 			lb.dropped++;
+			lb_work();
 		}
 		/* ... and a reply it was sending goes on (S-09.013) */
-		if (lb.rep_hold && sim.now - lb.rep_hold_at >= S09_T_REPLY_US)
+		if (lb.rep_hold && sim.now - lb.rep_hold_at >= S09_T_REPLY_US) {
 			lb.rep_hold = false;
+			lb_work();
+		}
 		lb.merged += lb.hold || lb.rep_hold;
 		lb.reply_session = lb.rep_hold || (!lb.hold && sl.reply_len != 0);
 		lb.breaking = lb.reply_session && lb.break_reply_in != 0u &&
@@ -534,6 +586,8 @@ static void lb_select(void *c, bool on)
 			lb_log(lb.rep, lb.rep_at, 2u);
 			lb.rep_hold = lb.rep_at < lb.rep_n;
 			lb.rep_hold_at = sim.now;
+			if (!lb.rep_hold)
+				lb_work();
 		} else {
 			const bool slow = lb.slow_cmd != 0u && lb.req_n >= S09_HDR &&
 					  lb.req[0] == lb.slow_cmd;
@@ -1155,6 +1209,63 @@ static void test_mtp_store(bool full)
 	p[0] = mtp_find("lost+found");
 	CHECK_EQ(mtx(0x100B, p, 1, NULL, 0, NULL, NULL), 0x200Du);
 	CHECK_EQ(s09_files_stat(&F, "lost+found", &st), 0);
+}
+
+/* S-12.059: a removal takes a link itself, whatever it names and whether or
+ * not that exists; what it names stays. */
+static void test_links(void)
+{
+	struct s09_stat st;
+	uint32_t len = 0;
+
+	t_case = "links";
+	fresh();
+	s10b_store_ops(&mst, &F, &mops);
+	pattern(big, 3000, 11);
+	for (unsigned way = 0; way < 2u; way++) {
+		CHECK(put("/yaffs2/keep/f", big, 3000));
+		CHECK_EQ(yaffs_symlink("/yaffs2/none", "/yaffs2/dangling"), 0);
+		CHECK_EQ(yaffs_symlink("/yaffs2/keep", "/yaffs2/dir"), 0);
+		CHECK_EQ(yaffs_symlink("/yaffs2/keep/f", "/yaffs2/file"), 0);
+		CHECK(s09_files_mkdirs(&F, "/yaffs2/tree/sub/x"));
+		CHECK_EQ(yaffs_symlink("/yaffs2/keep", "/yaffs2/tree/sub/in"), 0);
+		CHECK_EQ(s09_files_stat(&F, "dir", &st), 0);
+		CHECK_EQ(st.mode & 0xF000u, 0x4000u);	/* a stat follows it */
+		if (way == 0u) {
+			CHECK(s09_files_remove_tree(&F, "/yaffs2/dangling"));
+			CHECK(s09_files_remove_tree(&F, "/yaffs2/dir"));
+			CHECK(s09_files_remove_tree(&F, "/yaffs2/file"));
+			CHECK(s09_files_remove_tree(&F, "/yaffs2/tree"));
+			CHECK(s09_files_remove_tree(&F, "/yaffs2/tree"));	/* gone already */
+		} else {
+			CHECK_EQ(mops.remove(mops.ctx, "/dangling"), S10B_V_OK);
+			CHECK_EQ(mops.remove(mops.ctx, "/dir"), S10B_V_OK);
+			CHECK_EQ(mops.remove(mops.ctx, "/file"), S10B_V_OK);
+			CHECK_EQ(mops.remove(mops.ctx, "/tree"), S10B_V_OK);
+			CHECK_EQ(mops.remove(mops.ctx, "/tree"), S10B_V_OK);
+		}
+		CHECK_EQ(yaffs_lstat("/yaffs2/dangling", &(struct yaffs_stat){ 0 }), -1);
+		CHECK_EQ(yaffs_lstat("/yaffs2/dir", &(struct yaffs_stat){ 0 }), -1);
+		CHECK_EQ(yaffs_lstat("/yaffs2/file", &(struct yaffs_stat){ 0 }), -1);
+		CHECK_EQ(yaffs_lstat("/yaffs2/tree", &(struct yaffs_stat){ 0 }), -1);
+		CHECK(s09_files_read_whole(&F, "/yaffs2/keep/f", back, sizeof back, &len));
+		CHECK(len == 3000u && !memcmp(back, big, len));
+	}
+	/* what the removals above rest on, and the host link's (S-10c): an
+	 * unlink leaves a directory with EISDIR; a rename replaces a file and
+	 * one of nothing leaves the file there alone */
+	CHECK_EQ(s09_files_unlink(&F, "/yaffs2/keep"), -1);
+	CHECK_EQ(F.err, S09_EISDIR);
+	CHECK_EQ(s09_files_rename(&F, "/yaffs2/none", "/yaffs2/keep/f"), -1);
+	CHECK_EQ(F.err, S09_ENOENT);
+	CHECK_EQ(s09_files_stat(&F, "/yaffs2/keep/f", &st), 0);
+	CHECK(put("/yaffs2/new", big, 10));
+	CHECK_EQ(s09_files_rename(&F, "/yaffs2/new", "/yaffs2/keep/f"), 0);
+	CHECK_EQ(s09_files_stat(&F, "/yaffs2/keep/f", &st), 0);
+	CHECK_EQ(st.size, 10u);
+	CHECK(s09_files_mkdirs(&F, "/yaffs2/over/x"));
+	CHECK_EQ(s09_files_rename(&F, "/yaffs2/over", "/yaffs2/keep/f"), -1);
+	CHECK_EQ(F.err, S09_ENOTDIR);
 }
 
 /* The close that answers once the eMMC has flushed its cache (S-03.068). */
@@ -1820,6 +1931,56 @@ static void test_link_repeat(void)
 	CHECK(!ms.absent && s09_master_rung(&ms) == S09_RUNG_QUAD);
 }
 
+/*
+ * S-09.060: a read's later pieces are read after the reply that carried the
+ * one before, with PC5 high, so one that takes longer than T_REPLY breaks no
+ * session. One that never comes ends the read after T_EXEC; it is not sent
+ * again, since the slave keeps its first piece alone (S-09.076).
+ */
+static void test_link_slow_piece(void)
+{
+	uint32_t len = 0;
+
+	t_case = "link slow piece";
+	for (unsigned rung = S09_RUNG_PLAIN; rung <= S09_RUNG_TOP; rung++) {
+		uint32_t fell;
+
+		if (rung == S09_RUNG_PLAIN)
+			fresh();
+		else
+			fresh_on(&bus, rung);
+		pattern(big, 0x3800, 90u + rung);
+		CHECK(put("/yaffs2/r", big, 0x3800));
+		fell = s09_master_fell(&ms);
+		ex.pieces = 0;
+		lb.reads = lb.dropped = 0;
+		lb.piece_us = 4u * S09_T_REPLY_US;
+		memset(back, 0, sizeof back);
+		CHECK(s09_files_read_whole(&F, "/yaffs2/r", back, sizeof back, &len));
+		CHECK(len == 0x3800u && !memcmp(back, big, len));
+		CHECK_EQ(ex.pieces, 4u);
+		CHECK_EQ(lb.reads, 1u);
+		CHECK(lb.dropped == 0u && !ms.absent);
+		CHECK_EQ(s09_master_rung(&ms), rung);
+		CHECK_EQ(s09_master_fell(&ms), fell);
+	}
+	for (unsigned rung = S09_RUNG_CHECKED; rung <= S09_RUNG_TOP; rung++) {
+		uint32_t t0;
+
+		fresh_on(&bus, rung);
+		CHECK(put("/yaffs2/r", big, 0x3800));
+		lb.reads = 0;
+		ex.pieces = 0;
+		lb.piece_never = lb.piece_att = true;
+		t0 = sim.now;
+		CHECK(!s09_files_read_whole(&F, "/yaffs2/r", back, sizeof back, &len));
+		CHECK(ms.absent);
+		CHECK_EQ(lb.reads, 1u);
+		CHECK(sim.now - t0 >= S09_T_EXEC_US && sim.now - t0 < 2u * S09_T_EXEC_US);
+		CHECK(!lb.piece_att && !lb.spurious_att);	/* a poll found nothing */
+	}
+}
+
 /* S-09.076: a request the slave took whole whose session failed at its
  * end: sent again with the number, not executed twice, no second reply left
  * waiting. */
@@ -1973,6 +2134,67 @@ static size_t numbered(uint8_t *d, const struct s09_req *r, const void *p,
 	return body + S09_CHECK_LEN;
 }
 
+/* A chunked read sent again: its first piece comes again as long as no later
+ * one was handed out; after that the slave refuses it (S-09.076). */
+static void test_read_again(uint8_t *d)
+{
+	const struct s09_req rd = { S09_READ, 1, 0x1000, 7, 0x2800 };
+	struct s09_req r = { S09_INIT, 0, 0, 0, 0 };
+	const uint8_t *sr;
+	size_t rn, n, pn;
+	uint8_t pd[S09_HDR + S09_CHECK_LEN];
+	uint32_t seq = 2000u;
+
+	s09_req_pack(&r, d);
+	s09_slave_request(&sl, d, S09_HDR);
+	CHECK(s09_slave_reply(&sl, &sr, &rn));
+	r.cmd = S09_ECHO;
+	s09_req_pack(&r, d);
+	s09_slave_request(&sl, d, S09_HDR);
+	CHECK(s09_slave_reply(&sl, &sr, &rn) && sl.linked);
+	r = (struct s09_req){ S09_LINK_MODE, 0, 0, S09_MODE_CHECKED, S09_LINK_TRY };
+	s09_req_pack(&r, d);
+	s09_slave_request(&sl, d, S09_HDR);
+	CHECK(s09_slave_reply(&sl, &sr, &rn));
+	r.arg1 = S09_LINK_KEEP;
+	n = numbered(d, &r, NULL, 0, S09_SEQ_NONE);
+	s09_slave_request(&sl, d, n);
+	CHECK(s09_slave_reply(&sl, &sr, &rn) && s09_slave_mode(&sl) == S09_MODE_CHECKED);
+
+	ex.pieces = 0;
+	sl.ops = &whole_reads;
+	n = numbered(d, &rd, NULL, 0, 1000u);
+	s09_slave_request(&sl, d, n);
+	CHECK(ex.pieces == 1u && s09_slave_attention(&sl) && !s09_slave_work(&sl));
+	r = (struct s09_req){ S09_POLL, 0, 0, 0, 0 };
+	for (unsigned k = 0; k < 2u; k++) {	/* the first piece, twice */
+		if (k != 0u) {
+			s09_slave_request(&sl, d, n);
+			CHECK(s09_slave_mode(&sl) == S09_MODE_CHECKED);
+		}
+		pn = numbered(pd, &r, NULL, 0, seq++);
+		s09_slave_request(&sl, pd, pn);
+		CHECK(!s09_slave_work(&sl));		/* the reply first */
+		CHECK(s09_slave_reply(&sl, &sr, &rn) && sr[0] == S09_READ &&
+		      rd32(sr + 4) == 0x1000u);
+		if (k == 0u) {
+			CHECK(!s09_slave_attention(&sl) && ex.pieces == 1u);
+			CHECK(s09_slave_work(&sl));
+			CHECK(ex.pieces == 2u && s09_slave_attention(&sl));
+			CHECK(!s09_slave_work(&sl));
+		}
+	}
+	/* the second piece, then the read again */
+	pn = numbered(pd, &r, NULL, 0, seq++);
+	s09_slave_request(&sl, pd, pn);
+	CHECK(s09_slave_reply(&sl, &sr, &rn) && sr[0] == S09_READ && ex.pieces == 2u);
+	s09_slave_request(&sl, d, n);
+	CHECK_EQ(s09_slave_mode(&sl), S09_MODE_PLAIN);
+	CHECK_EQ(ex.pieces, 2u);
+	sl.ops = &store;
+	s09_slave_init(&sl, &store);
+}
+
 /* The slave's side of S-09.074 and S-09.076, driven directly. */
 static void test_link_slave_rules(void)
 {
@@ -2108,6 +2330,8 @@ static void test_link_slave_rules(void)
 	/* a slave that has just started is not in that state */
 	s09_slave_init(&sl, &store);
 	CHECK(!s09_slave_attention(&sl));
+
+	test_read_again(d);
 }
 
 /* S-09.078: the link lowered with the handshake; the release always plain. */
@@ -3048,6 +3272,37 @@ static void test_link_late_offer(void)
 }
 
 /*
+ * S-09.013 rule 4: the pull sent again after a request has had its reply. In
+ * the plain mode one that fails may have cost the tunnel's bytes, and left
+ * the slave with a pull the master does not know of: the slave is absent,
+ * though the request itself is in the set. On a rung it is sent again.
+ */
+static void test_link_pull_fails(void)
+{
+	static const uint8_t msg[] = { 1, 2, 3, 4, 5 };
+	struct s09_stat st;
+
+	t_case = "link pull fails";
+	for (unsigned on_rung = 0; on_rung < 2u; on_rung++) {
+		int r;
+
+		fresh_on(&bus, on_rung ? S09_RUNG_TOP : 0u);
+		CHECK_EQ(s09_files_stat(&F, "/yaffs2", &st), 0);
+		/* the bytes take the parked pull; the next pull is the one that fails */
+		s09_slave_tunnel_port.write(&sl, msg, sizeof msg);
+		lb.late_cmd = S09_PULL;
+		r = s09_files_stat(&F, "/yaffs2", &st);
+		CHECK(lb.late_cmd == 0u && ms.rx_n == sizeof msg);
+		if (on_rung) {
+			CHECK(r == 0 && !ms.absent);
+		} else {
+			CHECK(r != 0 && F.err == S09_ENODEV);
+			CHECK(ms.absent);
+		}
+	}
+}
+
+/*
  * A DMA set-up that does not work on a unit (S-13b.083's first test): the
  * send failing on every try on a rung, with no byte of its session clocked,
  * a word, the header, the header and its payload, or all of it (the slave
@@ -3887,6 +4142,19 @@ static void test_format(void)
 	emmc.fail_select = false;
 	CHECK(s09_files_dir_exists(&F, "/yaffs2/lost+found"));
 
+	/* a failed unmount erases nothing, and the volume is mounted again */
+	lose_unmounts = 1;
+	CHECK(!s09_files_format(&F));
+	CHECK_EQ(emmc.erases, 0u);
+	CHECK(s09_files_dir_exists(&F, "/yaffs2/lost+found"));
+
+	/* another partition selected, as a failed write leaves it: the user
+	 * area is selected for the unmount, and the format goes on */
+	emmc.part = 1;
+	CHECK(s09_files_format(&F));
+	CHECK_EQ(emmc.erases, (unsigned)S09_FILES_YAFFS2_GROUPS);
+	CHECK(s09_files_dir_exists(&F, "/yaffs2/lost+found"));
+
 	/* a refused (big-endian) volume: its mount fails, the format erases it */
 	t_case = "format refused";
 	fresh();
@@ -4287,6 +4555,7 @@ int main(void)
 		test_mtp_store(pass == 0u);
 		test_long_files();
 		test_close_sync();
+		test_links();
 		test_staging();
 		test_stage_writes();
 		test_stage_dirs();
@@ -4296,6 +4565,7 @@ int main(void)
 			test_link_fallback();
 			test_link_repeat();
 			test_link_not_begun();
+			test_link_slow_piece();
 			test_link_heard_plain();
 			test_link_slave_rules();
 			test_link_lowered();
@@ -4312,6 +4582,7 @@ int main(void)
 			test_link_bench();
 			test_link_feed_fails();
 			test_link_late_offer();
+			test_link_pull_fails();
 			test_link_blank_reply();
 			test_link_all_fail();
 			test_link_tests_heard();

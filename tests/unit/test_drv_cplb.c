@@ -127,6 +127,7 @@ static void push_disable(uint32_t dctl, uint32_t ictl)
 	uint32_t downed = L1DM_DCTL_ENCPLB | L1DM_DCTL_CFG_MASK | L1DM_DCTL_ENX;
 	uint32_t iowned = L1IM_ICTL_ENCPLB | L1IM_ICTL_CFG;
 
+	push(FAKE_MMR_SYNC, 0, 0);
 	push(FAKE_MMR_READ, L1DM_DCTL, dctl);
 	push(FAKE_MMR_WRITE, L1DM_DCTL, dctl & ~downed);
 	push(FAKE_MMR_SYNC, 0, 0);

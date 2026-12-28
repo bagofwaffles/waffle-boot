@@ -45,6 +45,12 @@
 /* S-05.016's PINT rows (HRM Table A-40, A-41). */
 #define PINT0_MSK_CLR PINT_MSK_CLR(0u)
 #define PINT1_MSK_CLR PINT_MSK_CLR(1u)
+#define PA6_PINT_BIT  (1u << 22)	/* PINT0 byte 2 = PA.L, bit 6 */
+#define PC5_PINT_BIT  (1u << 5)		/* PINT1 byte 0 = PC.L, bit 5 */
+
+/* The display's memory DMA stream. */
+#define DISPLAY_DMA_SRC WB_DMA_MDMA_SRC(2u)
+#define DISPLAY_DMA_DST WB_DMA_MDMA_DST(2u)
 
 /* The kernel's stack, in the reserve (S-05.008, S-05.015): at least 4 KiB,
  * linked first in the reserve, so its downward path meets neither the
@@ -171,7 +177,8 @@ static void ho_mark(uint32_t code)
 HO_DATA struct opxy_ho_cache opxy_ho_cache;
 
 /*
- * One side of opxy_ho_cache, in the PRM's order (wb_cplb_setup()): the
+ * One side of opxy_ho_cache, in the PRM's order (wb_cplb_setup()): an SSYNC
+ * with the CPLBs off, so no memory traffic is outstanding, the
  * control value without ENCPLB, which configures the cache and initializes
  * its tags, the default, the sixteen descriptor pairs, a CSYNC, then the
  * whole value. The reserve is in L2's uncached page of both tables, so this
@@ -184,6 +191,7 @@ static void HO_TEXT ho_side(wb_mmr_addr ctl, wb_mmr_addr dflt_reg, wb_mmr_addr a
 {
 	unsigned i;
 
+	wb_mmr_sync();
 	wb_mmr_write32(ctl, value & ~(uint32_t)L1IM_ICTL_ENCPLB);
 	wb_mmr_sync();
 	wb_mmr_write32(dflt_reg, dflt);
@@ -287,7 +295,7 @@ static void ho_entry(struct opxy_os_entry *e)
 	}
 	if (OPXY_HO_BIT(OPXY_HO_NO_EVT))
 		for (unsigned i = 0; i < OPXY_OS_EVTS; i++)
-			e->evt[i] = wb_mmr_read32(0x1FC02008u + 4u * i);
+			e->evt[i] = wb_mmr_read32(ICU_EVT(2u + i));
 	memset(&opxy_ho_cache, 0, sizeof(opxy_ho_cache));
 	if (OPXY_HO_BIT(OPXY_HO_CACHE_OFF))
 		return;
@@ -331,6 +339,8 @@ static HO_TEXT uint32_t ho_src(uint32_t a)
 	return *(const volatile uint8_t *)(uintptr_t)a;
 }
 
+#define LOAD_OK 0u	/* S-05.009 */
+
 /*
  * S-05.009-S-05.012: one call of the load function. Every copy is by the CPU;
  * no memory-DMA channel is touched (S-05.010). Into L1 instruction memory
@@ -338,9 +348,10 @@ static HO_TEXT uint32_t ho_src(uint32_t a)
  * CSYNC before the return. Into DDR or L2, a block wholly inside one of them:
  * opxy_ho_copy()'s words. Everything else, L1 data among it, is a byte loop.
  * The caches are off since the kernel call (opxy_kernel_call), so the bytes
- * reach memory and no cache line holds them (S-05.011).
+ * reach memory and no cache line holds them (S-05.011). The result is the
+ * HRM's ROM_BOOT_SUCCESS, which it gives no number for; 0 is a best guess.
  */
-HO_TEXT void opxy_load_fn(uint32_t cfg)
+HO_TEXT uint32_t opxy_load_fn(uint32_t cfg)
 {
 	const uint32_t src = reg_read(cfg + S05_CFG_PSOURCE);
 	const uint32_t dst = reg_read(cfg + S05_CFG_PDEST);
@@ -353,7 +364,7 @@ HO_TEXT void opxy_load_fn(uint32_t cfg)
 		ho_pulse(OPXY_HO_MARK_LOAD);
 	}
 	if (n == 0u)
-		return;
+		return LOAD_OK;
 	if (dst >= S01_L1_CODE_START && dst < S01_L1_CODE_END) {
 		const uint32_t saved = wb_mmr_read32(L1DM_DCTL);
 
@@ -381,6 +392,7 @@ HO_TEXT void opxy_load_fn(uint32_t cfg)
 				*(const volatile uint8_t *)(uintptr_t)(from + i);
 	}
 	reg_write(cfg + S05_CFG_PSOURCE, src + n);
+	return LOAD_OK;
 }
 
 uint32_t opxy_handover_config(void)
@@ -451,15 +463,15 @@ static void teardown_master(struct opxy_master *m)
 	}
 	(void)wb_uart_disable(OPXY_UART_PSOC, &m->hw.uart[OPXY_UART_PSOC],
 			      &m->hw.time);
-	wb_dma_stop(10u);
-	wb_dma_stop(11u);
+	wb_dma_stop(WB_DMA_UART0_TX);
+	wb_dma_stop(WB_DMA_UART0_RX);
 	(void)wb_uart_disable(OPXY_UART_NORDIC, &m->hw.uart[OPXY_UART_NORDIC],
 			      &m->hw.time);
-	wb_dma_stop(12u);
-	wb_dma_stop(13u);
+	wb_dma_stop(WB_DMA_UART1_TX);
+	wb_dma_stop(WB_DMA_UART1_RX);
 	if (link) {
-		wb_mmr_write32(PINT0_MSK_CLR, 1u << 22);
-		wb_mmr_write32(PINT1_MSK_CLR, 1u << 5);
+		wb_mmr_write32(PINT0_MSK_CLR, PA6_PINT_BIT);
+		wb_mmr_write32(PINT1_MSK_CLR, PC5_PINT_BIT);
 	}
 	/* S-05.016: SPI2 disabled, its master-mode bit left set. */
 	wb_mmr_write32(SPI_CTL(OPXY_SPI_FLASH), SPI_CTL_MSTR);
@@ -469,8 +481,8 @@ static void teardown_master(struct opxy_master *m)
 	if (!OPXY_HO_BIT(OPXY_HO_NO_USB_STOP))
 		opxy_usb_stop();
 	if (!OPXY_HO_BIT(OPXY_HO_DMA_KEEP)) {
-		wb_dma_stop(20u);
-		wb_dma_stop(21u);
+		wb_dma_stop(DISPLAY_DMA_SRC);
+		wb_dma_stop(DISPLAY_DMA_DST);
 	}
 	if (OPXY_HO_BIT(OPXY_HO_CRC1_STOCK))
 		wb_mmr_write32(CRC1_CTL, OPXY_HO_CRC1_CTL);
@@ -486,7 +498,7 @@ static void quiet_dma(const struct wb_time *t)
 	unsigned ch;
 
 	for (ch = 0; ch < WB_DMA_CHANNELS; ch++) {
-		if (OPXY_HO_BIT(OPXY_HO_DMA_KEEP) && (ch == 20u || ch == 21u))
+		if (OPXY_HO_BIT(OPXY_HO_DMA_KEEP) && (ch == DISPLAY_DMA_SRC || ch == DISPLAY_DMA_DST))
 			continue;
 		wb_dma_stop(ch);
 		(void)wb_poll32(t, DMA_STAT(ch), DMA_STAT_RUN_MASK, 0u, 1000u);
@@ -503,8 +515,6 @@ static void quiet_dma(const struct wb_time *t)
  * (HRM, PORT chapter), so a later high of any width sets it, and a set latch
  * means PA6 rose after the low was seen. The pin interrupt stays masked.
  */
-#define PA6_PINT_BIT (1u << 22)		/* byte 2 = PA.L, bit 6 */
-
 int opxy_os_wait(struct opxy_master *m)
 {
 	const uint64_t end = wb_time_deadline(&m->hw.time, OPXY_T_OSSTART_US);

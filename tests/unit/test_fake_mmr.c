@@ -3,8 +3,10 @@
 #include "support/check.h"
 #include "support/fake_mmr.h"
 
+#include "waffle/drivers/bf70x/usb.h"
+
 #define REG_A 0x20001000u
-#define REG_B 0x20001004u
+#define REG_B 0x200D0020u	/* USB0_FIFO0, accessed at any width */
 
 static void test_unwritten_reads_zero(void)
 {
@@ -127,8 +129,34 @@ static void test_misaligned_is_an_error(void)
 {
 	fake_mmr_reset();
 	(void)wb_mmr_read32(REG_A + 2u);
-	wb_mmr_write16(REG_A + 1u, 0);
+	wb_mmr_write16(REG_B + 1u, 0);
 	CHECK(fake_mmr_errors() == 2u);
+}
+
+/* An access at another width than this ends a test (check_width). */
+static void test_width(void)
+{
+	static const struct {
+		wb_mmr_addr addr;
+		unsigned width;
+	} v[] = {
+		{ 0x08030000u, 0 }, { 0x70000000u, 0 },			/* L2, the SMC's bank 0 */
+		{ 0x1FC00000u, 32u }, { 0x1FFFFFFCu, 32u }, { REG_A, 32u },
+		{ USB0_BASE - 4u, 32u }, { USB0_BASE + 0x1000u, 32u },
+		{ USB0_FADDR, 8u }, { USB0_POWER, 8u }, { USB0_INTRTX, 16u }, { USB0_INTRRXE, 16u },
+		{ USB0_IRQ, 8u }, { USB0_IEN, 8u }, { USB0_FRAME, 16u }, { USB0_INDEX, 8u },
+		{ USB0_FIFO(0), 0 }, { USB0_FIFO(11), 0 }, { USB0_DEV_CTL, 8u },
+		{ USB0_RXFIFOSZ, 8u }, { USB0_TXFIFOADDR, 16u }, { USB0_SOFT_RST, 8u },
+		{ USB0_EP_TXMAXP(0), 16u }, { USB0_EP_TXCSR(11), 16u }, { USB0_EP_RXCNT(3), 16u },
+		{ USB0_BASE + 0x10Au, 8u }, { USB0_BASE + 0x1BFu, 8u },	/* EP0_TYPE, EP11's last */
+		{ USB0_DMA_IRQ, 8u }, { USB0_BASE + 0x204u, 16u }, { USB0_BASE + 0x208u, 32u },
+		{ USB0_BASE + 0x20Cu, 32u }, { USB0_BASE + 0x360u, 16u },	/* DMA0, LPM_ATTR */
+		{ USB0_VBUS_CTL, 8u }, { USB0_PHY_CTL, 8u }, { USB0_PLL_OSC, 16u },
+	};
+	unsigned i;
+
+	for (i = 0; i < ARRAY_LEN(v); i++)
+		CHECK(fake_mmr_width(v[i].addr) == v[i].width);
 }
 
 static void test_mismatch_is_reported(void)
@@ -159,6 +187,7 @@ int main(void)
 	RUN(test_modify_helpers);
 	RUN(test_hook);
 	RUN(test_misaligned_is_an_error);
+	RUN(test_width);
 	RUN(test_mismatch_is_reported);
 	return check_summary("test_fake_mmr");
 }

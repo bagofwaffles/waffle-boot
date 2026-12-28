@@ -399,6 +399,12 @@
     ]
    },
    {
+    "transcript": "backplane_greet_slow",
+    "fails": [
+     "no_key_led_ids"
+    ]
+   },
+   {
     "transcript": "backplane_no_greet",
     "fails": [
      "no_key_led_ids"
@@ -532,6 +538,12 @@
     ]
    },
    {
+    "transcript": "greet_busy",
+    "fails": [
+     "no_pmic_ids"
+    ]
+   },
+   {
     "transcript": "greet_by_psoc",
     "fails": [
      "no_pmic_ids"
@@ -556,7 +568,19 @@
     ]
    },
    {
+    "transcript": "greet_power_off",
+    "fails": [
+     "no_key_led_ids"
+    ]
+   },
+   {
     "transcript": "greet_rejected",
+    "fails": [
+     "no_pmic_ids"
+    ]
+   },
+   {
+    "transcript": "greet_started",
     "fails": [
      "no_pmic_ids"
     ]

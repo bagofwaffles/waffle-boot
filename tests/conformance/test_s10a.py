@@ -474,6 +474,11 @@ class Chapter9(unittest.TestCase):
         out = run('s10a', ['ch9 0 - 1', 'setup ' + setup_hex(0x00, 5, 7, 0, 0),
                            'setup ' + setup_hex(0x80, 5, 7, 0, 0)])
         self.assertEqual(out[1:], ['forward -', 'stall'])
+        # an address is seven bits, with no index and no data; 0 is one
+        bad = [(128, 0, 0), (0x107, 0, 0), (7, 1, 0), (7, 0, 1)]
+        out = run('s10a', ['ch9 0 - 1', 'setup ' + setup_hex(0x00, 5, 0, 0, 0)] +
+                  ['setup ' + setup_hex(0x00, 5, *b) for b in bad])
+        self.assertEqual(out[1:], ['forward -'] + ['stall'] * len(bad))
 
     @requirement('S-10a.032', 'S-10a.020')
     def test_S10a_032_input_current(self):

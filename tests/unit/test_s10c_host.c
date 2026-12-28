@@ -1372,6 +1372,39 @@ static void test_info_1f(void)
 	      "XY: %.*s", (int)F.frames[0].len, F.frames[0].p);
 }
 
+/* S-10c.054, S-10c.005: every field at its limit. The frame carries the text
+ * whole; the TE reply is the longest message, with the text's first 242 bytes. */
+static void read_info_longest(void *ctx, struct s10c_info *v)
+{
+	const struct s11_version most = { 65535, 65535, 65535, 65535 };
+
+	f_read_info(ctx, v);
+	v->sku = 4294967295u;
+	v->factory = 4294967295u;
+	v->sw = v->bl = v->os = most;
+}
+
+static void test_info_longest(void)
+{
+	static const uint8_t req[10] = { 0xF0, 0x00, 0x20, 0x76, 0x21, 0x40, 0x40, 0x00, 0x01, 0xF7 };
+	struct s10c_ops longest = fake_ops;
+	uint8_t text[S10C_SYSEX_MAX_SENT];
+	size_t n;
+
+	fake_boot(false, true);
+	longest.read_info = read_info_longest;
+	s10c_host_init(&F.host, &longest, &F, &wb_device_opxy, WB_DEV_UNKNOWN);
+	s10c_host_frame(&F.host, S10C_LINK_CDC, 0x21, 0x09, NULL, 0);
+	CHECK(F.nframes == 1 && F.frames[0].len == S10C_INFO_TEXT_MAX, "longest info: %zu",
+	      F.frames[0].len);
+	s10c_host_midi_message(&F.host, req, sizeof(req));
+	CHECK(F.nmsgs == 1 && F.msgs[0].len == S10C_SYSEX_MAX_SENT &&
+	      F.msgs[0].m[S10C_SYSEX_MAX_SENT - 1u] == 0xF7, "longest TE info: %zu",
+	      F.msgs[0].len);
+	n = s10c_unpack7(F.msgs[0].m + 10, F.msgs[0].len - 11u, text);
+	CHECK(n == 242u && memcmp(text, F.frames[0].p, n) == 0, "its first 242 bytes");
+}
+
 /* H-SETMETA-1F: the factory key is ignored without factory-word
  * (S-10c.056); the reply is as with the entry left out. */
 static void test_setmeta_1f(void)
@@ -1445,6 +1478,7 @@ int main(void)
 	test_identity_1f();
 	test_devbyte_1f();
 	test_info_1f();
+	test_info_longest();
 	test_setmeta_1f();
 	test_product_1f();
 	return s11_check_report("test_s10c_host");

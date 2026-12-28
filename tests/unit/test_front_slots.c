@@ -159,6 +159,21 @@ static uint32_t lib_check(const uint8_t *img, uint32_t n)
 	return s01_stream_check(S01_BOOTLOADER, img, n, &st);
 }
 
+/* A block with IGNORE and FINAL both set, which ends no stream (S-05.024). */
+static bool ignored_final(const uint8_t *img, uint32_t n)
+{
+	uint32_t off = 0;
+	struct s05_block b;
+
+	while (s05_ldr_next(img, n, &off, &b) == 0) {
+		if (s05_ignored_final(b.flags))
+			return true;
+		if (b.flags & S05_FLAG_FINAL)
+			return false;
+	}
+	return false;
+}
+
 static void test_bootable_vectors(void)
 {
 	unsigned i, slots = 0;
@@ -185,7 +200,7 @@ static void test_bootable_vectors(void)
 			CHECK(want == expected(c->refused) || (fail & ~c->refused) != 0u);
 		}
 	}
-	CHECK_EQ(slots, 20);
+	CHECK_EQ(slots, 22);
 
 	/* S-02.084: small_slot padded with 0xFF; recovery's bound is 0x76000,
 	 * which leaves the settings sector (S-02.103) and the slot's last
@@ -211,7 +226,7 @@ static void test_rules_agree_random(void)
 {
 	uint8_t img[4096];
 	uint32_t x = 12345u, n;
-	unsigned t, passed = 0;
+	unsigned t, passed = 0, both = 0;
 
 	n = build_front(img, &good_opt);
 	CHECK_EQ(lib_check(img, n), 0);
@@ -246,7 +261,7 @@ static void test_rules_agree_random(void)
 				for (j = 0; j < 16u; j++)
 					s = (uint8_t)(s ^ m[off + j]);
 				m[off + 2] = s;
-				if (s05_ldr_next(m, n, &off, &b) != 0 || (b.flags & S05_FLAG_FINAL))
+				if (s05_ldr_next(m, n, &off, &b) != 0 || s05_ends_stream(b.flags))
 					break;
 			}
 		}
@@ -254,6 +269,10 @@ static void test_rules_agree_random(void)
 			uint32_t fail = lib_check(m, n);
 			enum fr_image_rc rc = fr_image_valid(m, n, NULL);
 
+			if (ignored_final(m, n)) {
+				CHECK_EQ(rc, FR_IMG_STREAM);
+				both++;
+			}
 			if (fail != 0u) {
 				CHECK_EQ(rc, expected(fail));
 			} else {
@@ -262,7 +281,7 @@ static void test_rules_agree_random(void)
 			}
 		}
 	}
-	CHECK(passed > 0u);
+	CHECK(passed > 0u && both > 0u);
 }
 
 /* --- The front's condition (front/slots/slots.h) --- */
@@ -800,7 +819,8 @@ static uint32_t rnd(uint32_t *x)
 static const uint32_t never_targets[] = {0x11A00000u, 0x08002000u, 0x08030800u, 0x88400000u};
 
 /* A stream of a few blocks into MEMB.., one 0x6000-byte region each, so
- * that no two load the same byte; with FILL, IGNORE and refused ones;
+ * that no two load the same byte; with FILL, IGNORE (half of them with
+ * FINAL, which ends no stream) and refused ones;
  * shared makes its first block the same in every stream. */
 static uint32_t random_stream(uint8_t *s, uint32_t *x, bool shared)
 {
@@ -820,7 +840,8 @@ static uint32_t random_stream(uint8_t *s, uint32_t *x, bool shared)
 		if (kind == 0u)
 			off = put_block(s, off, S05_FLAG_FILL, target, count, NULL);
 		else if (kind == 1u)
-			off = put_block(s, off, S05_FLAG_IGNORE, target, count, pay);
+			off = put_block(s, off, S05_FLAG_IGNORE | ((count & 1u) ? S05_FLAG_FINAL : 0u),
+					target, count, pay);
 		else if (kind == 2u)
 			off = put_block(s, off, 0, never_targets[rnd(x) % N(never_targets)], count, pay);
 		else
@@ -840,7 +861,7 @@ static void load(const uint8_t *s, uint32_t len)
 			memcpy(g_mem + (b.target - MEMB), s + b.offset + 16u, b.count);
 		else if (!(b.flags & S05_FLAG_FILL) && in_desc(b.target, b.count))
 			memcpy(g_desc + (b.target - FR_DESC_ADDR), s + b.offset + 16u, b.count);
-		if (b.flags & S05_FLAG_FINAL)
+		if (s05_ends_stream(b.flags))
 			break;
 	}
 }
@@ -884,7 +905,7 @@ static void ref_counts(unsigned k, uint32_t *cmp, uint32_t *eq, bool *complete)
 					       g_mem[b.target + j + i - MEMB] ? 1u : 0u;
 			}
 		}
-		if (b.flags & S05_FLAG_FINAL) {
+		if (s05_ends_stream(b.flags)) {
 			*complete = true;
 			break;
 		}
@@ -1353,6 +1374,18 @@ static void test_running_checked(void)
 	clen = desc_stream(c, da, sizeof da, S05_FLAG_FILL, 63);
 	put_slot(1, c, clen, 1);
 	same_as_whole(false, 0u, true);
+
+	/* a block with IGNORE and FINAL ends no stream: the descriptor and the
+	 * bytes after it are read, in the slot that runs and in the other */
+	clen = put_block(c, 0, S05_FLAG_IGNORE | S05_FLAG_FINAL, MEMB + 0x1000u, 0, NULL);
+	memcpy(c + clen, a, alen);
+	put_slot(0, c, clen + alen, 1);
+	put_slot(1, b, blen, 1);
+	same_as_whole(true, 0u, true);
+	put_slot(0, b, blen, 1);
+	put_slot(1, c, clen + alen, 1);
+	same_as_whole(true, 1u, true);
+	put_slot(0, a, alen, 1);
 
 	/* no descriptor in memory: the whole compare, which the streams'
 	 * descriptor blocks then fail */

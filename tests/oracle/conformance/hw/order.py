@@ -211,6 +211,7 @@ def check_rtc(ev):
     for e in ev:
         if e['k'] == 'r' and e['a'] == RTC_INIT and e['v'] is not None:
             cal = e['v'] & 0xF
+            init_seen = init_seen or not e['v'] & 0x30        # PWDN and RDEN clear: set up already
         if e['k'] == 'w' and e['a'] == RTC_INIT:
             if cal is None:
                 F.append('S-13a.071: RTC0_INIT = %#x written without a preceding RTC0_INIT read' % e['v'])
@@ -222,7 +223,7 @@ def check_rtc(ev):
         elif e['k'] == 'w' and e['a'] in RTC_1HZ:
             name = RTC_1HZ[e['a']]
             if name != 'INIT' and not init_seen:
-                F.append('S-13a.072: RTC0_%s written before RTC0_INIT' % name)
+                F.append('S-13a.072: RTC0_%s written before RTC0_INIT was written or read as set up' % name)
             if pending is not None:
                 F.append('S-13a.072: RTC0_%s written while the RTC0_%s write may be pending' % (name, pending))
             init_seen = init_seen or name == 'INIT'

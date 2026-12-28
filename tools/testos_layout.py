@@ -205,7 +205,7 @@ def stream_blocks(data):
         pos += 16
         if not flags & (FLAG_FILL | FLAG_IGNORE):
             pos += count
-        if flags & FLAG_FINAL:
+        if flags & FLAG_FINAL and not flags & FLAG_IGNORE:  # S-05.024
             return out
     return None
 

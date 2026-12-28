@@ -50,6 +50,7 @@ static struct {
 	uint32_t ram_cap, ram_size;
 	unsigned ram_opens, ram_drops;
 	uint8_t ram_why;		/* S-05.024's refusal, or 0 */
+	const char *long_name;		/* a list's first entry, or NULL */
 } V;
 
 static struct ffile *find(const char *path)
@@ -124,6 +125,11 @@ static int o_list(void *ctx, const struct hl_path *p, uint32_t start, hl_each_fn
 
 	(void)ctx;
 	*end = false;
+	if (V.long_name != NULL) {
+		if (start == 0u && !each(arg, V.long_name, &(struct hl_stat){ 1u, 9u, 0u }))
+			return HL_OK;
+		k++;
+	}
 	for (int i = 0; i < NFILES; i++) {
 		const struct ffile *f = &V.f[i];
 		struct hl_stat st = { f->dir ? 2u : 1u, f->len, 0 };
@@ -532,7 +538,7 @@ static const struct hl_ops pops = {
 	.psoc_canceled = p_canceled, .psoc_gone = p_gone, .psoc_enter = p_enter,
 	.psoc_leave = p_leave, .psoc_read = p_read, .psoc_write = p_write,
 	.psoc_lost = p_lost, .psoc_reset = p_reset, .psoc_reset_alone = p_reset_alone,
-	.psoc_event = p_event,
+	.psoc_event = p_event, .no_hold = o_no_hold,
 };
 
 /* The PSoC's ops with the trusted key's (S-10c.140). */
@@ -920,6 +926,7 @@ static int put_data(uint32_t off, const uint8_t *d, size_t n)
 static void test_put(void)
 {
 	uint8_t data[500], sha[32], wrong[32];
+	char name[HL_PATH_MAX];
 	struct ffile *old;
 
 	for (unsigned i = 0; i < sizeof(data); i++)
@@ -985,6 +992,11 @@ static void test_put(void)
 	CHECK(put_open("/yaffs2/../os/boot1", 500, sha) == HL_E_PATH);
 	/* the session's end abandons a put under way and removes its file */
 	CHECK(put_open("/yaffs2/half", 500, sha) == HL_OK && put_data(0, data, 10) == HL_OK);
+	/* an open with no room for the temporary name leaves it running */
+	memset(name, 'n', sizeof name);
+	memcpy(name, "/yaffs2/", 8);
+	name[HL_PATH_MAX - 1u] = '\0';
+	CHECK(put_open(name, 500, sha) == HL_E_PATH && put_data(10, data, 10) == HL_OK);
 	hl_end(&H);
 	CHECK(find("/yaffs2/half" HL_PUT_SUFFIX) == NULL && find("/yaffs2/half") == NULL);
 }
@@ -1020,6 +1032,52 @@ static void test_changes(void)
 	memcpy(a, "/yaffs2/c\0/yaffs2/../os", 23);
 	CHECK(req(HL_RENAME, a, 23) == HL_E_PATH);
 	CHECK(V.renames == 2u);
+}
+
+/* S-10c.125: a name that fits no reply is cut to whole characters, and the
+ * entries after it are listed. */
+static void test_long_name(void)
+{
+	static char name[301];
+	const size_t most = HL_PAYLOAD - 5u - 6u;
+
+	for (size_t i = 0; i < 300u; i += 3u)
+		memcpy(name + i, "\xE2\x82\xAC", 3);
+	fresh();
+	make("/yaffs2/after", false);
+	V.long_name = name;
+	CHECK(req(HL_LIST, "\0\0/yaffs2", 9) == HL_OK);
+	CHECK(out[3] == 1u && out[4] == 0u && out[10] == most / 3u * 3u &&
+	      out_n == 11u + out[10] && memcmp(out + 11, name, out[10]) == 0);
+	CHECK(req(HL_LIST, "\1\0/yaffs2", 9) == HL_OK && out[3] == 0xFFu && holds("after", 5));
+	/* the longest that fits is whole */
+	memset(name, 'n', sizeof name);
+	name[most] = '\0';
+	CHECK(req(HL_LIST, "\0\0/yaffs2", 9) == HL_OK && out[10] == most);
+}
+
+/* A remove or a rename in the running put's root ends the put first, so no
+ * open file goes or moves; in another root it leaves the put alone. */
+static void test_put_ends(void)
+{
+	static const uint8_t data[4] = { 1, 2, 3, 4 };
+	uint8_t sha[32];
+
+	sha_of(data, sizeof data, sha);
+	fresh();
+	approve();
+	V.user_root = true;
+	make("/yaffs2/a", false);
+	make("/user/a", false);
+	CHECK(put_open("/yaffs2/p", 4, sha) == HL_OK && V.writing >= 0);
+	CHECK(req_str(HL_REMOVE, "/user/a") == HL_OK && V.writing >= 0);
+	CHECK(req_str(HL_MKDIR, "/yaffs2/d") == HL_OK && V.writing >= 0);
+	CHECK(put_data(0, data, 2) == HL_OK);
+	CHECK(req_str(HL_REMOVE, "/yaffs2/p" HL_PUT_SUFFIX) == HL_OK && V.writing < 0);
+	CHECK(find("/yaffs2/p" HL_PUT_SUFFIX) == NULL && put_data(2, data, 2) == HL_E_BAD);
+	CHECK(put_open("/yaffs2/p", 4, sha) == HL_OK);
+	CHECK(req(HL_RENAME, "/yaffs2/a\0/yaffs2/c", 19) == HL_OK && V.writing < 0 &&
+	      find("/yaffs2/c") != NULL && find("/yaffs2/p" HL_PUT_SUFFIX) == NULL);
 }
 
 /* ---- jobs ---- */
@@ -1255,6 +1313,13 @@ static void pfresh(void)
 	hl_init(&H, &pops);
 }
 
+/* A PSoC that has not greeted: the calls take a countdown and no hold. */
+static void psilent(void)
+{
+	pfresh();
+	P.greeted = false;
+}
+
 static void psoc_sends(const uint8_t *b, size_t n)
 {
 	memcpy(P.rx + P.rx_w, b, n);
@@ -1283,14 +1348,18 @@ static size_t rec_data(void)
 	return out_n - 3u - HL_PSOC_REC;
 }
 
+/* The bridge, by the hold where the PSoC has greeted. */
 static void open_bridge(bool entry)
 {
+	if (P.greeted)
+		approve();
 	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ entry ? 1u : 0u }, 1) == HL_OK);
-	tick(HL_PSOC_COUNT_MS);
+	tick(P.greeted ? 0u : HL_PSOC_COUNT_MS);
 	CHECK(H.psoc.state == HL_PS_OPEN && P.enters == 1u && P.entry == entry);
 }
 
-/* S-10c.131: Host link on, no approval, the warning always. */
+/* S-10c.131: the hold for a PSoC that has greeted, the warning alone for one
+ * that has not. */
 static void test_psoc_gate(void)
 {
 	pfresh();
@@ -1306,27 +1375,46 @@ static void test_psoc_gate(void)
 	CHECK(req(HL_PSOC_RESET, (const uint8_t[]){ 0 }, 1) == HL_E_BAD);
 	CHECK(req(HL_PSOC_STATE, (const uint8_t[]){ 0 }, 1) == HL_E_BAD);
 	CHECK(P.warns == 0u && H.psoc.state == HL_PS_NONE);
-	/* not approved, and no hold asked for: the warning */
+	/* not approved: refused, and no screen of its own */
 	CHECK(!hl_approved(&H));
+	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 1 }, 1) == HL_E_APPROVAL && out_n == 3u);
+	CHECK(req(HL_PSOC_RESET, NULL, 0) == HL_E_APPROVAL);
+	CHECK(V.screens == 0u && P.warns == 0u && H.psoc.state == HL_PS_NONE);
+	/* the state, and the calls of a bridge that is not open, need none */
+	CHECK(req(HL_PSOC_STATE, NULL, 0) == HL_OK && req(HL_PSOC_CLOSE, NULL, 0) == HL_OK);
+	CHECK(req(HL_PSOC_DATA, NULL, 0) == HL_E_NOT_OPEN);
+	/* the hold: the screen up, no countdown after it */
+	approve();
 	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 1 }, 1) == HL_OK);
-	CHECK(V.screens == 0u && P.warns == 1u && P.what == HL_PW_BRIDGE_ENTRY &&
-	      P.seconds == HL_PSOC_COUNT_MS / 1000u);
+	CHECK(P.warns == 1u && P.what == HL_PW_BRIDGE_ENTRY && P.seconds == 0u);
 	CHECK(out_n == 3u + HL_PSOC_REC && out[3] == HL_PS_COUNTING &&
-	      out[4] == HL_PW_BRIDGE_ENTRY && out[5] == 15u && out[6] == HL_PF_GREETED_AT &&
+	      out[4] == HL_PW_BRIDGE_ENTRY && out[5] == 0u && out[6] == HL_PF_GREETED_AT &&
 	      rec_over() == 0u && rec_held() == 0u);
-	CHECK(H.session == HL_S_NONE);
-	/* an approved session is warned all the same */
+	tick(0);
+	CHECK(H.psoc.state == HL_PS_OPEN);
 	pfresh();
 	approve();
 	CHECK(req(HL_PSOC_RESET, NULL, 0) == HL_OK && P.warns == 1u && P.what == HL_PW_RESET &&
-	      out[3] == HL_PS_COUNTING && out[4] == HL_PW_RESET);
-	/* a PSoC that has not greeted: asked all the same, the flag says so */
+	      out[3] == HL_PS_COUNTING && out[4] == HL_PW_RESET && out[5] == 0u);
+	/* the Developer item's session is not the hold's */
 	pfresh();
+	V.no_hold = true;
+	CHECK(req(HL_APPROVE, NULL, 0) == HL_OK && out[3] == HL_S_NO_HOLD);
+	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 1 }, 1) == HL_E_APPROVAL);
+	CHECK(req(HL_PSOC_RESET, NULL, 0) == HL_E_APPROVAL && P.warns == 0u);
 	P.greeted = false;
+	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 1 }, 1) == HL_OK && out[5] == 15u);
+	/* a PSoC that has not greeted: no hold, the countdown; the flag says so */
+	psilent();
 	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 0 }, 1) == HL_OK && out[4] == HL_PW_BRIDGE &&
-	      out[6] == 0u);
+	      out[5] == 15u && out[6] == 0u);
+	CHECK(V.screens == 0u && P.seconds == HL_PSOC_COUNT_MS / 1000u && H.session == HL_S_NONE);
+	/* approved or not */
+	psilent();
+	approve();
+	CHECK(req(HL_PSOC_RESET, NULL, 0) == HL_OK && out[5] == 15u);
 	/* the unit busy (an install, a scan, a screen with something under way) */
-	pfresh();
+	psilent();
 	P.warn_rc = HL_E_BUSY;
 	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 1 }, 1) == HL_E_BUSY && out_n == 3u &&
 	      H.psoc.state == HL_PS_NONE);
@@ -1353,7 +1441,7 @@ static void test_psoc_gate(void)
  * session's own calls meanwhile. */
 static void test_psoc_countdown(void)
 {
-	pfresh();
+	psilent();
 	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 1 }, 1) == HL_OK);
 	tick(0);
 	tick(999);
@@ -1383,8 +1471,16 @@ static void test_psoc_countdown(void)
 	hl_poll(&H);
 	CHECK(P.enters == 1u && P.entry && H.psoc.state == HL_PS_OPEN &&
 	      P.event[3] == HL_PS_OPEN && P.event[5] == 0u);
+	/* the PSoC greeting on the way changes nothing */
+	psilent();
+	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 1 }, 1) == HL_OK);
+	P.greeted = true;
+	tick(HL_PSOC_COUNT_MS - 1u);
+	CHECK(H.psoc.state == HL_PS_COUNTING && P.seconds == 1u);
+	tick(1);
+	CHECK(H.psoc.state == HL_PS_OPEN && H.session == HL_S_NONE);
 	/* without the entry message; the clock wrapping on the way */
-	pfresh();
+	psilent();
 	P.ms = 0xFFFFF000u;
 	open_bridge(false);
 }
@@ -1393,7 +1489,7 @@ static void test_psoc_countdown(void)
 static void test_psoc_cancel(void)
 {
 	/* the unit's 8 */
-	pfresh();
+	psilent();
 	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 1 }, 1) == HL_OK);
 	tick(2000);
 	P.canceled = true;
@@ -1412,7 +1508,7 @@ static void test_psoc_cancel(void)
 	tick(HL_PSOC_COUNT_MS);
 	CHECK(P.enters == 0u);
 	/* the host gone: USB unplugged */
-	pfresh();
+	psilent();
 	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 0 }, 1) == HL_OK);
 	P.gone = true;
 	tick(10);
@@ -1421,7 +1517,7 @@ static void test_psoc_cancel(void)
 	tick(HL_PSOC_COUNT_MS);
 	CHECK(P.enters == 0u);
 	/* Host link turned off */
-	pfresh();
+	psilent();
 	CHECK(req(HL_PSOC_RESET, NULL, 0) == HL_OK);
 	V.on = false;
 	tick(10);
@@ -1429,7 +1525,7 @@ static void test_psoc_cancel(void)
 	tick(HL_PSOC_COUNT_MS);
 	CHECK(H.psoc.state == HL_PS_CANCELED && P.resets == 0u);
 	/* the session's END */
-	pfresh();
+	psilent();
 	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 1 }, 1) == HL_OK);
 	CHECK(req(HL_END, NULL, 0) == HL_OK && H.psoc.state == HL_PS_CANCELED);
 	/* a restart keeps nothing */
@@ -1560,19 +1656,21 @@ static void test_psoc_end(void)
 	pfresh();
 	open_bridge(true);
 	CHECK(req(HL_END, NULL, 0) == HL_OK && H.psoc.state == HL_PS_ENDED && P.leaves == 1u);
-	/* another may follow */
+	/* another takes another hold: the session has ended */
+	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 1 }, 1) == HL_E_APPROVAL);
+	approve();
 	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 1 }, 1) == HL_OK && out[3] == HL_PS_COUNTING &&
 	      rec_over() == 0u && out[6] == HL_PF_GREETED_AT);
 }
 
-/* S-10c.133: the reset after its countdown; nothing else meanwhile. */
+/* S-10c.133: the reset, at once after the hold; nothing else meanwhile. */
 static void test_psoc_reset(void)
 {
 	pfresh();
+	approve();
 	CHECK(req(HL_PSOC_RESET, NULL, 0) == HL_OK && out[4] == HL_PW_RESET);
-	tick(HL_PSOC_COUNT_MS - 1u);
-	CHECK(P.resets == 0u && P.seconds == 1u);
-	tick(1);
+	CHECK(P.resets == 0u);
+	tick(0);
 	CHECK(P.resets == 1u && P.alone == 0u && P.enters == 0u &&
 	      H.psoc.state == HL_PS_RESETTING && P.event[3] == HL_PS_RESETTING &&
 	      P.event[4] == HL_PW_RESET && (P.event[6] & HL_PF_RESET_ALONE) == 0u);
@@ -1583,7 +1681,7 @@ static void test_psoc_reset(void)
 	tick(HL_PSOC_COUNT_MS);
 	CHECK(P.resets == 1u);
 	/* canceled: no reset */
-	pfresh();
+	psilent();
 	CHECK(req(HL_PSOC_RESET, NULL, 0) == HL_OK);
 	tick(3000);
 	P.canceled = true;
@@ -1814,8 +1912,14 @@ static void test_trusted_psoc(void)
 	CHECK(req(HL_PSOC_RESET, NULL, 0) == HL_OK && P.seconds == 0u);
 	tick(0);
 	CHECK(P.resets == 1u);
+	/* nor for a PSoC that has not greeted */
+	psilent();
+	hl_init(&H, &tops);
+	k_set("bench key one");
+	CHECK(answer_with("bench key one") == HL_OK);
+	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 1 }, 1) == HL_OK && P.seconds == 0u);
 	/* not trusted: the countdown as before */
-	pfresh();
+	psilent();
 	hl_init(&H, &tops);
 	CHECK(req(HL_PSOC_OPEN, (const uint8_t[]){ 0 }, 1) == HL_OK &&
 	      P.seconds == HL_PSOC_COUNT_MS / 1000u);
@@ -1835,6 +1939,8 @@ int main(void)
 	RUN(test_reads);
 	RUN(test_put);
 	RUN(test_changes);
+	RUN(test_long_name);
+	RUN(test_put_ends);
 	RUN(test_jobs);
 	RUN(test_ram);
 	RUN(test_no_hold);

@@ -163,6 +163,11 @@ def main():
     with open(os.path.join(OUT, 'refuse_rom_boot_reserve.ldr'), 'wb') as f:
         f.write(image)
     cases.append({'image': 'refuse_rom_boot_reserve.ldr', 'refuse': True, 'reason': 'boot reserve'})
+    # IGNORE and FINAL in one header, then a good stream's end: written: refuse_ignore_final.ldr.
+    image, _, _ = build([('flagged', ENTRY, ldr.IGNORE | ldr.FINAL, b''), ('data', ENTRY, fixed)])
+    with open(os.path.join(OUT, 'refuse_ignore_final.ldr'), 'wb') as f:
+        f.write(image)
+    cases.append({'image': 'refuse_ignore_final.ldr', 'refuse': True, 'reason': 'flags'})
     cases.append({'image': 'synthetic_os_a.ldr', 'refuse': False})
     cases.append({'image': 'synthetic_os_b.ldr', 'refuse': False})
     with open(os.path.join(OUT, 'compatibility_cases.json'), 'w') as f:

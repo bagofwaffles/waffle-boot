@@ -230,7 +230,7 @@ A refused package shows `No valid package` and a reason line.
 | `NAME` | The name block's name has no `.zip` |
 | `ZIPLEN` | The zip's stated length is longer than the payload holds |
 | `ZIP` | The zip cannot be read |
-| `MEMBER` | A member breaks a rule of the zip, or cannot be unpacked to its stated length and CRC-32 |
+| `MEMBER` | A member breaks a rule of the zip, lies more than 16 folders below `firmware/blackfin/content/`, or cannot be unpacked to its stated length and CRC-32 |
 | `SPACE` | The internal drive is too full |
 | `SIZE` | An image is over its limit (`0x800000` for the OS) |
 | `STREAM` | The OS image fails a boot-stream check above |

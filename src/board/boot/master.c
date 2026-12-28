@@ -193,19 +193,22 @@ static void ddr_fatal(void *ctx)
 	opxy_fatal(S04_FATAL_DDR_CHECK);
 }
 
-/* S-02.065, then S-04.042. */
+/* S-02.065, then S-04.042. After a restore that was not made the record is
+ * the mirror's, from RAM; no metadata write follows in this boot. */
 static void metadata(void *ctx, uint32_t *state, bool *nonzero)
 {
 	struct opxy_master *m = ctx;
 	bool restored;
+	unsigned i;
 
 	opxy_flash_writer(&m->hw, true);	/* S-13b.017 */
 	m->meta_restore_failed = s02_meta_restore(&m->flash, &restored) != 0;
 	opxy_flash_writer(&m->hw, false);
-	if (m->flash_ops.read(m->flash_ops.ctx, S02_META_OFF, m->meta_raw,
+	for (i = 0; i < S04_META_SIZE; i++)
+		m->meta_raw[i] = 0xFFu;
+	if (!(m->meta_restore_failed && s02_mirror_record(&m->flash, m->meta_raw)) &&
+	    m->flash_ops.read(m->flash_ops.ctx, S02_META_OFF, m->meta_raw,
 			      S04_META_SIZE) != 0) {
-		unsigned i;
-
 		for (i = 0; i < S04_META_SIZE; i++)
 			m->meta_raw[i] = 0xFFu;
 		m->meta_failed = true;
@@ -377,7 +380,7 @@ bool opxy_stream_checked(struct opxy_master *m, unsigned slot, bool running,
 }
 
 /* The running slot by the memory the stream loaded, the descriptor's head
- * first, the stream read at 50 MHz. */
+ * first, the stream read at 33 MHz. */
 static unsigned running_slot(struct opxy_master *m, bool *established)
 {
 	static const struct s02_mem_ops loaded = { NULL, loaded_read };
@@ -480,11 +483,14 @@ static bool slave_start(void *ctx)
 	 * first (S-09.018). */
 	init_by = wb_time_deadline(&m->hw.time, OPXY_TESTOS_OR(OPXY_TESTOS_READY_CAP_US, S09_T_INIT_US));
 
-	/* S-13b.040: the bridge's end, PC11 a GPIO driven high, PC5 in. */
+	/* S-13b.040: the bridge's end. PC11 is a GPIO driven high before SPI0's
+	 * registers are written over the boot link's, so that the slave sees no
+	 * select; PORTC_FER's bit first, or the level never reaches the pin.
+	 * PC5 in. */
+	(void)wb_gpio_gpio(OPXY_PC11); (void)wb_gpio_output(OPXY_PC11, true);
+	(void)wb_gpio_input(OPXY_PC5);
 	(void)wb_spi_init(&m->hw.link_spi, OPXY_SPI_LINK, &opxy_spi_bridge_pre,
 			  &m->hw.time, S09_T_REPLY_US);
-	(void)wb_gpio_gpio(OPXY_PC11); (void)wb_gpio_output(OPXY_PC11, true);	/* S-13b.040: PORTC_FER's bit first, or the select never reaches the pin */
-	(void)wb_gpio_input(OPXY_PC5);
 	m->bus_ops = opxy_bus_ops(&m->hw);
 	s09_master_init(&m->bridge, &m->bus_ops, &m->clock);
 	m->link_ceiling = OPXY_LINK_CEILING;	/* S-09.075 */
@@ -761,15 +767,16 @@ static bool copy_release(const struct opxy_master *m)
 }
 
 /* S-05.045: the host's image copied to the staging area, and its CRC-32
- * for the release, as a file start's (S-09.084) */
+ * for the release (S-09.084): the software's, since the slave's pushed copy
+ * counts for one release and a second with another value finds none */
 static enum s05_fail stage_ram(struct opxy_master *m, uint32_t *length)
 {
 	uint8_t *staging = (uint8_t *)(uintptr_t)OPXY_STAGING;
 
 	memset(&stage_load, 0, sizeof stage_load);
 	memcpy(staging, m->ram_img, m->ram_len);
-	stage_file_crc = m->emmc.crc32_fast(0u, staging, m->ram_len);
-	stage_crc_peripheral = opxy_crc_fast_used;
+	stage_file_crc = m->emmc.crc32(0u, staging, m->ram_len);
+	stage_crc_peripheral = false;
 	stage_load.length = m->ram_len;
 	*length = m->ram_len;
 	return S05_FAIL_NONE;

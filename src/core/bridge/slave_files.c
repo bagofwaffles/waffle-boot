@@ -410,9 +410,8 @@ int32_t wire_s09_file(void *ctx, const struct s09_req *r, const char *path,
 		return mount_cmd(s, r->arg0);
 	case S09_UNMOUNT:
 		wire_s09_release(s);
-		wire_yaffs_unmount(s->y);
 		*err = 0;
-		return 1;
+		return wire_yaffs_unmount(s->y) ? 1 : -1;	/* S-09.041 */
 	default:
 		break;
 	}
@@ -433,6 +432,9 @@ int32_t wire_s09_file(void *ctx, const struct s09_req *r, const char *path,
 			return failure(r->cmd);
 		}
 	}
+	/* some failures inside yaffs2 set no error: an earlier one's must not
+	 * be told for them */
+	yaffsfs_SetError(0);
 	switch (r->cmd) {
 	case S09_ACCESS:
 		return done(r->cmd, yaffs_access(path, (int)r->arg0), err);

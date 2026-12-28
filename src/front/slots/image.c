@@ -5,19 +5,18 @@
 /*
  * _fr_entry clears L1DM_DCTL.ENX, so a data load from L1 code faults, and
  * past each L1 data bank's 32 KB lie the extended-access aliases
- * (S-13a.040). L1 data is SRAM here, the data cache being off. Left out as
- * well: the first stage's stack while the ROM loads, 0x11807000-0x11808000
- * (S-02.091 rule 4), and what the front writes, its windows and the
- * record's half of the shared block. L2 stops at the fatal record
- * (S-16.104), DDR at the main image's end (bf703.ld), below the staging
- * buffer. tools/mkldr.py keeps the same list (FR_READABLE) and lists no
- * region outside it.
+ * (S-13a.040). The upper half of L1 data A, 0x11804000-0x11808000, is the
+ * front's data cache (start/cache.h), and its end the first stage's stack
+ * while the ROM loads (S-02.091 rule 4). Left out as well: what the front
+ * writes, its windows and the record's half of the shared block. L2 stops
+ * at the fatal record (S-16.104), DDR at the main image's end (bf703.ld),
+ * below the staging buffer. tools/mkldr.py keeps the same list
+ * (FR_READABLE) and lists no region outside it.
  */
 static const struct {
 	uint32_t lo, hi;
 } readable[] = {
 	{ 0x11800000u, FR_L1_DATA_START },	/* L1 data A, main's */
-	{ FR_L1_DATA_END, 0x11807000u },
 	{ 0x11900000u, 0x11908000u },		/* L1 data B */
 	{ FR_DESC_ADDR, FR_HANDOFF_ADDR },	/* the descriptor's half */
 	{ FR_SHARED_END, 0x0803DFD4u },		/* main's L2 */

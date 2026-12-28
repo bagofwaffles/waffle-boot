@@ -116,6 +116,8 @@ bool wb_dma_in_l1(uint32_t addr)
 	return addr >= 0x11800000u && addr < 0x11C00000u;
 }
 
+/* PRM, data cache control: an SSYNC before the first FLUSH or FLUSHINV, so
+ * that the buffer's stores have reached the cache or memory before it. */
 void wb_dma_cache_send(uint32_t addr, uint32_t n)
 {
 	uint32_t mask;
@@ -123,6 +125,7 @@ void wb_dma_cache_send(uint32_t addr, uint32_t n)
 	if (n == 0u || wb_dma_in_l1(addr))
 		return;
 	mask = wb_core_cli();
+	wb_mmr_sync();
 	wb_dcache_flush_range(addr, n);		/* ends with SSYNC */
 	wb_core_sti(mask);
 }
@@ -134,6 +137,7 @@ void wb_dma_cache_recv(uint32_t addr, uint32_t n)
 	if (n == 0u || wb_dma_in_l1(addr))
 		return;
 	mask = wb_core_cli();
+	wb_mmr_sync();
 	wb_dcache_invalidate_range(addr, n);	/* FLUSHINV, then SSYNC */
 	wb_core_sti(mask);
 }

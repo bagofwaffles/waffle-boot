@@ -42,6 +42,11 @@ enum inst_os inst_os_state(const struct tchk_switch *sw)
 	}
 }
 
+uint8_t inst_target_of(const uint8_t *eng)
+{
+	return eng[6] < 2u ? eng[6] : (uint8_t)s02_other_slot(eng[2]);
+}
+
 enum inst_trial inst_trial_of(uint8_t st)
 {
 	if ((st & OPXY_INSTALL_SLOT_TRIAL) == 0u)
@@ -331,6 +336,8 @@ bool inst_image_check(const uint8_t *img, uint32_t len, uint32_t crc, const uint
 		if (s05_ldr_next(img, len, &off, &b) != 0)
 			break;
 		final = (b.flags & S05_FLAG_FINAL) != 0u;
+		if (s05_ignored_final(b.flags))		/* S-05.024 */
+			bad = true;
 		if (!s05_block_has_destination(&b))
 			continue;
 		const bool data = (b.flags & S05_FLAG_FILL) == 0u;

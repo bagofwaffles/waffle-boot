@@ -64,12 +64,27 @@ static bool component_ok(const char *c, size_t n, bool last)
 	return c[0] != '.' || (n != 1 && (n != 2 || c[1] != '.'));
 }
 
-/* S-11.031: canonical names only. */
+/* The folders a member's path makes below content/: 0 for one elsewhere. */
+static unsigned content_depth(const char *name)
+{
+	const char *d = S11_CONTENT_DIR;
+	unsigned n = 0;
+
+	for (; *d != '\0'; d++, name++)
+		if (*name != *d)
+			return 0;
+	for (; *name != '\0'; name++)
+		n += *name == '/';
+	return n;
+}
+
+/* S-11.031: canonical names only, and no deeper than the content step's
+ * walks go. */
 bool s11_member_name_ok(const char *name)
 {
 	const char *c = name;
 
-	if (name[0] == '\0')
+	if (name[0] == '\0' || content_depth(name) > S11_CONTENT_DEPTH)
 		return false;
 	for (const char *p = name;; p++) {
 		if (*p == '\\')
@@ -115,7 +130,7 @@ static void os_check_header(struct os_check *c)
 		return;
 	}
 	s05_ldr_decode(c->hdr, &b);
-	if ((b.flags & S05_FLAGS_REFUSED) != 0u ||
+	if ((b.flags & S05_FLAGS_REFUSED) != 0u || s05_ignored_final(b.flags) ||
 	    (s05_block_has_destination(&b) &&
 	     s01_os_destination(b.target, b.count) != S01_OS_OK))
 		c->ok = false;

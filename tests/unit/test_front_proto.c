@@ -513,7 +513,7 @@ static void test_hello(void)
 	start(0, 1, true);
 	CHECK(ask(FR_T_HELLO, NULL, 0, r) == (int)FR_HELLO_LEN);
 	CHECK(r[FR_HELLO_O_PROTO] == FR_PROTO_VERSION);
-	CHECK(fr_le16(r + FR_HELLO_O_FRONT) == FR_FRONT_VERSION && FR_FRONT_VERSION == 25u);
+	CHECK(fr_le16(r + FR_HELLO_O_FRONT) == FR_FRONT_VERSION && FR_FRONT_VERSION == 27u);
 	CHECK(r[FR_HELLO_O_PROTO] == 2u);
 	CHECK(fr_le16(r + FR_HELLO_O_MAX_DATA) == FR_PROTO_MAX_DATA);
 	CHECK(r[FR_HELLO_O_WHY] == FR_WHY_KEYS);
@@ -1366,7 +1366,7 @@ static void test_record_gone(void)
 	for (unsigned kind = 0; kind < SPOIL_ACCEPTS; kind++)
 		for (unsigned b_good = 0; b_good < 2u; b_good++)
 			for (unsigned req = 0; req < 2u; req++) {
-				uint8_t r[300] = { 0 }, h[FR_SHA256_LEN], br[16], rc_img;
+				uint8_t r[300] = { 0 }, h[FR_SHA256_LEN] = { 0 }, br[16], rc_img;
 				uint8_t rec0[12];
 				size_t n;
 

@@ -79,6 +79,7 @@
 #define SPI_CTL_MIOM_DUAL  (1u << 20)
 #define SPI_CTL_MIOM_QUAD  (2u << 20)
 #define SPI_CTL_MMSE       (1u << 31)
+#define SPI_CTL_RESERVED   0x3F880800u	/* bits 11, 19 and 29:23 */
 #define SPI_CTL_CPHA       (1u << 4)
 #define SPI_CTL_CPOL       (1u << 5)
 
@@ -263,15 +264,18 @@ unsigned wb_spi_word_bytes(const struct wb_spi *s);
  * send() and recv() take at most SPI_TWC_MAX words
  * (the word counters are 16 bits). Each word goes as soon as SPI_STAT
  * shows room (or a word); only a FIFO found full (or empty) starts the
- * word's bound, and only such a wait calls the idle hook.
+ * word's bound, and only such a wait calls the idle hook. One that times out
+ * raises the select and disables and enables the controller, which empties
+ * its FIFOs.
  */
 int wb_spi_xfer(const struct wb_spi *s, const uint8_t *tx, uint8_t *rx,
 		size_t n);
 int wb_spi_send(const struct wb_spi *s, const uint8_t *tx, size_t n);
 int wb_spi_recv(const struct wb_spi *s, uint8_t *rx, size_t n);
 /* recv() with the words moved by the receive DMA channel (SPIn RX =
- * DMA5 + 2n): single I/O and bytes only; the buffer's cache lines are
- * invalidated before and after. The same failures and record as recv(),
+ * DMA5 + 2n): single I/O and bytes only, into whole cache lines (rx and n
+ * multiples of WB_DCACHE_LINE; refused else), which are invalidated before
+ * and after. The same failures and record as recv(),
  * and a done without the words moved (WB_SPI_STAGE_DMA_UNMOVED,
  * WB_SPI_STAGE_DMA_LEFT); after a failure the receive FIFO is read empty. */
 int wb_spi_recv_dma(const struct wb_spi *s, uint8_t *rx, size_t n);

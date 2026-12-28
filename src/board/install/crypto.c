@@ -10,9 +10,11 @@
  *
  * What stands behind the engine's answers: a wrong digest refuses the
  * package (check 11). Of each piece it decrypts, the first and the last
- * block are decrypted again in software and compared; the blocks between
- * are covered by each member's CRC-32 when the zip is extracted
- * (S-11.030), before anything is installed.
+ * block are decrypted again in software and compared. Of the blocks between,
+ * those that hold a member's data are covered by its CRC-32 when the zip is
+ * extracted (S-11.030), before anything is installed. The zip's own records
+ * are not: nothing else tells a wrong name, size or stated CRC-32 there, but
+ * every name is vetted and every write bounded whatever they say.
  */
 #include <string.h>
 

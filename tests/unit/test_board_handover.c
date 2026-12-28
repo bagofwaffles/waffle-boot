@@ -11,6 +11,7 @@
 #include "support/fake_mmr.h"
 
 #include "waffle/board/boot.h"
+#include "waffle/drivers/bf70x/coremmr.h"
 #include "waffle/drivers/bf70x/dma.h"
 #include "waffle/drivers/bf70x/dmc.h"
 #include "waffle/drivers/bf70x/sec.h"
@@ -351,8 +352,65 @@ static void test_master_1f(void)
 	CHECK(!touched(MSI_CTL) && writes_in(SPI_BASE(OPXY_SPI_LINK), 0x1000u) != 0u);
 }
 
+/*
+ * S-05.014: each side of the CPLBs and caches in the PRM's order: an SSYNC with
+ * the CPLBs off, the control value without ENCPLB, an SSYNC, the default,
+ * the sixteen pairs, a CSYNC, the whole value and an SSYNC.
+ */
+static void test_finish_order(void)
+{
+	static const wb_mmr_addr ctl[2] = { L1IM_ICTL, L1DM_DCTL };
+	static const wb_mmr_addr dflt[2] = { L1IM_ICPLB_DFLT, L1DM_DCPLB_DFLT };
+	static const wb_mmr_addr addr0[2] = { L1IM_ICPLB_ADDR(0), L1DM_DCPLB_ADDR(0) };
+	static const wb_mmr_addr data0[2] = { L1IM_ICPLB_DATA(0), L1DM_DCPLB_DATA(0) };
+	const struct fake_mmr_access *l;
+	size_t at = 0;
+	unsigned side, i;
+
+	reset();
+	memset(&opxy_ho_cache, 0, sizeof(opxy_ho_cache));
+	opxy_ho_cache.on = 1u;
+	opxy_ho_cache.ictl = 0x207u;
+	opxy_ho_cache.dctl = 0x207u;
+	opxy_ho_cache.idflt = 0x300u;
+	opxy_ho_cache.ddflt = 0xF00u;
+	for (i = 0; i < 16u; i++) {
+		opxy_ho_cache.icplb[i][0] = 0x100u + i;
+		opxy_ho_cache.icplb[i][1] = 0x200u + i;
+		opxy_ho_cache.dcplb[i][0] = 0x300u + i;
+		opxy_ho_cache.dcplb[i][1] = 0x400u + i;
+	}
+	fake_mmr_clear_log();
+	opxy_ho_finish();
+	l = fake_mmr_log();
+	CHECK(fake_mmr_count() >= 2u * 38u);
+	if (fake_mmr_count() < 2u * 38u)
+		return;
+#define NEXT_W(a, v) do { \
+		CHECK(l[at].op == FAKE_MMR_WRITE && l[at].addr == (a) && l[at].value == (v)); \
+		at++; \
+	} while (0)
+#define NEXT_SYNC() CHECK(l[at++].op == FAKE_MMR_SYNC)
+	for (side = 0; side < 2u; side++) {
+		NEXT_SYNC();
+		NEXT_W(ctl[side], 0x205u);
+		NEXT_SYNC();
+		NEXT_W(dflt[side], side == 0u ? 0x300u : 0xF00u);
+		for (i = 0; i < 16u; i++) {
+			NEXT_W(data0[side] + 4u * i, (side == 0u ? 0x100u : 0x300u) + i);
+			NEXT_W(addr0[side] + 4u * i, (side == 0u ? 0x200u : 0x400u) + i);
+		}
+		CHECK(l[at++].op == FAKE_MMR_CSYNC);
+		NEXT_W(ctl[side], 0x207u);
+		NEXT_SYNC();
+	}
+#undef NEXT_W
+#undef NEXT_SYNC
+}
+
 int main(void)
 {
+	RUN(test_finish_order);
 	RUN(test_master);
 	RUN(test_master_uart_drain);
 	RUN(test_master_1f);

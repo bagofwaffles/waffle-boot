@@ -108,7 +108,11 @@ of the sector either starts the main image or opens recovery once.
 **Metadata keeps two copies while it is written.** The record is read twice first, and the reads must agree
 before anything is erased. The mirror is written and read back before the record is erased, and erased once
 the record reads back, so no stale mirror can roll back a record another writer changes later. The mirror
-counts only when every byte matches its complement, so a cut leaves the old record or the new one.
+counts only when every byte matches its complement, so a cut leaves the old record or the new one. The start
+after a cut writes the mirror's record back; it too reads both copies twice first and erases nothing when two
+reads differ, then uses the mirror's record from memory for that start. The mirror's sector lies in the first
+stage's area, past the end of both devices' first stages: on a unit whose first stage is longer than `0xB000`
+bytes a metadata write is refused with nothing erased, and the log says so.
 
 **Settings belong to one slot's image.** Each slot keeps its settings in the sector below its start log, one
 record per 256-byte page, appended at each change. A record holds the CRC-32 of the image it was saved for, as
@@ -142,7 +146,8 @@ the install's first write, the unit lists the package's parts, all at `No`. Only
 run; the others are skipped and touch nothing, and the bootloader can be chosen only with Protected writes
 on. **Install selected** held for 5 s, with Select (M4) or a knob's click (or key 1 held), starts the install; Cancel, or 60 s with no key, cancels it with nothing written, the
 metadata included. The keys come from the PSoC alone, so no computer can answer. A unit whose keys cannot be
-read is not asked: it installs every part but the bootloader.
+read is not asked: it installs every part but the bootloader. The same holds, until the next start, after a
+backplane update that ended with no answer from the PSoC, so the package copied again repairs it.
 
 ## What is not safe against a power cut
 

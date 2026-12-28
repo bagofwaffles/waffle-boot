@@ -15,10 +15,14 @@ static struct wb_usb_config config;
 static bool inited, stack_up, attached;
 /* The cycle count from which the PHY has had WB_USB_PHY_SETTLE_US. */
 static uint64_t phy_settled;
+/* S-10a.030: the microsecond the pull-up was last turned off, if ever. */
+static bool detached;
+static uint64_t detached_us;
 
 /*
- * S-13a.080: USB_PLL_OSC is never written. The frequency at USB_CLKIN is not
- * known, and the reset value is the setting known to run USB on this board.
+ * S-13a.080: USB_PLL_OSC is never written. The value the part starts with is
+ * 0x28, a multiplier of 20, and 20 times the 24 MHz at USB_CLKIN is the PHY's
+ * 480 MHz.
  */
 void wb_usb_phy_init(void)
 {
@@ -73,12 +77,12 @@ int wb_usb_attach(void)
 {
 	if (!inited)
 		return WB_USB_ERR_ARG;
-	if (attached) {
-		/* Long enough for any hub to report the disconnect. */
-		(void)tud_disconnect();
-		wb_delay_us(config.time, WB_USB_DETACH_US);
-		stack_stop();
-	}
+	if (attached)
+		wb_usb_detach();
+	/* S-10a.030: long enough for any hub to report the disconnect, from
+	 * the last pull-up off, whoever turned it off. */
+	while (detached && wb_time_us(config.time) - detached_us <= WB_USB_DETACH_US)
+		;
 	if (!stack_up) {
 		const int rc = stack_start();
 
@@ -105,6 +109,10 @@ void wb_usb_detach(void)
 		return;
 	if (stack_up)
 		(void)tud_disconnect();
+	if (attached) {
+		detached = true;
+		detached_us = wb_time_us(config.time);
+	}
 	stack_stop();
 	attached = false;
 }

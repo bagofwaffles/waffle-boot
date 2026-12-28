@@ -97,6 +97,11 @@ struct s11_check_out {
 	char name[S11_NAME_MAX];	/* the name block's name (S-11.017) */
 };
 
+/* The check reads the package in pieces of this length, a multiple of the
+ * AES block. The buffer is free for other use while no check runs. */
+#define S11_PIECE 0x8000u
+extern uint8_t s11_piece[S11_PIECE];
+
 /* Checks 1-15 (S-11.020), reading the package once, in order. Returns
  * S11_REASON_NONE when the package passes and its zip has been written out;
  * a package refused CRC or HASH may have had its zip written out too. */

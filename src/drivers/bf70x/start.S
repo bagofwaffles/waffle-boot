@@ -28,9 +28,9 @@
  */
 
 /*
- * ICU_EVT0 = 0x1FC02000 (S-01.012; waffle/drivers/bf70x/coremmr.h). The
- * PRM's chapter 4 table prints 0x1FE02000, a misprint: a vector written
- * there is never taken.
+ * ICU_EVT0 = 0x1FC02000 (S-01.012; waffle/drivers/bf70x/coremmr.h), not the
+ * 0x1FE02000 of the PRM's chapter 4 table: main() is entered through the
+ * IVG15 vector written here.
  */
 #define EVT_HI 0x1FC0
 #define EVT_LO 0x2000

@@ -291,8 +291,9 @@ static void test_buses(void)
 	CHECK(opxy_spi_boot_link_fc.clk == opxy_spi_boot_link.clk);
 	CHECK(opxy_spi_boot_link_fc.sel == opxy_spi_boot_link.sel);
 	CHECK(OPXY_SCLK0_HZ / (opxy_spi_boot_link.clk + 1u) <= 33400000u);
-	/* S-13b.011: a slot's stream is read at SCLK0 / 2, 50 MHz, and no faster. */
-	CHECK(OPXY_SPI_FLASH_STREAM_CLK >= 1u);
+	CHECK(opxy_spi_boot_link.clk == 5u);	/* S-13b.021: SCLK0 / 6 */
+	/* S-13b.011: a slot's stream is read at SCLK0 / 3. */
+	CHECK(OPXY_SPI_FLASH_STREAM_CLK == 2u);
 	CHECK(OPXY_SCLK0_HZ / (OPXY_SPI_FLASH_STREAM_CLK + 1u) <= 50000000u);
 	CHECK(OPXY_SCLK0_HZ / (opxy_spi_flash.clk + 1u) <= 50000000u);
 	/* S-13b.017: the flash's busy bound is at least 1 s. */
@@ -316,6 +317,14 @@ static void test_buses(void)
 	CHECK(opxy_msi.flush_timeout_us > opxy_msi.busy_timeout_us);
 	CHECK(opxy_msi.flush_timeout_us + opxy_msi.busy_timeout_us +
 	      2u * opxy_msi.xfer_timeout_us <= 10000000u);
+	/* The same of an erase's longest DAT0 wait and its CMD13s, after what
+	 * an earlier failure may still take (1.5 s). */
+	CHECK(1500000u + opxy_msi.flush_timeout_us + opxy_msi.busy_timeout_us <= 9500000u);
+	/* Every switch time EXT_CSD can state, 255 x 10 ms, and the CMD13s;
+	 * the bring-up's own bounds stay S-09.018's. */
+	CHECK(opxy_msi.switch_timeout_us > 2550000u &&
+	      1500000u + opxy_msi.switch_timeout_us + opxy_msi.busy_timeout_us <= 9500000u);
+	CHECK(opxy_msi_bringup.switch_timeout_us == 0u && opxy_msi_bringup.flush_timeout_us == 0u);
 	/* S-13b.057: a multi-block write, its data phase whole, then DAT0
 	 * and CMD13, inside a request's T_EXEC (10 s) with 2 s to spare; a
 	 * stall fails on one block's allowance before the whole runs out. */
@@ -491,7 +500,15 @@ static void test_op1f_pins(void)
 		CHECK(pm->port[p].mux == wb_device_opxy.pins.mux[p] &&
 		      pm->port[p].fer == wb_device_opxy.pins.fer[p]);
 	CHECK(wb_lcd_op1f.dc == d->pins.panel_dc && wb_lcd_opxy.dc == wb_device_opxy.pins.panel_dc);
-	CHECK(wb_lcd_op1f.reset == wb_lcd_opxy.reset && wb_lcd_op1f.te == wb_lcd_opxy.te);
+	/* S-13c.001's other rows, the same on both devices */
+	for (i = 0; i < 2u; i++) {
+		const struct wb_lcd_config *c = i ? &wb_lcd_op1f : &wb_lcd_opxy;
+
+		CHECK(c->wr == WB_PIN(WB_PORT_A, 14) && c->rd == WB_PIN(WB_PORT_A, 13));
+		CHECK(c->cs == WB_PIN(WB_PORT_A, 15) && c->reset == WB_PIN(WB_PORT_A, 8));
+		CHECK(c->te == WB_PIN(WB_PORT_A, 7) && c->data_port == WB_PORT_B);
+		CHECK(c->bank == WB_LCD_SMC_BANK0 && c->mdma == 2u);
+	}
 }
 
 /* The profile's kind of a board GPIO direction. */
@@ -561,6 +578,8 @@ static void test_op1f_values(void)
 	CHECK(opxy_msi.emmc_width == 0u && opxy_msi_bringup.emmc_width == 0u);	/* 8 */
 	CHECK(opxy_msi_1f.cmd1_timeout_us == opxy_msi.cmd1_timeout_us &&
 	      opxy_msi_bringup_1f.busy_timeout_us == opxy_msi_bringup.busy_timeout_us);
+	CHECK(opxy_msi_1f.switch_timeout_us == opxy_msi.switch_timeout_us &&
+	      opxy_msi_1f.flush_timeout_us == opxy_msi.flush_timeout_us);
 	for (i = 0; i < OPXY_OS_EVTS; i++)
 		CHECK(opxy_os_entry_op1f.evt[i] == evt[i]);
 	CHECK(opxy_os_entry_op1f.sp == opxy_os_entry_master.sp &&
