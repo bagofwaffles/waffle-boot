@@ -892,6 +892,59 @@ static void test_view_keys(void)
 	CHECK(ui_view_selected(&m.sv.view) == sel);
 }
 
+/* The same on the OP-1F, whose PSoC reports one count at a time: two move the
+ * selection a row, one alone does not, on each knob of the rows; knob 4's
+ * click chooses the row. */
+static void test_view_knobs_op1f(void)
+{
+	unsigned sel;
+
+	setup_before(D_RELEASE);
+	m.dev = &wb_device_op1f;
+	s07_init(&m.psoc, &wb_device_op1f, &m.node, S06_LINK_PSOC, &m.psoc_ops);
+	opxy_held_psoc(&m);
+	s15_menu_init(&m.sv.menu, &wb_device_op1f, &boot, &env, NULL);
+	ui_view_init(&m.sv.view, &m.sv.menu, &wb_device_op1f);
+	m.sv.view_on = true;
+	CHECK(opxy_held_keys_before(&m) == S07_OK);
+	opxy_menu_knobs(&m);
+	s15_menu_start(&m.sv.menu);
+	pass();
+	press(0x08);			/* M3 */
+	CHECK(m.sv.menu.screen == S15_SCR_SETTINGS);
+	for (unsigned k = 1; k <= 4u; k++) {
+		if (k == 2u)		/* knob 2 sets the row's value */
+			continue;
+		sel = ui_view_selected(&m.sv.view);
+		knob((uint8_t)k, 1);
+		pass();
+		opxy_menu_knobs(&m);
+		CHECK(ui_view_selected(&m.sv.view) == sel);
+		knob((uint8_t)k, 1);
+		pass();
+		opxy_menu_knobs(&m);
+		CHECK(ui_view_selected(&m.sv.view) != sel);
+		knob((uint8_t)k, -1);
+		knob((uint8_t)k, -1);
+		pass();
+		opxy_menu_knobs(&m);
+		CHECK(ui_view_selected(&m.sv.view) == sel);
+	}
+	/* down to Display, then in */
+	while (ui_view_selected(&m.sv.view) != 3u) {
+		sel = ui_view_selected(&m.sv.view);
+		knob(1, 1);
+		knob(1, 1);
+		pass();
+		opxy_menu_knobs(&m);
+		CHECK(ui_view_selected(&m.sv.view) != sel);
+		if (ui_view_selected(&m.sv.view) == sel)
+			return;
+	}
+	press(0x39);			/* knob 4's click */
+	CHECK(m.sv.menu.screen == S15_SCR_DISPLAY);
+}
+
 /* A key held through the start arms no hold: digit 7 down from the
  * loading on does not start the factory reset on System; let go and held
  * again, it does (S-15.015). */
@@ -939,6 +992,7 @@ int main(void)
 	RUN(test_knob_from_power_on);
 	RUN(test_held_key_arms_nothing);
 	RUN(test_view_keys);
+	RUN(test_view_knobs_op1f);
 	RUN(test_host_keys_reset);
 	RUN(test_host_keys_after_long);
 	RUN(test_host_keys_refused);

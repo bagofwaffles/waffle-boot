@@ -183,12 +183,12 @@ const struct wb_device wb_device_op1f = {
 		.tempo = NONE,
 		.project = NONE,
 	},
-	/* SPEC-Q: Q-PSOC-1F: the OP-1F's PSoC is not established to send
-	 * 0x45 {e hi lo}; no knob is read there */
+	/* from a unit: knobs 1 to 4 from the left, a turn to the right counts
+	 * up, and the counts come in pairs */
 	.knobs = {
-		.count = 0u,
-		.sign = 0,
-		.counts_per_step = 0u,
+		.count = 4u,
+		.sign = 1,
+		.counts_per_step = 2u,
 	},
 };
 
