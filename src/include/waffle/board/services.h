@@ -297,6 +297,11 @@ void opxy_draw_record_gfx(struct opxy_master *m, struct ui_draw_ops *ops);
 void opxy_usb_host_ops(struct opxy_master *m, struct s10c_ops *ops);
 /* The links, S-10a and the controller; after s10c_host_init(). */
 void opxy_usb_start(struct opxy_master *m);
+/* A frame on a link. S-10c.033: the host gets the time it has to take what
+ * is queued on its CDC or MIDI link before the frame is given up. False when
+ * it was not sent. */
+bool opxy_usb_send(struct opxy_master *m, unsigned link, uint8_t route,
+		   uint8_t id, const uint8_t *payload, size_t len);
 /* One pass: the device stack, S-10a's bytes, the links' frames to S-10c. */
 void opxy_usb_poll(struct opxy_master *m);
 /* S-15's set names as S-10a.010's states. */

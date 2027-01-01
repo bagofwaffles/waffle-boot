@@ -803,8 +803,8 @@ static void push(struct opxy_master *m)
 {
 	uint8_t out[HL_PAYLOAD];
 
-	(void)s06_send(&m->node, m->sv.hl_link, m->sv.hl_route, HL_FRAME_ID, out,
-		       hl_event(&m->sv.hl, out));
+	(void)opxy_usb_send(m, m->sv.hl_link, m->sv.hl_route, HL_FRAME_ID, out,
+			    hl_event(&m->sv.hl, out));
 }
 
 static void job(struct opxy_master *m, uint8_t state, uint8_t step, uint8_t pct,
@@ -1244,7 +1244,7 @@ static void psoc_event(void *ctx, const uint8_t *payload, size_t n)
 {
 	struct opxy_master *m = ctx;
 
-	(void)s06_send(&m->node, m->sv.hl_link, m->sv.hl_route, HL_FRAME_ID, payload, n);
+	(void)opxy_usb_send(m, m->sv.hl_link, m->sv.hl_route, HL_FRAME_ID, payload, n);
 }
 
 /* ---- the board's side ---- */
@@ -1359,7 +1359,7 @@ bool opxy_hostlink_frame(struct opxy_master *m, unsigned link, const struct s06_
 		m->sv.hl_link = (uint8_t)link;
 		m->sv.hl_route = route;
 	}
-	(void)s06_send(&m->node, link, route, HL_FRAME_ID, out, n);
+	(void)opxy_usb_send(m, link, route, HL_FRAME_ID, out, n);
 	return true;
 }
 

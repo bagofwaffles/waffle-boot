@@ -247,8 +247,8 @@ static void line_window(struct opxy_master *m, uint8_t route, uint32_t ms)
 	}
 	out[0] = OPXY_DEV_OK;
 	out[2] = (uint8_t)n;
-	(void)s06_send(&m->node, S06_LINK_CDC, route, OPXY_DEV_REQ_ID,
-		       out, 3u + 5u * n);
+	(void)opxy_usb_send(m, S06_LINK_CDC, route, OPXY_DEV_REQ_ID,
+			    out, 3u + 5u * n);
 	usb_flush(200u);			/* push the frame before the teardown */
 }
 
@@ -505,8 +505,8 @@ bool opxy_dev_host(struct opxy_master *m, const struct s06_frame *f)
 	if (!m->sv.menu.dev_mode ||
 	    (f->payload[0] != OPXY_DEV_PING && !opxy_hostlink_approved(m))) {
 		out[0] = m->sv.menu.dev_mode ? OPXY_DEV_NOT_APPROVED : OPXY_DEV_REFUSED;
-		(void)s06_send(&m->node, S06_LINK_CDC, s06_swap_route(f->route),
-			       f->id, out, 1u);
+		(void)opxy_usb_send(m, S06_LINK_CDC, s06_swap_route(f->route),
+				    f->id, out, 1u);
 		return true;
 	}
 	/* S-10c.134: while a host's PSoC request holds the unit, only what reads */
@@ -514,8 +514,8 @@ bool opxy_dev_host(struct opxy_master *m, const struct s06_frame *f)
 	    f->payload[0] != OPXY_DEV_READ && f->payload[0] != OPXY_DEV_SCREEN &&
 	    f->payload[0] != OPXY_DEV_FRAME) {
 		out[0] = OPXY_DEV_REFUSED;
-		(void)s06_send(&m->node, S06_LINK_CDC, s06_swap_route(f->route),
-			       f->id, out, 1u);
+		(void)opxy_usb_send(m, S06_LINK_CDC, s06_swap_route(f->route),
+				    f->id, out, 1u);
 		return true;
 	}
 	switch (f->payload[0]) {
@@ -720,8 +720,8 @@ bool opxy_dev_host(struct opxy_master *m, const struct s06_frame *f)
 #endif
 	case OPXY_DEV_CAL_START:
 		/* The answer first: the restart does not return. */
-		(void)s06_send(&m->node, S06_LINK_CDC, s06_swap_route(f->route),
-			       f->id, out, 1u);
+		(void)opxy_usb_send(m, S06_LINK_CDC, s06_swap_route(f->route),
+				    f->id, out, 1u);
 		usb_flush(200u);
 		opxy_reboot(m, S04_W10, 0u);
 		return true;			/* only with a test's operations */
@@ -742,7 +742,7 @@ bool opxy_dev_host(struct opxy_master *m, const struct s06_frame *f)
 			out[0] = OPXY_DEV_BAD;	/* options cut short */
 			break;
 		}
-		(void)s06_send(&m->node, S06_LINK_CDC, route, f->id, out, 1u);
+		(void)opxy_usb_send(m, S06_LINK_CDC, route, f->id, out, 1u);
 		out[0] = OPXY_DEV_REFUSED;	/* it returned: a failed hand-over */
 		out[1] = (uint8_t)do_handover(m, flags, md, sd, route);
 		n = 2u;
@@ -752,8 +752,8 @@ bool opxy_dev_host(struct opxy_master *m, const struct s06_frame *f)
 		out[0] = OPXY_DEV_BAD;
 		break;
 	}
-	(void)s06_send(&m->node, S06_LINK_CDC, s06_swap_route(f->route), f->id,
-		       out, n);
+	(void)opxy_usb_send(m, S06_LINK_CDC, s06_swap_route(f->route), f->id,
+			    out, n);
 	return true;
 }
 
