@@ -125,6 +125,21 @@ static uint32_t slave_word(struct opxy_master *m, uint8_t cmd, uint32_t addr,
 	return err == 0 ? (uint32_t)v : 0xFFFFFFFFu;
 }
 
+/* A slave peek's or poke's reply: its word, or that the slave is not
+ * answering. */
+static size_t slave_reply(struct opxy_master *m, uint8_t cmd, uint32_t addr,
+			  uint32_t val, uint8_t *out)
+{
+	const uint32_t v = slave_word(m, cmd, addr, val);
+
+	if (m->bridge.absent) {
+		out[0] = OPXY_DEV_NO_SLAVE;
+		return 1u;
+	}
+	wr32(out + 1, v);
+	return 5u;
+}
+
 /*
  * The options a flags request holds for the next developer hand-over
  * (S-10c.110). Only a developer hand-over puts options in opxy_ho_flags, and
@@ -538,32 +553,36 @@ bool opxy_dev_host(struct opxy_master *m, const struct s06_frame *f)
 		}
 		break;
 	}
-	case OPXY_DEV_SREAD: {
-		const uint32_t addr = f->len >= 5u ? rd32(f->payload + 1) : 1u;
-
+	case OPXY_DEV_SREAD:
 		/* S-10c.110: no slave to name without second-cpu */
-		if (!wb_has(opxy_dev(m), WB_F_SECOND_CPU)) {
+		if (!wb_has(opxy_dev(m), WB_F_SECOND_CPU))
 			out[0] = OPXY_DEV_REFUSED;
-			break;
-		}
-		wr32(out + 1, slave_word(m, OPXY_DEV_PEEK_REQ, addr, 0));
-		n = 5u;
+		else if (f->len < 5u)
+			out[0] = OPXY_DEV_BAD;
+		else
+			n = slave_reply(m, OPXY_DEV_PEEK_REQ,
+					rd32(f->payload + 1), 0u, out);
 		break;
-	}
-	case OPXY_DEV_SWRITE: {
-		const uint32_t addr = f->len >= 9u ? rd32(f->payload + 1) : 1u;
-
-		if (!wb_has(opxy_dev(m), WB_F_SECOND_CPU)) {
+	case OPXY_DEV_SWRITE:
+		/* The slave holds a poke to the same bounds, but its answer is
+		 * a word: a refusal is said here. */
+		if (!wb_has(opxy_dev(m), WB_F_SECOND_CPU))
 			out[0] = OPXY_DEV_REFUSED;
-			break;
-		}
-		wr32(out + 1, slave_word(m, OPXY_DEV_POKE_REQ, addr,
-					 rd32(f->payload + 5)));
-		n = 5u;
+		else if (f->len < 9u)
+			out[0] = OPXY_DEV_BAD;
+		else if (!opxy_dev_mem_ok(rd32(f->payload + 1), true))
+			out[0] = OPXY_DEV_REFUSED;
+		else
+			n = slave_reply(m, OPXY_DEV_POKE_REQ,
+					rd32(f->payload + 1),
+					rd32(f->payload + 5), out);
 		break;
-	}
 	case OPXY_DEV_FLAGS:
-		/* set:1 flags:4, then the value held. */
+		/* set:1 flags:4, or nothing to ask; then the value held. */
+		if (f->len > 1u && f->len < 6u) {
+			out[0] = OPXY_DEV_BAD;
+			break;
+		}
 		if (f->len >= 6u && f->payload[1] != 0u)
 			dev_options = rd32(f->payload + 2);
 		wr32(out + 1, dev_options);
@@ -719,6 +738,10 @@ bool opxy_dev_host(struct opxy_master *m, const struct s06_frame *f)
 		const uint32_t sd = f->len >= 9u ? (uint32_t)f->payload[7] |
 				    (uint32_t)f->payload[8] << 8 : 0u;
 
+		if (f->len > 1u && f->len < 5u) {
+			out[0] = OPXY_DEV_BAD;	/* options cut short */
+			break;
+		}
 		(void)s06_send(&m->node, S06_LINK_CDC, route, f->id, out, 1u);
 		out[0] = OPXY_DEV_REFUSED;	/* it returned: a failed hand-over */
 		out[1] = (uint8_t)do_handover(m, flags, md, sd, route);

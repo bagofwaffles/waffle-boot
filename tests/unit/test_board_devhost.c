@@ -499,6 +499,7 @@ static void test_options_scope(void)
 	const uint8_t set[5] = { 1u, 0x00u, 0x28u, 0u, 0u };	/* 0x2800 */
 	const uint8_t ask[5] = { 0u, 0u, 0u, 0u, 0u };
 	const uint8_t own[8] = { 0x00u, 0x10u, 0u, 0u, 0u, 0u, 0u, 0u };
+	size_t plen, n;
 
 	reset();
 	memset(&m, 0, sizeof(m));
@@ -525,6 +526,19 @@ static void test_options_scope(void)
 	dev_frame(OPXY_DEV_HANDOVER, own, sizeof(own));
 	CHECK(stages == 2u && seen_flags == 0x1000u);
 	CHECK(opxy_ho_flags == 0u);
+
+	/* options cut short: malformed, none taken and no hand-over */
+	for (n = 1u; n < 5u; n++) {
+		dev_frame(OPXY_DEV_FLAGS, set, n);
+		CHECK(reply_status(&plen) == OPXY_DEV_BAD && plen == 1u);
+	}
+	for (n = 1u; n < 4u; n++) {
+		dev_frame(OPXY_DEV_HANDOVER, own, n);
+		CHECK(reply_status(&plen) == OPXY_DEV_BAD && plen == 1u);
+	}
+	CHECK(stages == 2u);
+	dev_frame(OPXY_DEV_FLAGS, NULL, 0);
+	CHECK(flags_reply() == 0x2800u);
 
 	/* Developer mode off: nothing held once it is on again. */
 	opxy_ho_flags = OPXY_HO_TRACE;		/* a write to it, say */
@@ -1086,6 +1100,50 @@ static void test_no_slave(void)
 	CHECK(fake_mmr_get(0x20004000u) == 0x77u);
 }
 
+/* S-10c.110: a slave peek or poke that is cut short is malformed (0x02), a
+ * poke outside the bounds refused (0x01), both before the bridge; a slave
+ * that is not answering is said, not returned as a word it read. */
+static void test_slave_requests(void)
+{
+	static struct s09_store_ops store;
+	uint8_t a[8] = { 0x00, 0x40, 0x00, 0x20, 0x77, 0, 0, 0 };	/* 0x20004000 */
+	size_t plen, n;
+
+	fake_mmr_reset();
+	fake_core_reset();
+	memset(&m, 0, sizeof(m));
+	s06_node_init(&m.node, crc8, NULL);
+	s06_link_init(&m.link[S06_LINK_CDC], &port, NULL, S06_ADDR_MASTER,
+		      S06_ADDR_HOST);
+	m.node.link[S06_LINK_CDC] = &m.link[S06_LINK_CDC];
+	m.sv.menu.dev_mode = true;
+	m.bridge.local = &store;	/* answers each with DEADBEEF */
+	for (n = 0; n < 4u; n++) {
+		dev_frame(OPXY_DEV_SREAD, a, n);
+		CHECK(reply_status(&plen) == OPXY_DEV_BAD && plen == 1u);
+	}
+	for (n = 0; n < 8u; n++) {
+		dev_frame(OPXY_DEV_SWRITE, a, n);
+		CHECK(reply_status(&plen) == OPXY_DEV_BAD && plen == 1u);
+	}
+	dev_frame(OPXY_DEV_SREAD, a, 4);
+	CHECK(reply_status(&plen) == OPXY_DEV_OK && plen == 5u && reply_word == 0xDEADBEEFu);
+	dev_frame(OPXY_DEV_SWRITE, a, 8);
+	CHECK(reply_status(&plen) == OPXY_DEV_OK && plen == 5u);
+	a[1] = 0x50;
+	a[2] = 0x07;					/* 0x20075000: the OTP */
+	dev_frame(OPXY_DEV_SWRITE, a, 8);
+	CHECK(reply_status(&plen) == OPXY_DEV_REFUSED && plen == 1u);
+	a[1] = 0x40;
+	a[2] = 0x00;
+	m.bridge.local = NULL;
+	m.bridge.absent = true;
+	dev_frame(OPXY_DEV_SREAD, a, 4);
+	CHECK(reply_status(&plen) == OPXY_DEV_NO_SLAVE && plen == 1u);
+	dev_frame(OPXY_DEV_SWRITE, a, 8);
+	CHECK(reply_status(&plen) == OPXY_DEV_NO_SLAVE && plen == 1u);
+}
+
 /*
  * The host link's hold on what a host reaches past the master: S-06.050's
  * forwards from a host need the approved session but for a ping or an info
@@ -1289,5 +1347,6 @@ int main(void)
 	RUN(test_quad_reply_gate);
 	RUN(test_cal_start);
 	RUN(test_no_slave);
+	RUN(test_slave_requests);
 	return check_summary("test_board_devhost");
 }

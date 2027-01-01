@@ -126,9 +126,9 @@ enum {
 #define OPXY_DEV_REFUSED  1u	/* developer mode off, or the access was refused */
 #define OPXY_DEV_BAD      2u	/* a malformed request */
 #define OPXY_DEV_NOT_APPROVED 4u	/* the host link's session is not approved */
-/* A file request (YTAGS, YMETA) while the slave is not answering
- * (S-09.008): absent for the rest of the boot, so no request reaches its
- * volume, refused or not. */
+/* A file request (YTAGS, YMETA), or a slave peek or poke (SREAD, SWRITE),
+ * while the slave is not answering (S-09.008): absent for the rest of the
+ * boot, so no request reaches it or its volume, refused or not. */
 #define OPXY_DEV_NO_SLAVE 3u
 
 /*
