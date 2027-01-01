@@ -17,6 +17,7 @@
 #define X_ICON 26
 #define X_LABEL 46
 #define X_STATUS 200		/* a step's bar or result */
+#define KV_GAP 8		/* between the columns of keys and values */
 
 static void metrics_of(const struct ui_gfx *g, bool compact, struct uv_metrics *m)
 {
@@ -243,7 +244,9 @@ static int rows_bottom(const struct ui_view *v, const struct ui_gfx *g)
 }
 
 /* The face and the left edge of a content row's text, and its length, less
- * the spaces a dim row begins with; false for a row in columns. */
+ * the spaces it begins with: a dim row's are the console's indent, the
+ * others' put the text under that of a row with an icon. False for a row in
+ * columns. */
 static bool prose(const struct uv_list *l, const struct ui_row *r, enum ui_face *f, int *x,
 		  const char **s, size_t *n)
 {
@@ -251,12 +254,14 @@ static bool prose(const struct uv_list *l, const struct ui_row *r, enum ui_face 
 	*x = l->x_text + r->in;
 	*s = r->text;
 	*n = wb_strlen(r->text);
+	if (r->style != S15_ST_DIM && **s == ' ')
+		*x += 18;
+	while (*n > 0u && **s == ' ') {
+		(*s)++;
+		(*n)--;
+	}
 	switch (r->style) {
 	case S15_ST_DIM:
-		while (*n > 0u && **s == ' ') {
-			(*s)++;
-			(*n)--;
-		}
 		*f = UI_FACE_SMALL;
 		return true;
 	case S15_ST_HEAD:
@@ -286,7 +291,7 @@ int uv_text_h(const struct ui_gfx *g, const struct uv_list *l, const struct ui_r
 	size_t n;
 	int x;
 
-	if (l->wrap && prose(l, r, &f, &x, &s, &n) && n != 0u) {
+	if (prose(l, r, &f, &x, &s, &n) && n != 0u) {
 		size_t cut[4];
 
 		return l->m.text * (int)wrap(g, f, s, n, l->xe - x, cut, 3);
@@ -543,6 +548,54 @@ static void step(struct ui_gfx *g, const struct ui_palette *p, const struct uv_l
 	(void)uv_text_fit(g, xs, cy, UI_FACE_BODY, st, n - l0 - 1u, l->xe - xs, c);
 }
 
+/* Column k of a row of keys and values. */
+static enum ui_face kv_face(const struct uv_list *l, unsigned k)
+{
+	return k % 2u == 0u || l->small_kv ? UI_FACE_SMALL : UI_FACE_BODY;
+}
+
+void uv_fit_kv(const struct ui_view *v, const struct ui_gfx *g, struct uv_list *l)
+{
+	int need[4] = { 0, 0, 0, 0 }, end = l->xe;
+	unsigned cols = 0;
+
+	for (unsigned i = 0; i < v->nrows; i++) {
+		const struct ui_row *r = &v->row[i];
+		const size_t n = wb_strlen(r->text);
+		const size_t l0 = uv_part(r->text, n, 0);
+		const bool pair = l0 < n && l0 + 1u + uv_part(r->text, n, l0 + 1u) < n;
+
+		if (r->kind != UI_ROW_TEXT || r->style != S15_ST_KV)
+			continue;
+		if (l->xe - r->in < end)
+			end = l->xe - r->in;
+		for (size_t at = 0, k = 0; at <= n && k < 4u; k++) {
+			const size_t pn = uv_part(r->text, n, at);
+			const int w = ui_text_width(g, kv_face(l, (unsigned)k), r->text + at, pn);
+
+			/* a value alone on its row has the rest of it */
+			if ((k != 1u || pair) && w > need[k])
+				need[k] = w;
+			if (k + 1u > cols)
+				cols = (unsigned)k + 1u;
+			at += pn + 1u;
+		}
+	}
+	for (unsigned k = 1; k < cols; k++)
+		if (l->kv[k] < l->kv[k - 1u] + need[k - 1u] + KV_GAP)
+			l->kv[k] = l->kv[k - 1u] + need[k - 1u] + KV_GAP;
+	if (cols < 4u)
+		return;
+	for (unsigned k = 3; k >= 1u; k--) {
+		if (l->kv[k] > end - need[k])
+			l->kv[k] = end - need[k];
+		end = l->kv[k] - KV_GAP;
+	}
+	/* too much for the row: a value is cut before a key is */
+	if (l->kv[1] < l->kv[0] + need[0] + KV_GAP)
+		l->kv[1] = l->kv[0] + need[0] + KV_GAP;
+}
+
 static void kv(struct ui_gfx *g, const struct ui_palette *p, const struct uv_list *l,
 	       const struct ui_row *r, int cy, int h)
 {
@@ -559,12 +612,11 @@ static void kv(struct ui_gfx *g, const struct ui_palette *p, const struct uv_lis
 	while (at <= n && k < 4u) {
 		const size_t pn = uv_part(s, n, at);
 		/* a value alone on its row runs to the right edge */
-		const int right = k == 1u && parts <= 2u ? col[4] : col[k + 1u] - 8;
+		const int right = k == 3u || (k == 1u && parts <= 2u) ? col[4] : col[k + 1u] - KV_GAP;
 		const struct ui_rect was = uv_clip_in(g, col[k], cy - h / 2, right - col[k], h);
 
 		(void)uv_text_fit(g, col[k], cy,
-			       k % 2u == 0u || l->small_kv ? UI_FACE_SMALL : UI_FACE_BODY,
-			       s + at, pn, right - col[k], k % 2u == 0u ? p->dim : p->text);
+			       kv_face(l, k), s + at, pn, right - col[k], k % 2u == 0u ? p->dim : p->text);
 		g->clip = was;
 		at += pn + 1u;
 		k++;
@@ -578,10 +630,6 @@ static void text_row(struct ui_gfx *g, const struct uv_list *l, enum ui_face f, 
 	size_t cut[4];
 	unsigned k;
 
-	if (!l->wrap) {
-		(void)uv_text_at(g, x, y + l->m.text / 2, f, s, n, c);
-		return;
-	}
 	k = wrap(g, f, s, n, l->xe - x, cut, 3);
 	for (unsigned i = 0; i < k; i++)
 		(void)uv_text_fit(g, x, y + l->m.text * (int)i + l->m.text / 2, f, s + cut[i],
@@ -722,8 +770,10 @@ static void draw_rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palet
 /* The highlight, then each row; a thin bar at the right when they do not
  * fit. */
 void uv_rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
-	     const struct uv_list *l)
+	     const struct uv_list *list)
 {
+	struct uv_list own = *list;
+	const struct uv_list *const l = &own;
 	const int view = l->y1 - l->y0, y0 = l->y0;
 	const unsigned n = v->nrows;
 	const bool picks = v->nitems != 0u && !v->no_keys && !l->still;
@@ -732,6 +782,7 @@ void uv_rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
 	int total, target, scroll, base, y1 = l->y1;
 	struct ui_rect was;
 
+	uv_fit_kv(v, g, &own);
 	total = (l->layout != NULL ? l->layout : layout)(v, g, l, top, h);
 	v->lay_ok = true;
 	v->lay_page = v->page;
@@ -1114,7 +1165,6 @@ void ui_form_render(const struct ui_form *f, const struct ui_draw_ops *ops,
 	ui_gfx_set_size(&g, UI_SIZE_LARGE);
 	metrics_of(&g, true, &m);
 	list_of(&m, &l);
-	l.wrap = true;
 	l.y0 = m.sec;
 	l.y1 = f->soft != NULL ? BAR_Y - 2 : g.height - 4;
 	ui_fill(&g, 0, 0, g.width, g.height, p.bg);

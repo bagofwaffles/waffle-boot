@@ -26,6 +26,7 @@
 #include "waffle/ui/view.h"
 #include "s14_check.h"
 #include "ui_unit.h"
+#include "../../src/core/ui/view_priv.h"
 
 /* ---- every screen the view reaches ---------------------------------- */
 
@@ -1663,9 +1664,117 @@ static void test_top(void)
 	}
 }
 
+/* A long line is on the lines it needs, in every size and spacing: nothing
+ * is drawn past the scroll bar. */
+static void test_text_fits(void)
+{
+	static const uint8_t nav[] = { UI_NAV_TABS, UI_NAV_UNFOLD };
+	static struct unit u;
+
+	for (unsigned k = 0; k < sizeof nav * UI_SIZE_COUNT * 2u; k++) {
+		unsigned past = 0;
+		uint16_t bg;
+
+		setup(&u, 0);
+		u.boot.settings.nav = nav[k % sizeof nav];
+		u.boot.settings.compact = k / sizeof nav % 2u != 0u;
+		u.boot.settings.text_size = (uint8_t)(k / sizeof nav / 2u);
+		u.boot.settings.scheme = UI_SCHEME_AMBER;
+		u.boot.start.why = S15_START_ENCRYPTED;
+		start(&u);
+		later(&u, 1000);
+		wb_display_init(&disp_a, fb_a);
+		render(&u, &disp_a);
+		bg = ui_palette(UI_SCHEME_AMBER)->bg;
+		for (unsigned y = 0; y < 165u; y++)	/* over Unfold's help line */
+			for (unsigned x = 477; x < 480u; x++)
+				past += pixel(fb_a, x, y) != bg;
+		CHECK(past == 0u, "nav %u size %u compact %d: %u pixels past the edge", u.v.nav,
+		      u.boot.settings.text_size, u.boot.settings.compact, past);
+	}
+}
+
+/* The widths of a row's parts, as uv_fit_kv() left its columns. */
+static void facts_fit(const struct unit *u, const struct ui_gfx *g, struct uv_list l,
+		      const char *what)
+{
+	unsigned rows = 0;
+
+	uv_fit_kv(&u->v, g, &l);
+	for (unsigned i = 0; i < u->v.nrows; i++) {
+		const struct ui_row *r = &u->v.row[i];
+		const char *part[4] = { r->text };
+		unsigned n = 1;
+
+		if (r->kind != UI_ROW_TEXT || r->style != S15_ST_KV)
+			continue;
+		rows++;
+		for (const char *s = r->text; (s = strchr(s, '\t')) != NULL && n < 4u;)
+			part[n++] = ++s;
+		for (unsigned k = 0; k < n; k++) {
+			const size_t len = strcspn(part[k], "\t");
+			const int to = k == 3u || (k == 1u && n == 2u) ? l.xe : l.kv[k + 1u] - 8;
+			const int w = ui_text_width(g, k % 2u == 0u || l.small_kv ? UI_FACE_SMALL :
+								UI_FACE_BODY, part[k], len);
+
+			CHECK(l.kv[k] + w <= to, "%s: \"%.*s\" needs %d of %d", what, (int)len,
+			      part[k], w, to - l.kv[k]);
+		}
+	}
+	CHECK(rows >= 5u, "%s: %u rows", what, rows);
+}
+
+/* Device Info and Battery: no key and no value is cut, in any size. */
+static void test_facts_fit(void)
+{
+	static const struct uv_list tabs = { .xe = 472, .kv = { 22, 134, 278, 366 } };
+	static const struct uv_list pages = { .xe = 474, .kv = { 14, 126, 282, 378 } };
+	static struct unit u;
+	struct s15_battery b;
+
+	memset(&b, 0, sizeof b);
+	b.report = b.supply = b.gauge = S15_GOT_OK;
+	b.present = true;
+	b.charge = 87u;
+	b.mv = 3987u;
+	b.ma = -1312;
+	b.temp = 27;
+	b.limit_ma = 3000u;
+	b.remaining_mah = 4410u;
+	b.full_mah = 5000u;
+	b.design_mah = 5307u;
+	wb_display_init(&disp_a, fb_a);
+	for (unsigned size = 0; size < UI_SIZE_COUNT; size++) {
+		struct ui_gfx g;
+
+		ui_gfx_init(&g, wb_display_gfx(&disp_a), 480, 222);
+		ui_gfx_set_size(&g, (enum ui_text_size)size);
+		setup(&u, 0);
+		u.boot.unit_serial = "XY-0000000";
+		u.boot.chip_serial = "0000-0000-00";
+		u.boot.psoc_serial = "00000000";
+		u.boot.slave = S15_SLAVE_LOST;
+		start(&u);
+		CHECK(to(&u, 4), "Device info");
+		press(&u, K1);
+		CHECK(u.m.screen == S15_SCR_INFO, "Device Info");
+		facts_fit(&u, &g, tabs, "info");
+		facts_fit(&u, &g, pages, "info in Pages");
+		CHECK(to(&u, 2), "Battery");
+		press(&u, K1);
+		s15_menu_battery(&u.m, &b);
+		ui_view_sync(&u.v);
+		CHECK(u.m.screen == S15_SCR_BATTERY, "Battery");
+		facts_fit(&u, &g, tabs, "battery");
+		facts_fit(&u, &g, pages, "battery in Pages");
+	}
+}
+
 int main(void)
 {
 	test_screens();
+	test_text_fits();
+	test_facts_fit();
 	test_goto();
 	test_tabs();
 	test_selection_kept();

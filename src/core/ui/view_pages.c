@@ -308,7 +308,7 @@ static void pages_draw(struct ui_view *v, struct uv_frame *f)
 		.x_text = set ? X_LABEL : X_FLOW, .x_icon = X_BADGE, .x_label = X_LABEL,
 		.x_status = 200, .xr = XR, .xe = 474,
 		.kv = { X_FLOW, 126, 282, 378 },
-		.bar = 475, .head = UI_FACE_TITLE, .wrap = true, .still = true, .item = pages_item, .layout = pages_layout,
+		.bar = 475, .head = UI_FACE_TITLE, .still = true, .item = pages_item, .layout = pages_layout,
 	};
 	int top[UI_VIEW_ROWS], h[UI_VIEW_ROWS];
 

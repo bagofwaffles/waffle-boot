@@ -195,11 +195,11 @@ struct uv_list {
 	int x_status;		/* a step's bar or result */
 	int xr;			/* an item's right edge: values end here */
 	int xe;			/* a content row's */
-	int kv[4];		/* the columns of a row of keys and values */
+	int kv[4];		/* the columns of a row of keys and values, where
+				 * what they hold does not need more */
 	bool small_kv;		/* its values in the small face as well */
 	int bar;		/* the scroll bar's x */
 	enum ui_face head;	/* a content row's heading */
-	bool wrap;		/* a content row takes the lines it needs */
 	bool solid;		/* the selected row a bar in the accent, its text in ink */
 	bool unlit;		/* the selection kept, not shown */
 	bool still;		/* no selection: the knobs only scroll */
@@ -214,7 +214,10 @@ struct uv_list {
 /* The list between l->y0 and l->y1; l->layout NULL: rows one after another. */
 void uv_rows(struct ui_view *v, struct ui_gfx *g, const struct ui_palette *p,
 	     const struct uv_list *l);
-/* A content row's height. */
+/* The columns of the keys and values moved apart where the widest text in
+ * one needs more room than its place gives. */
+void uv_fit_kv(const struct ui_view *v, const struct ui_gfx *g, struct uv_list *l);
+/* A content row's height: one line, or those its text needs, up to 3. */
 int uv_text_h(const struct ui_gfx *g, const struct uv_list *l, const struct ui_row *r);
 /* An item's value as text alone, at xr; returns where it begins. */
 int uv_value_text(struct ui_gfx *g, const struct ui_palette *p, const struct ui_row *r, int xr,
