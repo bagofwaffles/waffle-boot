@@ -42,6 +42,7 @@
 #include "vectors/s02_vectors.h"
 #include "vectors/s11_vectors.h"
 #include "s11_ref.h"
+#include "bearssl_hash.h"
 #include "uECC.h"
 #include "yaffsfs.h"
 
@@ -633,6 +634,71 @@ static void test_host_files(void)
 	CHECK_EQ(hl_do(HL_REMOVE, "/yaffs2/tree/x", NULL), HL_OK);
 	CHECK_EQ(hl_do(HL_REMOVE, "/yaffs2/tree", NULL), HL_OK);	/* a directory */
 	CHECK_EQ(yaffs_stat("/yaffs2/tree", &st), -1);
+}
+
+/* One host link request with its arguments; the reply's status. */
+static int hl_call(uint8_t call, const uint8_t *args, size_t n)
+{
+	uint8_t req[HL_PAYLOAD] = { call, 1u }, out[HL_PAYLOAD];
+
+	if (n != 0u)
+		memcpy(req + 2, args, n);
+	(void)hl_request(&m.sv.hl, req, 2u + n, out);
+	return out[2];
+}
+
+static void host_waits(uint32_t ms)
+{
+	fake_core_set_cycles(fake_core_peek_cycles() +
+			     (uint64_t)m.hw.time.cycles_per_us * 1000u * ms);
+	opxy_hostlink_poll(&m);
+}
+
+/*
+ * S-07.089: an upload pauses Auto-off while its pieces come. One the
+ * computer left (unplugged, or its tool ended) stays open to be taken up
+ * again, but does not keep the unit on; its next piece pauses it again.
+ */
+static void test_host_put_left(void)
+{
+	static const char path[] = "/yaffs2/song";
+	static const uint8_t body[200] = { 7u };
+	uint8_t open[36 + sizeof(path) - 1u], piece[4 + 100];
+	struct yaffs_stat st;
+	br_sha256_context c;
+
+	t_case = "an upload the computer left";
+	fresh();
+	opxy_hostlink_start(&m);
+	m.sv.menu.host_link = true;
+	m.sv.hl.session = HL_S_APPROVED;
+	wb_put_le32(open, sizeof(body));
+	br_sha256_init(&c);
+	br_sha256_update(&c, body, sizeof(body));
+	br_sha256_out(&c, open + 4);
+	memcpy(open + 36, path, sizeof(path) - 1u);
+	CHECK_EQ(hl_call(HL_PUT_OPEN, open, sizeof(open)), HL_OK);
+	CHECK_EQ(m.psoc.power_pauses, 1u);
+	host_waits(40000u);
+	wb_put_le32(piece, 0u);
+	memcpy(piece + 4, body, 100u);
+	CHECK_EQ(hl_call(HL_PUT_DATA, piece, sizeof(piece)), HL_OK);
+	host_waits(40000u);
+	CHECK_EQ(m.psoc.power_pauses, 1u);	/* under way: 40 s since a piece */
+	host_waits(40000u);
+	CHECK_EQ(m.psoc.power_pauses, 0u);
+	host_waits(40000u);
+	CHECK_EQ(m.psoc.power_pauses, 0u);
+
+	/* the computer is back: the same put, from where it stands */
+	CHECK_EQ(hl_call(HL_PUT_OPEN, open, sizeof(open)), HL_OK);
+	wb_put_le32(piece, 100u);
+	memcpy(piece + 4, body + 100, 100u);
+	CHECK_EQ(hl_call(HL_PUT_DATA, piece, sizeof(piece)), HL_OK);
+	CHECK_EQ(m.psoc.power_pauses, 1u);
+	CHECK_EQ(hl_call(HL_PUT_END, NULL, 0), HL_OK);
+	CHECK_EQ(m.psoc.power_pauses, 0u);
+	CHECK(yaffs_stat(path, &st) == 0 && st.st_size == (off_t)sizeof(body));
 }
 
 /*
@@ -2783,6 +2849,7 @@ int main(void)
 	test_meta_from_mirror();
 	test_meta_long_first_stage();
 	test_host_files();
+	test_host_put_left();
 	test_no_stated_values();
 	test_extracted_intact();
 	test_already_written();

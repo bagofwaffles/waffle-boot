@@ -442,11 +442,18 @@ static int hash(void *ctx, const struct hl_path *p, uint8_t sha[32], uint32_t *s
 static int32_t put_fd = -1;
 static bool put_user;		/* the put under way is on /user */
 static bool put_job;		/* S-07.089: Auto-off paused for it */
+static uint64_t put_ms;		/* its last piece, or its create */
+
+/* A put with no piece for this long is no job under way: its computer has
+ * gone. It stays open to be taken up again. */
+#define PUT_IDLE_MS 60000u
 
 /* S-07.089: a put is one long job, from its create to its finish or
- * abandon, whatever their result */
+ * abandon, whatever their result, while its pieces come */
 static void put_pause(struct opxy_master *m, bool on)
 {
+	if (on)
+		put_ms = wb_time_ms(&m->hw.time);
 	if (on != put_job) {
 		put_job = on;
 		s07_power_pause(&m->psoc, on);
@@ -479,6 +486,7 @@ static int write_(void *ctx, const uint8_t *b, uint32_t n)
 {
 	struct opxy_master *m = ctx;
 
+	put_pause(m, true);	/* under way again, when it was left */
 	if (put_user)
 		return user(m) == NULL ? HL_E_UNREACHABLE : hlfat_write(user(m), b, n);
 	if (put_fd < 0)
@@ -1403,6 +1411,8 @@ void opxy_hostlink_poll(struct opxy_master *m)
 		opxy_menu_show(m);
 	}
 	hl_poll(h);
+	if (put_job && wb_time_ms(&m->hw.time) - put_ms >= PUT_IDLE_MS)
+		put_pause(m, false);
 	/* S-15.207, S-15.206: what the screens show of the trusted key */
 	if (h->ops->key_state != NULL) {
 		const bool locked = hl_key_locked(h);
