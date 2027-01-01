@@ -1288,7 +1288,7 @@ static void observe(struct toks *t, const struct rstate *st,
 	if (pack_before && M.armed != S15_ARM_PACK && F.n_removed == 0u &&
 	    M.screen == S15_SCR_PACKS)
 		add(t, "pack_cancel");
-	if (appended("1 Format drive"))
+	if (appended("1 Format drive") && M.armed == S15_ARM_FORMAT)
 		add(t, "format_confirm");
 	if (F.format)
 		add(t, "format");
@@ -4354,6 +4354,48 @@ static void test_run_end_skipped(void)
 		      "failed run: '%s'", app[i]);
 }
 
+static bool shows(const char *line)
+{
+	for (unsigned i = 0; i < M.con.count; i++) {
+		size_t n;
+		const char *s = s15_console_row(&M.con, i, &n);
+
+		if (n == strlen(line) && memcmp(s, line, n) == 0)
+			return true;
+	}
+	return false;
+}
+
+/* What a run says for as long as it lasts goes at its end, except where the
+ * unit still has a restart of its own to make (reason 40, done). */
+static void test_run_end_lines(void)
+{
+	static const struct {
+		unsigned reason;
+		enum s15_outcome o;
+		bool kept;
+	} v[] = {
+		{ 30, S15_OUT_DONE, false }, { 30, S15_OUT_NOTHING, false },
+		{ 30, S15_OUT_FAILED, false }, { 40, S15_OUT_FAILED, false },
+		{ 40, S15_OUT_DONE, true },
+	};
+
+	for (size_t i = 0; i < sizeof v / sizeof v[0]; i++) {
+		reset_fake(); default_boot(); BOOT.reason = (uint8_t)v[i].reason; start();
+		s15_up_run_start(&M, S15_RUN_FIRMWARE, "1.3.0", NULL, false, false);
+		s15_up_step_start(&M, S15_STEP_OS);
+		CHECK(shows("Keep the power on") && shows("The screen may go dark briefly"),
+		      "case %zu: said while it runs", i);
+		s15_up_step_result(&M, S15_STEP_OS, S15_RES_OK, "1.3.0", false, NULL);
+		s15_up_run_end(&M, v[i].o, 0);
+		CHECK(shows("Keep the power on") == v[i].kept &&
+		      shows("The screen may go dark briefly") == v[i].kept,
+		      "case %zu: after it", i);
+		CHECK(shows("Upgrading to 1.3.0") && shows("Main DSP\tInstalled 1.3.0"),
+		      "case %zu: the rest stays", i);
+	}
+}
+
 /* ---- S-15.190, S-05.033: continue to the OS ------------------------ */
 
 /* S-15.194: Start /os.ldr once, digit 3 on the developer menu. */
@@ -5941,6 +5983,7 @@ int main(void)
 	test_select_screen();
 	test_select_canceled();
 	test_run_end_skipped();
+	test_run_end_lines();
 	test_continue();
 	test_os_files();
 	test_os_list();

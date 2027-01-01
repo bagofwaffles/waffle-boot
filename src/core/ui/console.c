@@ -191,6 +191,21 @@ void s15_console_put(struct s15_console *con, unsigned i, enum s15_style style,
 	      wb_strlen(text));
 }
 
+void s15_console_drop(struct s15_console *con, unsigned i)
+{
+	if (i >= con->count)
+		return;
+	for (; i + 1u < con->count; i++) {
+		const unsigned to = (con->first + i) % S15_ROWS, from = (to + 1u) % S15_ROWS;
+
+		wb_copy((uint8_t *)con->text[to], (const uint8_t *)con->text[from], S15_LINE);
+		con->len[to] = con->len[from];
+		con->style[to] = con->style[from];
+	}
+	con->count--;
+	con->changes++;
+}
+
 const char *s15_console_row(const struct s15_console *con, unsigned i,
 			    size_t *len)
 {

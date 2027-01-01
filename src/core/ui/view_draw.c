@@ -1045,6 +1045,8 @@ static void keytest_view(struct ui_view *v, struct uv_frame *f, const struct s15
 	const int cy = y0 + f->m.sec + f->m.text / 2;
 	struct s15_geometry g = *g15;
 	struct s15_gray_draw gd;
+	struct s15_buf says[2];
+	struct s15_rect at;
 
 	if (!v->menu->keytest) {
 		v->menu->black_once = false;
@@ -1062,6 +1064,15 @@ static void keytest_view(struct ui_view *v, struct uv_frame *f, const struct s15
 	g.status_y = g.height;
 	f->f.pal = v->scheme > UI_SCHEME_MONO ? ui_palette(v->scheme) : NULL;	/* S-15.224 */
 	s15_keytest_grid(&v->menu->kt, &g, s15_frame_ops(&gd, f->g.ops->base, &f->f));
+	if (s15_keytest_display(&g, &at)) {
+		const int half = at.h / 2;
+
+		s15_keytest_says(&v->menu->kt, says);
+		uv_text_center(&f->g, at.x, at.x + at.w, at.y + half - half / 2 + 2, UI_FACE_BODY,
+			       says[0].s, says[0].n, f->p.text);
+		uv_text_center(&f->g, at.x, at.x + at.w, at.y + half + half / 2 - 2, UI_FACE_SMALL,
+			       says[1].s, says[1].n, f->p.dim);
+	}
 }
 
 void ui_view_render(struct ui_view *v, const struct ui_draw_ops *ops,

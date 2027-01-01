@@ -110,6 +110,8 @@ void s15_header_line(struct s15_buf *out, enum s15_run_kind kind,
  * (S-15.197), the line for a return to the factory bootloader when stock,
  * the warning and the screen line. Returns the count (3 to 5). */
 #define S15_RUN_HEADER_MAX 5u
+/* Two of them, true only while the run lasts. */
+extern const char s15_keep_power[], s15_may_go_dark[];
 size_t s15_run_header(struct s15_buf out[S15_RUN_HEADER_MAX],
 		      enum s15_style style[S15_RUN_HEADER_MAX],
 		      enum s15_run_kind kind, const char *version,
