@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Run the oracle's vector generators (tests/oracle/S-*/), all at once: their vectors are tracked. No
-generator reads or writes what another writes. The unit tests' vector headers are not tracked: the
-Makefile builds them under the build directory from tests/vectors/*/gen_*.py.
+"""Run the oracle's vector generators (tests/oracle/S-*/): their vectors are tracked. FIRST's vectors
+are read by other generators, so those run before the rest, which run all at once: no other generator reads
+or writes what another writes. The unit tests' vector headers are not tracked: the Makefile builds them
+under the build directory from tests/vectors/*/gen_*.py.
 
     python3 -I -B tools/regen.py          # rewrite the generated files
     python3 -I -B tools/regen.py --check  # fail if a tracked generated file would change
@@ -24,7 +25,11 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# (script, arguments that make it write). Order does not matter.
+# (script, arguments that make it write). FIRST ends before GENERATORS start: its vectors are the input of
+# some of them. Within a list, order does not matter.
+FIRST = [
+    ('tests/oracle/S-18-devices/gen_vectors.py', []),
+]
 GENERATORS = [
     ('tests/oracle/S-02-spi-flash/gen_vectors.py', []),
     ('tests/oracle/S-03-emmc/gen_vectors.py', []),
@@ -46,7 +51,6 @@ GENERATORS = [
     ('tests/oracle/S-14-logging/gen_vectors.py', ['--write']),
     ('tests/oracle/S-15-menus/gen_vectors.py', []),
     ('tests/oracle/S-17-revisions/gen_vectors.py', []),
-    ('tests/oracle/S-18-devices/gen_vectors.py', []),
 ]
 
 # Generated sources under src/: (script, arguments that make it write).
@@ -66,13 +70,17 @@ def run_one(root, script, args):
 
 
 def run_all(root):
-    """Run every generator with root as the working directory; False if one fails."""
+    """Run every generator with root as the working directory; False if one fails. A list whose vectors
+    others read has to pass before they run."""
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 1) as pool:
-        results = list(pool.map(lambda g: run_one(root, *g), GENERATORS))
-    failed = [(g[0], r) for g, r in zip(GENERATORS, results) if r.returncode != 0]
-    for script, r in failed:
-        print('regen: %s failed:\n%s' % (script, r.stdout), file=sys.stderr)
-    return not failed
+        for generators in (FIRST, GENERATORS):
+            results = list(pool.map(lambda g: run_one(root, *g), generators))
+            failed = [(g[0], r) for g, r in zip(generators, results) if r.returncode != 0]
+            for script, r in failed:
+                print('regen: %s failed:\n%s' % (script, r.stdout), file=sys.stderr)
+            if failed:
+                return False
+    return True
 
 
 def tracked_test_headers(files):
@@ -159,7 +167,7 @@ def check():
     if changed or gone or new:
         print('regen: generated files are stale; run make regen and commit the result', file=sys.stderr)
         return 1
-    print('regen: %d generators, every generated file current' % (len(GENERATORS) + len(SOURCES)))
+    print('regen: %d generators, every generated file current' % (len(FIRST) + len(GENERATORS) + len(SOURCES)))
     return 0
 
 
@@ -171,7 +179,7 @@ def main(argv):
         return 2
     if not run_all(ROOT) or not sources(True):
         return 1
-    print('regen: %d generators run' % (len(GENERATORS) + len(SOURCES)))
+    print('regen: %d generators run' % (len(FIRST) + len(GENERATORS) + len(SOURCES)))
     return 0
 
 

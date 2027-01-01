@@ -11,6 +11,7 @@
 
 #include "waffle/boot/device.h"
 #include "waffle/ui/console.h"
+#include "waffle/ui/lines.h"
 
 /* The most keys a device has (S-07.030); dev->keys.count are tested. */
 #define S15_NKEYS WB_KEYS_MAX
@@ -28,6 +29,7 @@ struct s15_keytest {
 	uint8_t tested[(S15_NKEYS + 7u) / 8u];
 	uint8_t down[(S15_NKEYS + 7u) / 8u];
 	int lone;           /* key down alone since its down, or -1 */
+	int last;           /* the key that went down last, or -1 */
 	unsigned n_tested;
 };
 
@@ -48,11 +50,16 @@ extern const char *const s15_keytest_lines[S15_KEYTEST_LINES];
 struct s15_rect {
 	uint16_t x, y, w, h;
 };
-/* The box of a key: below the lines and above the status bar, within
+/* The box of dev's key: below the lines and above the status bar, within
  * the visible area (S-15.062). False if the geometry leaves no room for
- * boxes, and for a key past S15_NKEYS. */
-bool s15_keytest_box(const struct s15_geometry *g, unsigned key,
-		     struct s15_rect *r);
+ * boxes, and for a key the device has not. */
+bool s15_keytest_box(const struct wb_device *dev, const struct s15_geometry *g,
+		     unsigned key, struct s15_rect *r);
+
+/* The display in the picture of the front, and what it says: how many keys
+ * are tested, and the number of the last one pressed (empty before one). */
+bool s15_keytest_display(const struct s15_geometry *g, struct s15_rect *r);
+void s15_keytest_says(const struct s15_keytest *kt, struct s15_buf out[2]);
 
 /* The boxes alone, over what is drawn: the front's marks and the device's
  * keys, below g's second row and above its status bar (S-15.062). */

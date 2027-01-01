@@ -9,6 +9,7 @@
 
 #include "waffle/boot/handoff.h"
 #include "waffle/install/run.h"
+#include "waffle/util/bytes.h"
 
 #define DLC "/yaffs2/content/dlc"
 #define OS_LDR "/yaffs2/os.ldr"
@@ -31,6 +32,18 @@ static size_t slen(const char *s, size_t max)
 	return n;
 }
 
+/* No call(): it ends a listing itself. */
+void s09_files_walk_end(struct s09_files *f)
+{
+	const struct s09_req r = { S09_CLOSEDIR, 0, 0, f->walk_h, 0 };
+	uint32_t got, err;
+
+	if (f->walk_h == 0u)
+		return;
+	f->walk_h = 0;
+	(void)s09_master_call(f->m, &r, NULL, 0, NULL, 0, &got, &err);
+}
+
 static int32_t call(struct s09_files *f, uint8_t cmd, uint32_t arg0, uint32_t arg1,
 		    const uint8_t *payload, uint32_t plen, uint8_t *data,
 		    uint32_t max, uint32_t *got)
@@ -39,6 +52,10 @@ static int32_t call(struct s09_files *f, uint8_t cmd, uint32_t arg0, uint32_t ar
 	struct s09_req r = { cmd, 0, (uint16_t)plen, arg0, arg1 };
 	uint32_t g;
 
+	/* only a stat leaves an open listing true, and a write that finds one
+	 * open gets no scan before it (S-12.062) */
+	if (cmd != S09_READDIR && cmd != S09_STAT)
+		s09_files_walk_end(f);
 	return s09_master_call(f->m, &r, payload, plen, data, max,
 			       got != NULL ? got : &g, &f->err);
 }
@@ -72,6 +89,7 @@ void s09_files_init(struct s09_files *f, struct s09_master *m)
 	f->stage_sent = 0;
 	f->stage[0] = '\0';
 	f->made_len = 0;
+	f->walk_h = 0;
 	f->link = 0;
 }
 
@@ -254,21 +272,45 @@ int32_t s09_files_rename(struct s09_files *f, const char *from, const char *to)
 		    NULL, 0, NULL);
 }
 
-/* Entry `index` of dir, counting directories only when dirs is set. */
-static bool nth_entry(struct s09_files *f, const char *dir, size_t index, bool dirs,
-		      char *name, size_t cap, uint8_t *type)
+/* The listing left open stands at or before entry `index` of this dir. */
+static bool walk_at(const struct s09_files *f, const char *dir, size_t index, bool dirs)
 {
-	struct s09_dirent d;
-	uint32_t got, err;
+	return f->walk_h != 0u && f->walk_dirs == dirs && f->walk_next <= index &&
+	       wb_streq(f->walk, dir);
+}
+
+/* dir opened for walk_at(); false when it cannot be. */
+static bool walk_open(struct s09_files *f, const char *dir, bool dirs)
+{
+	const size_t n = slen(dir, S09_FILES_PATH_MAX);
 	int32_t h;
-	size_t k = 0;
-	bool found = false;
 
 	h = path_call(f, S09_OPENDIR, 0, dir, NULL, 0, NULL);
 	if (h == 0 || f->err != 0)		/* 0: failed; -1, ENODEV: absent */
 		return false;
+	for (size_t i = 0; i <= n; i++)		/* path_call() took its length */
+		f->walk[i] = dir[i];
+	f->walk_h = (uint32_t)h;
+	f->walk_next = 0;
+	f->walk_dirs = dirs;
+	return true;
+}
+
+/*
+ * Entry `index` of dir, counting directories only when dirs is set. The
+ * directory stays open at the entry given, so a walk of ascending indexes
+ * reads each entry once.
+ */
+static bool nth_entry(struct s09_files *f, const char *dir, size_t index, bool dirs,
+		      char *name, size_t cap, uint8_t *type)
+{
+	struct s09_dirent d;
+	uint32_t got;
+
+	if (!walk_at(f, dir, index, dirs) && !walk_open(f, dir, dirs))
+		return false;
 	for (;;) {
-		int32_t r = call(f, S09_READDIR, (uint32_t)h, 0, NULL, 0, f->rec,
+		int32_t r = call(f, S09_READDIR, f->walk_h, 0, NULL, 0, f->rec,
 				 S09_DIRENT_LEN, &got);
 		if (r == 0 || f->err != 0)	/* the end (errno 0), or a failure */
 			break;
@@ -281,7 +323,7 @@ static bool nth_entry(struct s09_files *f, const char *dir, size_t index, bool d
 		    (d.name[0] == '.' && d.name[1] == '.' && d.name[2] == '\0') ||
 		    (dirs && d.type != DT_DIR))
 			continue;
-		if (k++ != index)
+		if (f->walk_next++ != index)
 			continue;
 		if (slen(d.name, S09_DIRENT_NAME) >= cap) {
 			f->err = S09_ENAMETOOLONG;
@@ -293,13 +335,10 @@ static bool nth_entry(struct s09_files *f, const char *dir, size_t index, bool d
 				break;
 		}
 		*type = d.type;
-		found = true;
-		break;
+		return true;
 	}
-	err = f->err;
-	(void)call(f, S09_CLOSEDIR, (uint32_t)h, 0, NULL, 0, NULL, 0, NULL);
-	f->err = err;
-	return found;
+	s09_files_walk_end(f);
+	return false;
 }
 
 bool s09_files_entry(struct s09_files *f, const char *dir, size_t index,
@@ -591,6 +630,14 @@ static bool fs_copy(void *ctx, const char *from, const char *to)
 	return s09_files_copy(ctx, from, to);
 }
 
+/* cppcheck-suppress constParameterCallback ; s11_fs_ops fixes the type */
+static bool fs_failed(void *ctx)
+{
+	const struct s09_files *f = ctx;
+
+	return f->err != 0u && f->err != S09_ENOENT;
+}
+
 void s09_files_fs_ops(struct s09_files *f, struct s11_fs_ops *ops)
 {
 	ops->stat = fs_stat;
@@ -599,6 +646,7 @@ void s09_files_fs_ops(struct s09_files *f, struct s11_fs_ops *ops)
 	ops->remove = fs_remove;
 	ops->move = fs_move;
 	ops->copy = fs_copy;
+	ops->failed = fs_failed;
 	ops->ctx = f;
 }
 
@@ -747,7 +795,7 @@ bool s09_files_staging_write(struct s09_files *f, const uint8_t *p, size_t n)
 	return f->stage_fd >= 0;
 }
 
-/* The last write may fail at the close. */
+/* The last write may fail at the close. An earlier one's errno is kept. */
 bool s09_files_staging_close(struct s09_files *f)
 {
 	int32_t fd = f->stage_fd;
@@ -759,8 +807,7 @@ bool s09_files_staging_close(struct s09_files *f)
 		return false;
 	if (s09_files_close(f, fd) != 0)
 		return false;
-	if (!wrote)
-		f->err = err;
+	f->err = err;
 	return wrote;
 }
 

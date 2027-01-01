@@ -431,6 +431,25 @@ static int vshot(const char *dir, const char *name)
 	return write_raw(dir, name);
 }
 
+/* The Battery page's values, read while the unit runs on its battery. */
+static void battery_read(void)
+{
+	struct s15_battery b;
+
+	memset(&b, 0, sizeof b);
+	b.report = b.supply = b.gauge = S15_GOT_OK;
+	b.present = true;
+	b.charge = 87u;
+	b.mv = 3987u;
+	b.ma = -312;
+	b.temp = 27;
+	b.limit_ma = 500u;
+	b.remaining_mah = 4410u;
+	b.full_mah = 5000u;
+	b.design_mah = 5307u;
+	s15_menu_battery(&menu, &b);
+}
+
 /* The upgrade's selection open, a package for every row. */
 static void vselect(void)
 {
@@ -650,6 +669,10 @@ static int view_shots(const char *d)
 	vto(4);
 	vpress(0x0A);
 	bad |= vshot(d, "view-info");
+	vto(2);
+	vpress(0x0A);
+	battery_read();
+	bad |= vshot(d, "view-battery");
 	setup(); vstart(A);
 	vto(UI_VIEW_FILE + 1u);
 	bad |= vshot(d, "view-os-files");
@@ -743,6 +766,26 @@ static int view_shots(const char *d)
 	ui_view_key(&view, 0x20, true);
 	bad |= vshot(d, "view-keytest");
 	ui_view_key(&view, 0x20, false);
+	/* the same on the OP-1F, its keys at once: the menu's digits 5 and 1,
+	 * M1 to M4, the number keys and the knobs' clicks tested */
+	{
+		const struct wb_dev_keys *k = &wb_device_op1f.keys;
+
+		setup(); boot.settings.scheme = (uint8_t)A;
+		s15_menu_init(&menu, &wb_device_op1f, &boot, &env, NULL);
+		s15_menu_start(&menu);
+		ui_view_init(&view, &menu, &wb_device_op1f);
+		ui_view_set_motion(&view, false);
+		press(k->digit[4][0]);
+		press(k->digit[0][1]);
+		for (unsigned i = 0; i < 8u; i++)
+			for (unsigned j = 0; j < 3u; j++)
+				if (k->digit[i][j] != WB_KEY_NONE)
+					press(k->digit[i][j]);
+		s15_menu_key(&menu, 0x2Bu, true);
+		bad |= vshot(d, "view-keytest-op1f");
+		s15_menu_key(&menu, 0x2Bu, false);
+	}
 	/* S-13c.025: the line under the logo at the boot menu's start */
 	loading_shot();
 	bad |= write_raw(d, "loading");
@@ -1178,22 +1221,7 @@ int main(int argc, char **argv)
 	bad |= shot(d, "info2");
 	press(0x15);
 	press(0x07);		/* S-15.208: the Battery page, discharging */
-	{
-		struct s15_battery b;
-
-		memset(&b, 0, sizeof b);
-		b.report = b.supply = b.gauge = S15_GOT_OK;
-		b.present = true;
-		b.charge = 87u;
-		b.mv = 3987u;
-		b.ma = -312;
-		b.temp = 27;
-		b.limit_ma = 500u;
-		b.remaining_mah = 4410u;
-		b.full_mah = 5000u;
-		b.design_mah = 5307u;
-		s15_menu_battery(&menu, &b);
-	}
+	battery_read();
 	bad |= shot(d, "battery");
 
 	setup(); npacks = 3; start();

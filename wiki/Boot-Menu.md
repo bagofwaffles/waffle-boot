@@ -184,8 +184,8 @@ In Unfold a value is saved shortly after the last turn, and a new navigation sty
 Both are kept with the settings above and by the PSoC, which acts on them. At each start the unit reads the
 PSoC's copy and sets it again where it differs, and a change is sent at once. The item shows only once the
 PSoC has answered that read: a PSoC whose firmware does not keep them gets no item. While a long job runs
-(an install, a write, a format, an erase, an MTP session, a computer's file upload) Auto-off waits. A key a
-computer sends changes them for this start only.
+(an install, a write, a format, an erase, an MTP session, a computer's file upload) Auto-off waits; an upload
+with nothing sent for a minute no longer counts. A key a computer sends changes them for this start only.
 
 ## System
 
@@ -195,10 +195,10 @@ The fourth tab (M4 on a top page).
 
 | Item | What it does |
 | --- | --- |
-| Key test | Press every key and knob. **Shift + 8** leaves it |
+| Key test | Press every key and knob: each lights its box, and the picture's display counts them and gives the number of the last one pressed. **Shift + 8** leaves it |
 | Reset volume calibration | A hold: **Select** or a knob's click held 5 s. Resets the volume knob's calibration, then says `Volume calibration reset.`; **Back** returns to System |
 | Remove content packs | Shown when packs are installed. Hold **Select** or a knob's click on a pack for 5 s to remove it |
-| Format drive | Erases the whole internal drive. On its screen, hold **Select** or a knob's click on **Format drive** for 5 s. After the format the unit opens **Install Firmware** |
+| Format drive | Erases the whole internal drive, projects, sounds and packs with it, and the firmware has to be installed again after. On its screen, hold **Select** or a knob's click on **Format drive** for 5 s. After the format the unit opens **Install Firmware** |
 | Factory reset | Removes user data ([below](#factory-reset)) |
 
 ### Factory reset

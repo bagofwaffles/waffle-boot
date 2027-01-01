@@ -177,7 +177,7 @@ static void knob_draw(struct ui_view *v, struct uv_frame *f)
 		.x_text = X_TEXT, .x_icon = X_TEXT, .x_label = v->digits ? X_DIGITS : X_TEXT,
 		.x_status = 276, .xr = XR, .xe = XE,
 		.kv = { X_TEXT, X_TEXT + 128, XE, XE },
-		.bar = 475, .head = UI_FACE_BODY_BOLD, .wrap = true, .solid = true,
+		.bar = 475, .head = UI_FACE_BODY_BOLD, .solid = true,
 		.unlit = v->rail, .item = knob_item,
 	};
 

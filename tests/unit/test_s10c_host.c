@@ -732,6 +732,23 @@ static void test_progress_texts(void)
 	}
 }
 
+/* S-10c.081: a request whose command byte has bit 7 set, which no SysEx
+ * message may hold: the reply to it is one all the same. */
+static void test_te_reply_7_bit(void)
+{
+	static const uint8_t asked[] = { 0xF0, 0x00, 0x20, 0x76, 0x21, 0x40, 0x60, 0x05, 0xC5, 0xF7 };
+	struct s10c_te_req req;
+	uint8_t msg[64];
+	size_t n;
+
+	s10c_te_parse(asked, sizeof asked, &req);
+	CHECK(req.cmd == 0xC5u, "no known command");
+	n = s10c_te_reply_build(&wb_device_opxy, &req, 1, NULL, 0, msg);
+	CHECK(n >= 10u && msg[0] == 0xF0u && msg[n - 1u] == 0xF7u, "a message");
+	for (size_t i = 1; i + 1u < n; i++)
+		CHECK(msg[i] < 0x80u, "byte %zu is 0x%02x", i, msg[i]);
+}
+
 /* S-10c.104 labels; S-10c.033 the CDC write timeout; S-10c.032 */
 static void test_labels_and_cdc(void)
 {
@@ -1467,6 +1484,7 @@ int main(void)
 	test_setmeta();
 	test_info();
 	test_progress_texts();
+	test_te_reply_7_bit();
 	test_labels_and_cdc();
 	test_error_texts();
 	test_finish();

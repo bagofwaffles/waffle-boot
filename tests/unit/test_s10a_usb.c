@@ -1216,6 +1216,26 @@ static void test_midi(void)
 	}
 }
 
+/* A transfer that ends inside an event packet (USB-MIDI 1.0 4: 32 bits
+ * each) loses that packet alone: what comes after it is read in step. */
+static void test_midi_part_packet(void)
+{
+	static const uint8_t cut[11] = { 0x04, 0xF0, 0x7E, 0x7F,
+					 0x07, 0x06, 0x01, 0xF7,
+					 0x04, 0xF0, 0x7E };
+	uint8_t buf[512];
+	unsigned i;
+
+	start(S10A_SET_MIDI, "", true);
+	CHECK(set_configuration(1));
+	for (i = 0; i < 3u; i++) {
+		CHECK(host_out(0x08, cut, sizeof(cut)));
+		s10a_usb_poll();
+		CHECK(host_in(0x87, buf, sizeof(buf)) ==
+		      s10a_usb_sysex_size(S10C_IDENTITY_REPLY_LEN));
+	}
+}
+
 /* --- S-10b on the MTP sets ----------------------------------------------- */
 
 /* The MTP function's bulk pair and interface: 0x89, 0x0A and 0 alone,
@@ -1816,6 +1836,7 @@ int main(void)
 	RUN(test_mtp_nested);
 	RUN(test_cdc);
 	RUN(test_midi);
+	RUN(test_midi_part_packet);
 	RUN(test_mtp);
 	return check_summary("test_s10a_usb");
 }

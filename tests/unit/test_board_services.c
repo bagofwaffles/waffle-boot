@@ -515,8 +515,22 @@ static void usb_irq(uint8_t irq, uint16_t tx, uint16_t rx)
 	dcd_int_handler(0);
 }
 
-/* A bus reset at high speed, then SET_CONFIGURATION(1) and its status
- * stage, each serviced by the device stack. */
+/* A control request with no data stage and its status stage, each serviced
+ * by the device stack. */
+static void usb_request(const uint8_t setup_bytes[8])
+{
+	fake_mmr_queue_read(USB0_EP0_CSR, USB_CSR0_RXPKTRDY);
+	fake_mmr_queue_read(USB0_EP0_CNT, 8u);
+	fake_mmr_queue_read(USB0_FIFO(0), le32(setup_bytes));
+	fake_mmr_queue_read(USB0_FIFO(0), le32(setup_bytes + 4));
+	usb_irq(0, 1u, 0);
+	wb_usb_task();
+	fake_mmr_queue_read(USB0_EP0_CSR, 0);
+	usb_irq(0, 1u, 0);
+	wb_usb_task();
+}
+
+/* A bus reset at high speed, then SET_CONFIGURATION(1). */
 static void usb_configure(void)
 {
 	static const uint8_t set_config[8] = { 0x00, 9, 1, 0, 0, 0, 0, 0 };
@@ -525,15 +539,7 @@ static void usb_configure(void)
 		     USB_POWER_SOFTCONN);
 	usb_irq(USB_IRQ_RSTBABBLE, 0, 0);
 	wb_usb_task();
-	fake_mmr_queue_read(USB0_EP0_CSR, USB_CSR0_RXPKTRDY);
-	fake_mmr_queue_read(USB0_EP0_CNT, 8u);
-	fake_mmr_queue_read(USB0_FIFO(0), le32(set_config));
-	fake_mmr_queue_read(USB0_FIFO(0), le32(set_config + 4));
-	usb_irq(0, 1u, 0);
-	wb_usb_task();
-	fake_mmr_queue_read(USB0_EP0_CSR, 0);
-	usb_irq(0, 1u, 0);
-	wb_usb_task();
+	usb_request(set_config);
 	fake_mmr_clear_log();
 }
 
@@ -645,6 +651,149 @@ static void test_midi_send_waits(void)
 	CHECK(s10a_usb_midi_room() == 1024u);
 	opxy_usb_poll(&m);
 	CHECK(fake_mmr_get(USB0_EP_TXCSR(MIDI_IN_EP)) & USB_TXCSR_TXPKTRDY);
+	fake_core_set_cycle_hook(NULL, NULL);
+	opxy_usb_stop();
+}
+
+/* A host that takes an IN endpoint's packets, from the cycle reads on, and
+ * keeps their bytes. */
+static unsigned taken_ep;
+static uint8_t taken[8192];
+static size_t taken_n;
+
+static void taking_host(void *ctx)
+{
+	const struct fake_mmr_access *log = fake_mmr_log();
+	size_t i;
+
+	(void)ctx;
+	for (i = 0; i < fake_mmr_count(); i++) {
+		unsigned k;
+
+		if (log[i].op != FAKE_MMR_WRITE || log[i].addr != USB0_FIFO(taken_ep))
+			continue;
+		for (k = 0; k < log[i].width / 8u && taken_n < sizeof(taken); k++)
+			taken[taken_n++] = (uint8_t)(log[i].value >> (8u * k));
+	}
+	fake_mmr_clear_log();
+	if (!host_reading ||
+	    !(fake_mmr_get(USB0_EP_TXCSR(taken_ep)) & USB_TXCSR_TXPKTRDY))
+		return;
+	fake_mmr_set(USB0_EP_TXCSR(taken_ep), 0);
+	host_packets++;
+	usb_irq(0, (uint16_t)(1u << taken_ep), 0);
+}
+
+static unsigned taken_count(const char *what, size_t n)
+{
+	unsigned found = 0;
+	size_t i;
+
+	for (i = 0; i + n <= taken_n; i++)
+		if (memcmp(taken + i, what, n) == 0)
+			found++;
+	return found;
+}
+
+/* Everything queued taken. */
+static void host_takes_all(void)
+{
+	unsigned i;
+
+	host_reading = true;
+	for (i = 0; i < 200u; i++) {
+		(void)wb_time_ms(&m.hw.time);
+		wb_usb_task();
+		s10a_usb_poll();
+	}
+	host_reading = false;
+}
+
+/*
+ * S-10c.033: a host link's reply and a developer request's wait for the
+ * host as every other frame does: none is lost for a full queue, here to
+ * requests sent one after the other before any reply is read.
+ */
+static void test_host_link_send_waits(void)
+{
+	static const uint8_t dtr[8] = { 0x21, 0x22, 1, 0, 2, 0, 0, 0 };
+	static const uint8_t noise[200] = { 0 };
+	struct s06_frame f;
+	unsigned i;
+	uint64_t t0;
+
+	/* USB MIDI: a 1 KiB queue */
+	usb_setup();
+	m.sv.provisioned = true;
+	m.sv.menu.host_link = true;
+	opxy_hostlink_start(&m);
+	opxy_usb_select(&m, S10A_STATE_MAIN);
+	usb_configure();
+	CHECK(s10a_usb_midi_open());
+	memset(&f, 0, sizeof(f));
+	f.route = s06_route(S06_ADDR_HOST, S06_ADDR_MASTER);
+	f.id = HL_FRAME_ID;
+	f.len = 3u;
+	f.payload[0] = HL_HELLO;
+	f.payload[2] = HL_VERSION;
+	fake_core_set_cycle_step(40000u);	/* 0.1 ms a read */
+	taken_ep = MIDI_IN_EP;
+	taken_n = 0;
+	host_reading = true;
+	fake_core_set_cycle_hook(taking_host, NULL);
+	for (i = 0; i < 12u; i++)
+		CHECK(opxy_hostlink_frame(&m, S06_LINK_MIDI, &f));
+	host_takes_all();
+	/* the carrier's head, 00 20 76 21 66, in its event packets */
+	CHECK(taken_count("\x04\xF0\x00\x20\x04\x76\x21\x66", 8) == 12u);
+
+	/* a host that reads nothing: given up after the time it has */
+	while (s10a_usb_midi_room() >= 600u)
+		s10a_usb_send_sysex(NULL, noise, sizeof(noise));
+	while (s10a_usb_midi_room() >= 100u)
+		s10a_usb_send_sysex(NULL, noise, 60u);
+	t0 = wb_time_ms(&m.hw.time);
+	CHECK(opxy_hostlink_frame(&m, S06_LINK_MIDI, &f));
+	CHECK(wb_time_ms(&m.hw.time) - t0 >= 110u);
+	/* a job's progress is not worth that wait */
+	m.sv.hl.job.state = HL_J_RUNNING;
+	t0 = wb_time_ms(&m.hw.time);
+	for (i = 1; i <= 100u; i++)
+		opxy_hostlink_progress(&m, i, 100u, "installing");
+	CHECK(wb_time_ms(&m.hw.time) - t0 < 110u);
+	m.sv.hl.job.state = 0;
+	fake_core_set_cycle_hook(NULL, NULL);
+	opxy_usb_stop();
+
+	/* the serial port: 2 KiB, the host link's and the developer's */
+	usb_setup();
+	m.sv.provisioned = true;
+	m.sv.menu.host_link = true;
+	m.sv.menu.dev_mode = true;
+	opxy_hostlink_start(&m);
+	opxy_usb_select(&m, S10A_STATE_MAIN);
+	usb_configure();
+	usb_request(dtr);
+	CHECK(s10a_usb_cdc_open(NULL));
+	fake_core_set_cycle_step(40000u);
+	taken_ep = S10A_EP_CDC_IN & 0x7Fu;
+	taken_n = 0;
+	host_reading = true;
+	fake_core_set_cycle_hook(taking_host, NULL);
+	for (i = 0; i < 30u; i++)
+		CHECK(opxy_hostlink_frame(&m, S06_LINK_CDC, &f));
+	host_takes_all();
+	CHECK(taken_count("WBHL", 4) == 30u);
+	taken_n = 0;
+	f.id = OPXY_DEV_REQ_ID;
+	f.len = 1u;
+	f.payload[0] = OPXY_DEV_PING;
+	host_reading = true;
+	while (s10a_usb_cdc_room() >= 8u)
+		(void)s10a_usb_cdc_write(noise, 8u);
+	CHECK(opxy_dev_host(&m, &f));
+	host_takes_all();
+	CHECK(taken_count("1VED", 4) == 1u);
 	fake_core_set_cycle_hook(NULL, NULL);
 	opxy_usb_stop();
 }
@@ -2760,12 +2909,12 @@ static void test_install_nordic_state(void)
 	(void)s08_poll(&m.nordic);
 	CHECK(nordic_sent(0x0Du, 0xEEu, seq));
 
-	/* between steps: with no slave the content step finds nothing, and
-	 * the greeting that waited is answered before it */
+	/* between steps: with no slave the content step fails, and the
+	 * greeting that waited is answered before it */
 	nordic_quiet();
 	nordic_greets(0xBBu);
 	seq = l->seq;
-	CHECK(run.step(run.ctx, S11_STEP_CONTENT) == S11_NOT_FOUND);
+	CHECK(run.step(run.ctx, S11_STEP_CONTENT) == S11_FAILURE);
 	CHECK(nordic_sent(0x0Du, 0xEEu, seq));
 	CHECK(l->seq == (uint8_t)(seq + 1u));
 
@@ -3317,6 +3466,7 @@ int main(void)
 	test_midi_carrier_to_host();
 	test_cdc_closed_drops();
 	test_midi_send_waits();
+	test_host_link_send_waits();
 	test_held_screen();
 	test_view_show();
 	test_view_digits();

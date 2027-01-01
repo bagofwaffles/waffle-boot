@@ -11,6 +11,7 @@ Python 3, standard library only.
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -138,6 +139,34 @@ class Pin(unittest.TestCase):
         self.assertEqual(self.kept(), other)
         self.version(26)
         self.assertEqual(self.run_pin('--write')[0], 0)
+        self.assertEqual(self.run_pin()[0], 0)
+
+    def test_the_committed_line_counts(self):
+        """A pin edited, or written after the file was deleted, is another front under the version of
+        the one committed last."""
+        def git(*args):
+            subprocess.run(['git', '-C', self.dir.name, '-c', 'user.name=t', '-c', 'user.email=none']
+                           + list(args), check=True, stdout=subprocess.DEVNULL)
+        git('init', '-q')
+        with open(self.pin, 'w', encoding='ascii') as f:
+            f.write('%s 96 v25\n' % ('ab' * 32))
+        git('add', '-A')
+        git('commit', '-q', '-m', 'a front')
+        os.remove(self.pin)
+        rc, text = self.run_pin('--write')
+        self.assertEqual(rc, 1)
+        self.assertIn('v25 names another front already', text)
+        self.assertFalse(os.path.exists(self.pin))
+        # the line this front gives, put in by hand
+        with open(self.pin, 'w', encoding='ascii') as f:
+            f.write('%s %d v25\n' % (mkldr.front_pin(front([])).hex(), 0x30 + 8 + 0x20))
+        rc, text = self.run_pin()
+        self.assertEqual(rc, 1)
+        self.assertIn('v25 names another front already', text)
+        self.version(26)
+        self.assertEqual(self.run_pin('--write')[0], 0)
+        self.assertEqual(self.run_pin()[0], 0)
+        git('commit', '-q', '-a', '-m', 'another front')
         self.assertEqual(self.run_pin()[0], 0)
 
     def test_line_without_a_version(self):

@@ -55,6 +55,7 @@ static struct {
 	/* Failure injection: reads of fail_path fail from fail_at on. */
 	const char *fail_path;
 	uint32_t fail_at;
+	unsigned reads;		/* of a file's bytes */
 	unsigned battery;
 	uint32_t clock;
 	unsigned lists;
@@ -202,6 +203,8 @@ static long vol_read(void *ctx, const char *path, uint32_t offset,
 	(void)ctx;
 	if (!f || f->kind)
 		return -1;
+	if (n)
+		vol.reads++;
 	if (vol.fail_path && strcmp(path, vol.fail_path) == 0 &&
 	    offset + n >= vol.fail_at)
 		return -1;
@@ -1293,6 +1296,30 @@ static void test_host_data(void)
 	}
 }
 
+/* S-10b.050, S-10b.051: each read of the volume opens the file again, so a
+ * file is read in whole chunks, aligned after a partial read's first. */
+static void test_read_chunks(void)
+{
+	static const uint32_t mps[2] = { 512, 64 };
+	uint32_t p[3] = { 0, 1000, 20000 };
+	struct reply r;
+	size_t s;
+
+	for (s = 0; s < 2; s++) {
+		engine(V_VOL_SIZES, MAX_OBJECTS, mps[s]);
+		open_session();
+		p[0] = handle_of("/s1048576.bin");
+		vol.reads = 0;
+		txn(0x1009, p, 1, NULL, 0, 0, &r);
+		CHECK(r.code == S10B_OK && r.len == (1u << 20));
+		CHECK(vol.reads == (1u << 20) / 4096u);
+		vol.reads = 0;
+		txn(0x101B, p, 3, NULL, 0, 0, &r);
+		CHECK(r.code == S10B_OK && r.len == 20000u && r.params[0] == 20000u);
+		CHECK(vol.reads == 6u);		/* 1000 to 21000 */
+	}
+}
+
 /* S-10b.050, S-10b.051: read failures. */
 static void test_read_failures(void)
 {
@@ -1324,18 +1351,15 @@ static void test_read_failures(void)
 		txn(0x1009, p, 1, NULL, 0, 0, &r);
 		CHECK(r.code == S10B_INCOMPLETE_TRANSFER && r.short_end);
 		/* A failure where the bytes sent end on a full packet: a
-		 * zero-length packet ends the phase. Reads are of
-		 * S10B_STAGE_MAX bytes; find one that ends on a packet. */
-		{
-			uint32_t k = 1;
-
-			while ((12u + k * S10B_STAGE_MAX) % mps[s] != 0)
-				k++;
-			vol.fail_at = (k + 1u) * S10B_STAGE_MAX;
-			txn(0x1009, p, 1, NULL, 0, 0, &r);
-			CHECK(r.code == S10B_INCOMPLETE_TRANSFER && r.short_end &&
-			      r.zlp && r.len == k * S10B_STAGE_MAX);
-		}
+		 * zero-length packet ends the phase. The first read from
+		 * offset 12 takes what fills whole packets with the header. */
+		p[1] = S10B_CONTAINER_HEADER;
+		p[2] = S10B_ALL;
+		vol.fail_at = 2u * S10B_READ_CHUNK;
+		txn(0x101B, p, 3, NULL, 0, 0, &r);
+		CHECK(r.code == S10B_INCOMPLETE_TRANSFER && r.short_end &&
+		      r.zlp && r.len == S10B_READ_CHUNK - S10B_CONTAINER_HEADER);
+		p[1] = 0;
 		p[2] = S10B_ALL;
 		txn(0x101B, p, 3, NULL, 0, 0, &r);
 		CHECK(r.code == S10B_INCOMPLETE_TRANSFER && r.n == 0);
@@ -1848,6 +1872,7 @@ int main(void)
 	RUN(test_zlp);
 	RUN(test_out_of_place);
 	RUN(test_host_data);
+	RUN(test_read_chunks);
 	RUN(test_read_failures);
 	RUN(test_cancel_and_reset);
 	RUN(test_table_full);

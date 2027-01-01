@@ -556,8 +556,8 @@ outside the drive can be reached, and the bootloader's own files on it (`os.ldr`
 - A register that a read changes is not read: a receive FIFO (SPI, UART, USB, the MSI controller's) or an
   interrupt status that clears (USB, RTC). `rd` and `dev-srd` then answer `0xDEADBEEF`, as for an address
   outside the image and the registers.
-- A file request while the slave is not answering fails with status 3 (`the slave is not answering`), not
-  1 (refused volume): restart the unit.
+- A file request, `dev-srd` or `dev-swr` while the slave is not answering fails with status 3 (`the slave is
+  not answering`), not 1 (refused): restart the unit.
 - `continue-os` refuses during an install or OS write, and before the boot menu is up.
 - `dev-key` cannot answer an install's list of parts or the approval screen, which read the unit's own
   keys. A key a computer sends never starts the factory reset, the volume calibration's reset, an OS

@@ -1771,10 +1771,17 @@ static void draw_format(struct s15_menu *m, bool armed, bool offer)
 		sline(m, S15_ST_WARN, s15_drive_lost);
 	else if (m->refused)
 		sline(m, S15_ST_WARN, s15_format_unreadable);
+	if (armed || offer) {
+		sline(m, S15_ST_HEAD, "Erase the whole internal drive?");
+		sline(m, S15_ST_DIM, "Projects, sounds and packs are lost.");
+		sline(m, S15_ST_DIM, "The firmware has to be installed again after.");
+		if (!slave_lost(m) && !m->refused)
+			blank(m);	/* a warning takes its row */
+	}
 	if (armed)
 		held_item(m, 1u, "Format drive");
 	else
-		sline(m, S15_ST_ITEM, "1 Format drive\tErases all: reinstall after");
+		sline(m, S15_ST_ITEM, "1 Format drive");
 	if (!armed && offer)
 		sline(m, S15_ST_DIM, s15_hold_line);
 	blank(m);
@@ -2405,7 +2412,8 @@ static void draw_approve(struct s15_menu *m, bool armed)
 	enter(m, S15_SCR_APPROVE, "Host Link");
 	blank(m);
 	sline(m, S15_ST_HEAD, "Allow this computer?");
-	sline(m, S15_ST_DIM, "Files, installs, restarts. Until restart.");
+	sline(m, S15_ST_DIM, "It can read and change files, install and restart.");
+	sline(m, S15_ST_DIM, "Allowed until the unit restarts.");
 	blank(m);
 	named_item(m, 1u, "Allow", armed);
 	sline(m, S15_ST_BACK, "8 Cancel");
@@ -3023,10 +3031,30 @@ void s15_up_canceled(struct s15_menu *m)
 	ended(m);
 }
 
+static bool is_line(const char *s, size_t n, const char *line)
+{
+	return n == wb_strlen(line) && wb_equal((const uint8_t *)s, (const uint8_t *)line, n);
+}
+
+/* The lines that were true only while the run lasted, taken out. */
+static void run_over(struct s15_menu *m)
+{
+	for (unsigned i = m->con.count; i-- > 0u;) {
+		size_t n;
+		const char *s = s15_console_row(&m->con, i, &n);
+
+		if (is_line(s, n, s15_keep_power) || is_line(s, n, s15_may_go_dark))
+			s15_console_drop(&m->con, i);
+	}
+}
+
 /* S-15.115 */
 void s15_up_run_end(struct s15_menu *m, enum s15_outcome o,
 		    unsigned skipped)
 {
+	/* outside reason 40, whose unit restarts by itself after a run done */
+	if (o != S15_OUT_DONE || m->boot->reason != 40u)
+		run_over(m);
 	/* a completed run (S-11.060), outside reason 40, offers the restart */
 	m->restart_ok = o != S15_OUT_FAILED && m->boot->reason != 40u;
 	outcome(m, o, skipped, m->content_only, m->restart_ok);

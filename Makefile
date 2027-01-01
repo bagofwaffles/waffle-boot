@@ -359,7 +359,7 @@ $(HOST_TESTS): | $(VEC_HEADERS)
 
 check: $(TESTS:tests/unit/%.c=check/%) check/image_tools check/codegen check/stack check/front_image check/layering check/mtpcp \
 	check/testos_mon check/hostlink check/wbrecover check/web check/bump_version check/generated check/leak \
-	check/wiki_links check/ui_version check/wblogo
+	check/wiki_links check/ui_version check/wblogo check/regen
 
 # The screenshots in docs/ui/ are drawn at this tree's version (tools/ui_shots.py
 # --check): after make bump-version, redraw them (wiki/Screen-Style-Guide.md).
@@ -443,6 +443,11 @@ check/bump_version:
 # its --check runs in tools/conformance.sh).
 regen:
 	$(PYTHON) -I -B tools/regen.py
+
+# The order tools/regen.py runs the generators in.
+.PHONY: check/regen
+check/regen:
+	$(PYTHON) -I -B tests/tools/test_regen.py
 
 # After a change to a screen's wording, look or keys: the tests' S-15 header
 # rebuilt from tests/vectors/s15/ui/ (nothing to commit), then docs/ui/

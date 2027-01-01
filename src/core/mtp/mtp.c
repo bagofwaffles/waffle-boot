@@ -1867,17 +1867,20 @@ static bool produce(struct s10b *m)
 		return true;
 	case S10B_SRC_FILE: {
 		const struct s10b_volume_ops *v = m->cfg.vol;
+		/* each read opens the file again: whole chunks, aligned */
+		const uint32_t most = S10B_READ_CHUNK - m->file_off % S10B_READ_CHUNK;
 		uint32_t n = m->file_end - m->file_off;
 		long got;
 
 		if (n == 0)
 			return false;
-		if (n > S10B_STAGE_MAX)
-			n = S10B_STAGE_MAX;
+		if (n > most)
+			n = most;
 		/* m->path still holds the file's P. */
-		got = v->read(v->ctx, m->path, m->file_off, m->stage, n);
+		got = v->read(v->ctx, m->path, m->file_off, m->w_buf, n);
 		if (got <= 0 || (unsigned long)got > n)
 			return false;
+		m->st = m->w_buf;
 		m->file_off += (uint32_t)got;
 		m->st_len = (size_t)got;
 		return true;
@@ -1963,6 +1966,8 @@ size_t s10b_rx_size(const struct s10b *m)
 	/* No further than the container's end: the next one is not part of
 	 * this transfer even when this one ends on a full packet. */
 	left = m->rx_total - m->rx_got;
+	if (left > RX_ARM_MAX)		/* rounded up, a length near 2^32 would wrap */
+		return RX_ARM_MAX;
 	n = (left + m->mps - 1u) / m->mps * m->mps;
 	return n < RX_ARM_MAX ? n : RX_ARM_MAX;
 }

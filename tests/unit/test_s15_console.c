@@ -431,8 +431,18 @@ static bool all_black(void)
 	return true;
 }
 
-/* Every recorded text lies in the title bar, a body row or the status
- * bar's text row, and nothing overlaps a bar. */
+/* A picture's own place for text, or NULL. */
+static const struct s15_rect *picture;
+
+static bool in_picture(unsigned x, unsigned y, size_t n)
+{
+	return picture != NULL && x >= picture->x && y >= picture->y &&
+	       x + n * geom.glyph_w <= (unsigned)picture->x + picture->w &&
+	       y + geom.glyph_h <= (unsigned)picture->y + picture->h;
+}
+
+/* Every recorded text lies in the title bar, a body row, the status bar's
+ * text row or the picture's place, and nothing overlaps a bar. */
 static void texts_placed(const char *what)
 {
 	for (size_t i = 0; i < n_texts; i++) {
@@ -442,6 +452,8 @@ static void texts_placed(const char *what)
 		bool body = y >= geom.top && (y - geom.top) % geom.pitch == 0u &&
 			    (y - geom.top) / geom.pitch < S15_ROWS;
 
+		if (in_picture(texts[i].x, y, strlen(texts[i].s)))
+			continue;
 		CHECK(title || status || body, "%s: text '%s' at y %u", what,
 		      texts[i].s, y);
 		if (body)
@@ -1096,20 +1108,75 @@ static void test_keytest(void)
 	CHECK(!s15_keytest_event(&kt, 200, true), "unknown key ignored");
 }
 
-/* S-15.062: 72 boxes, not overlapping each other, the two lines or
+/* What the picture's display says: the keys tested, and the last one down,
+ * tested or not. */
+static void test_keytest_says(void)
+{
+	struct s15_keytest kt;
+	struct s15_buf b[2];
+
+	s15_keytest_start(&kt, &wb_device_op1f);
+	s15_keytest_says(&kt, b);
+	CHECK(strcmp(b[0].s, "0 of 58") == 0 && b[1].n == 0u, "before a key");
+	(void)s15_keytest_event(&kt, 0x2Cu, true);
+	s15_keytest_says(&kt, b);
+	CHECK(strcmp(b[0].s, "0 of 58") == 0 && strcmp(b[1].s, "Key 0x2C") == 0, "a key down");
+	(void)s15_keytest_event(&kt, 0x2Cu, false);
+	(void)s15_keytest_event(&kt, 0x3Au, true);	/* no key of this device */
+	s15_keytest_says(&kt, b);
+	CHECK(strcmp(b[0].s, "1 of 58") == 0 && strcmp(b[1].s, "Key 0x2C") == 0, "tested");
+}
+
+/* A row taken out: the ones after it move up, and a full console that had
+ * pushed rows off the top has room again. */
+static void test_drop(void)
+{
+	static struct s15_console c;
+	char t[8];
+	size_t n;
+	uint32_t was;
+
+	s15_console_init(&c, NULL);
+	for (unsigned i = 0; i < S15_ROWS + 3u; i++) {
+		snprintf(t, sizeof t, "row %u", i);
+		s15_console_add(&c, i % 2u == 0u ? S15_ST_WARN : S15_ST_TEXT, t);
+	}
+	was = c.changes;
+	s15_console_drop(&c, S15_ROWS);
+	CHECK(c.count == S15_ROWS && c.changes == was, "nothing past the last");
+	s15_console_drop(&c, 1);		/* "row 4" */
+	CHECK(c.count == S15_ROWS - 1u && c.changes != was, "one row less");
+	for (unsigned i = 0; i < c.count; i++) {
+		const unsigned k = i == 0u ? 3u : i + 4u;
+
+		snprintf(t, sizeof t, "row %u", k);
+		CHECK(memcmp(s15_console_row(&c, i, &n), t, strlen(t)) == 0 && n == strlen(t) &&
+		      s15_console_row_style(&c, i) == (k % 2u == 0u ? S15_ST_WARN : S15_ST_TEXT),
+		      "row %u is \"%s\"", i, t);
+	}
+	s15_console_drop(&c, c.count - 1u);
+	s15_console_add(&c, S15_ST_TEXT, "new");
+	CHECK(memcmp(s15_console_row(&c, c.count - 1u, &n), "new", 3) == 0 && n == 3u &&
+	      memcmp(s15_console_row(&c, c.count - 2u, &n), "row 10", 6) == 0 && n == 6u,
+	      "then a new last row");
+}
+
+/* S-15.062: a box for each of the device's keys, not overlapping each other, the two lines or
  * either bar, between the bars' edges; the frame shows them, its lines
  * in their styles and its bars. */
-static void test_boxes(void)
+static void test_boxes(const struct wb_device *dev)
 {
-	struct s15_rect r[S15_NKEYS];
+	const unsigned n = dev->keys.count;
+	struct s15_rect r[S15_NKEYS], at;
 	struct s15_keytest kt;
 	struct s15_frame f = { "Key Test", "1.0.0", 0, 0, true, false, false, NULL };
+	char says[16];
 	unsigned i, j;
 	uint32_t lines_end = s15_row_y(&geom, S15_KEYTEST_LINES - 1u) +
 			     geom.glyph_h;
 
-	for (i = 0; i < S15_NKEYS; i++) {
-		CHECK(s15_keytest_box(&geom, i, &r[i]), "box %u", i);
+	for (i = 0; i < n; i++) {
+		CHECK(s15_keytest_box(dev, &geom, i, &r[i]), "box %u", i);
 		CHECK(r[i].x >= geom.edge &&
 		      r[i].x + r[i].w <= geom.width - geom.edge &&
 		      r[i].y >= lines_end && r[i].y >= geom.bar_h &&
@@ -1118,25 +1185,31 @@ static void test_boxes(void)
 		      "S-15.062 box %u placed (%u,%u %ux%u)", i, r[i].x, r[i].y,
 		      r[i].w, r[i].h);
 	}
-	for (i = 0; i < S15_NKEYS; i++)
-		for (j = i + 1; j < S15_NKEYS; j++)
+	for (i = 0; i < n; i++)
+		for (j = i + 1; j < n; j++)
 			CHECK(r[i].x + r[i].w <= r[j].x || r[j].x + r[j].w <= r[i].x ||
 			      r[i].y + r[i].h <= r[j].y || r[j].y + r[j].h <= r[i].y,
 			      "S-15.062 boxes %u and %u overlap", i, j);
-	CHECK(!s15_keytest_box(&geom, S15_NKEYS, &r[0]), "no 73rd box");
+	CHECK(!s15_keytest_box(dev, &geom, n, &r[0]), "no box past the last key");
+	CHECK(s15_keytest_display(&geom, &at), "the display in the picture");
+	for (i = 0; i < n; i++)
+		CHECK(s15_keytest_box(dev, &geom, i, &r[i]) &&
+		      (r[i].x + r[i].w <= at.x || at.x + at.w <= r[i].x ||
+		       r[i].y + r[i].h <= at.y || at.y + at.h <= r[i].y),
+		      "box %u over the display", i);
 	{
 		struct s15_geometry g = geom;
 
 		g.status_y = (uint16_t)(s15_row_y(&geom, S15_KEYTEST_LINES) + 10u);
-		CHECK(!s15_keytest_box(&g, 0, &r[0]), "no room for boxes");
-		CHECK(s15_keytest_box(&geom, 0, &r[0]), "box 0 again");
+		CHECK(!s15_keytest_box(dev, &g, 0, &r[0]), "no room for boxes");
+		CHECK(s15_keytest_box(dev, &geom, 0, &r[0]), "box 0 again");
 	}
 
 	CHECK(strcmp(s15_keytest_lines[0],
 		     "Press each key and knob.") == 0 &&
 	      strcmp(s15_keytest_lines[1], "`Shift` + `8`   Back to System") == 0,
 	      "S-15.062 the key test's lines");
-	s15_keytest_start(&kt, &wb_device_opxy);
+	s15_keytest_start(&kt, dev);
 	(void)s15_keytest_event(&kt, 5, true);
 	reset_frame();
 	s15_render_keytest(&kt, &geom, &draw, &f);
@@ -1154,10 +1227,18 @@ static void test_boxes(void)
 	      fb[r[5].y + 1][r[5].x + 1] == s15_keytest_fill(S15_KT_DOWN) &&
 	      fb[r[6].y][r[6].x] == S15_KT_UNTESTED,
 	      "box outline and fill in the frame");
+	snprintf(says, sizeof says, "0 of %u", n);
+	CHECK(drawn(at.x + (at.w - (unsigned)strlen(says) * geom.glyph_w) / 2u,
+		    at.y + (at.h - 2u * geom.glyph_h) / 2u, says, S15_TEXT, S15_BLACK) &&
+	      drawn(at.x + (at.w - 8u * geom.glyph_w) / 2u,
+		    at.y + (at.h - 2u * geom.glyph_h) / 2u + geom.glyph_h, "Key 0x05", S15_DIM,
+		    S15_BLACK), "the count and the last key on the picture's display");
 	CHECK(box_is(0, 0, S15_TEXT_W(&geom), geom.bar_h, S15_RED) &&
 	      fb[geom.status_y][0] == S15_STATUS_BG,
 	      "the bars drawn with the boxes");
+	picture = &at;
 	texts_placed("key test");
+	picture = NULL;
 }
 
 /* S-15.132: the hand-over frame, the logo alone, against its digest and
@@ -1222,7 +1303,10 @@ int main(void)
 	test_render_row();
 	test_frames();
 	test_keytest();
-	test_boxes();
+	test_keytest_says();
+	test_boxes(&wb_device_opxy);
+	test_boxes(&wb_device_op1f);
+	test_drop();
 	test_handover();
 	return check_done("test_s15_console");
 }

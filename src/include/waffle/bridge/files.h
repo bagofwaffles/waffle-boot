@@ -70,6 +70,11 @@ struct s09_files {
 	 * when anything is removed, renamed or mounted. */
 	char made[S09_FILES_PATH_MAX];
 	size_t made_len;
+	/* The directory s09_files_entry() or s09_files_pack_dir() left open. */
+	uint32_t walk_h;		/* its handle, 0: none */
+	bool walk_dirs;			/* counting directories alone */
+	size_t walk_next;		/* the index it gives next */
+	char walk[S09_FILES_PATH_MAX];
 	/* S-09.075: the rung a staging file's open brings the link back up
 	 * to after a fall-back; 0: never asked for one. */
 	uint8_t link;
@@ -124,13 +129,20 @@ int32_t s09_files_rmdir(struct s09_files *f, const char *path);
 int32_t s09_files_rename(struct s09_files *f, const char *from, const char *to);
 
 /*
- * Entry `index` of a directory, "." and ".." left out, by opening it
- * afresh (0x2E, 0x2F, 0x30). False past the last entry or on failure;
- * name holds cap bytes, NUL included (a longer name is a failure). *type is
- * the dirent's type (4 directory, 8 file, 10 symbolic link).
+ * Entry `index` of a directory, "." and ".." left out (0x2E, 0x2F, 0x30).
+ * False past the last entry or on failure (f->err); name holds cap bytes,
+ * NUL included (a longer name is a failure). *type is the dirent's type
+ * (4 directory, 8 file, 10 symbolic link). The directory stays open after an
+ * entry, so the next index up is one request; its end, a failure and any
+ * other request made through f but a stat close it, and the next call then
+ * opens it afresh.
  */
 bool s09_files_entry(struct s09_files *f, const char *dir, size_t index,
 		     char *name, size_t cap, uint8_t *type);
+/* The directory left open so, closed; f->err is kept. For who sends requests
+ * to the volume past f: a mount restored from a checkpoint stays read only
+ * while anything on it is open (S-12.062). */
+void s09_files_walk_end(struct s09_files *f);
 /*
  * Every entry of a directory, "." and ".." left out, in one opening of it:
  * each(ctx, name) for each until it returns false. False on a failure
@@ -180,7 +192,8 @@ bool s09_files_staging_mkdir(struct s09_files *f, const char *path);
  * close; false while another is open; */
 bool s09_files_staging_open(struct s09_files *f, const char *path);
 bool s09_files_staging_write(struct s09_files *f, const uint8_t *p, size_t n);
-/* false when nothing is open or the close fails. */
+/* false when nothing is open or the close fails; after a write that failed
+ * f->err stays that write's. */
 bool s09_files_staging_close(struct s09_files *f);
 /* S-11.062: replaces upgrade/progress.log with {step, 0}, for
  * struct s11_run_ops's record_write. */

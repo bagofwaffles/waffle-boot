@@ -108,6 +108,16 @@ static void cause_of(const char *before, unsigned a, unsigned b,
 	cause(t.s);
 }
 
+/* The slave, which serves the volume and the eMMC, is gone: then that is why
+ * a step's request to them failed. */
+static bool slave_gone(const struct opxy_master *m)
+{
+	if (!s09_files_slave_lost(&m->sv.files))
+		return false;
+	cause("DSP2 not answering");
+	return true;
+}
+
 static void show(struct opxy_master *m)
 {
 	opxy_menu_show(m);
@@ -561,13 +571,19 @@ static uint8_t *staged(struct opxy_master *m, enum s11_component c,
 	struct s09_stat st;
 	uint8_t *image;
 	enum s11_result r;
+	int32_t rc;
 
 	cur.refusal = S11_INTERNAL;
 	*len = 0;
 	memcpy(path, STAGE, sizeof(STAGE) - 1u);
 	strcpy(path + sizeof(STAGE) - 1u, s11_components[c].image);
-	if (s09_files_stat(f, path, &st) != 0 || st.size == 0u ||
-	    st.size > s11_components[c].limit) {
+	rc = s09_files_stat(f, path, &st);
+	if (rc != 0 && f->err != S09_ENOENT) {
+		if (!slave_gone(m))
+			cause("staged image: read error");
+		return NULL;
+	}
+	if (rc != 0 || st.size == 0u || st.size > s11_components[c].limit) {
 		cause("staged image not found");
 		return NULL;
 	}
@@ -579,7 +595,8 @@ static uint8_t *staged(struct opxy_master *m, enum s11_component c,
 	if (!s09_files_read_whole(f, path, image, st.size, len)) {
 		free(image);
 		*len = 0;
-		cause("staged image: read error");
+		if (!slave_gone(m))
+			cause("staged image: read error");
 		return NULL;
 	}
 	r = staged_check(m, c, image, *len);
@@ -604,7 +621,7 @@ static enum s11_result step_content(void *ctx)
 
 	s11_staged_scan(&m->sv.staging, &st);
 	r = s11_install_content(opxy_dev(m), &m->sv.staging, s11_staged_content_only(&st));
-	if (r == S11_FAILURE)
+	if (r == S11_FAILURE && !slave_gone(m))
 		cause("a file was not installed");	/* S-11.079 */
 	return r;
 }
@@ -635,7 +652,7 @@ static bool step_os_write(void *ctx)
 	}
 	if (w.result == S03_WRITE_REFUSED)
 		cause("OS image refused");		/* S-03.051 */
-	else if (w.result != S03_WRITE_OK)
+	else if (w.result != S03_WRITE_OK && !slave_gone(m))
 		cause_of("eMMC error, stage ", (unsigned)w.stage, 0u, "");
 	return w.result == S03_WRITE_OK;
 }
@@ -932,6 +949,10 @@ void opxy_install_begin(struct opxy_master *m, bool option, enum s11_sig sig,
 			bool forced, uint8_t selected)
 {
 	s11_staged_scan(&m->sv.staging, &cur.st);
+	/* What the extraction staged is present (S-11.034), also when a read of
+	 * the staging area failed: its step then says so, and is not left out. */
+	if (m->sv.extracted)
+		memcpy(cur.st.size, m->sv.extracted_sizes.size, sizeof(cur.st.size));
 	cur.env.staged = &cur.st;
 	cur.env.option = option;
 	cur.env.sig = sig;
@@ -1386,6 +1407,28 @@ static void usb_gap_log(struct opxy_master *m)
 	s14_log_text(&m->sv.log, S14_INFO, S14_NO_TAG, &t);
 }
 
+/* Why the staging area could not be written, when that is what refused the
+ * package: its reason, MEMBER, is a damaged member's too (S-11.031). */
+static void staging_log(struct opxy_master *m)
+{
+	const uint32_t err = m->sv.files.err;
+	struct s14_text t;
+
+	if (err == 0u)
+		return;
+	s14_text_init(&t);
+	s14_text_str(&t, "install: not unpacked: ");
+	if (s09_files_slave_lost(&m->sv.files)) {
+		s14_text_str(&t, "DSP2 not answering");
+	} else if (err == S09_ENOSPC) {
+		s14_text_str(&t, "the volume is full");
+	} else {
+		s14_text_str(&t, "volume error ");
+		s14_text_dec(&t, err);
+	}
+	s14_log_text(&m->sv.log, S14_ERROR, S14_NO_TAG, &t);
+}
+
 static void refused(struct s11_install_result *out, enum s11_reason r)
 {
 	out->reason = r;
@@ -1464,6 +1507,8 @@ static void install(struct opxy_master *m, const struct s11_package_ops *pkg,
 	r = s11_check_zip(&z, &sizes);
 	opxy_bridge_report(m);
 	if (r != S11_REASON_NONE) {
+		if (r == S11_REASON_MEMBER)
+			staging_log(m);
 		opxy_bridge_plain(m);	/* S-09.078: no run */
 		refused(out, r);
 		/* A refused extraction starts no run; its failed

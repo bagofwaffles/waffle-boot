@@ -227,6 +227,9 @@ void s15_header_line(struct s15_buf *out, enum s15_run_kind kind,
 	}
 }
 
+const char s15_keep_power[] = "Keep the power on";
+const char s15_may_go_dark[] = "The screen may go dark briefly";
+
 size_t s15_run_header(struct s15_buf out[S15_RUN_HEADER_MAX],
 		      enum s15_style style[S15_RUN_HEADER_MAX],
 		      enum s15_run_kind kind, const char *version,
@@ -248,10 +251,10 @@ size_t s15_run_header(struct s15_buf out[S15_RUN_HEADER_MAX],
 	}
 	style[n] = S15_ST_WARN;
 	s15_buf_init(&out[n]);
-	s15_buf_str(&out[n++], "Keep the power on");
+	s15_buf_str(&out[n++], s15_keep_power);
 	style[n] = S15_ST_DIM;
 	s15_buf_init(&out[n]);
-	s15_buf_str(&out[n++], "The screen may go dark briefly");
+	s15_buf_str(&out[n++], s15_may_go_dark);
 	return n;
 }
 

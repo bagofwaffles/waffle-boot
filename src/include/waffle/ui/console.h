@@ -123,6 +123,9 @@ void s15_console_set(struct s15_console *con, enum s15_style style,
 /* Replace shown row i and its style, not logged; nothing past the last. */
 void s15_console_put(struct s15_console *con, unsigned i, enum s15_style style,
 		     const char *text);
+/* Shown row i taken out, the rows after it up by one, not logged; nothing
+ * past the last. */
+void s15_console_drop(struct s15_console *con, unsigned i);
 /* Shown row i (0: top): its text, tabs and backquotes included. */
 const char *s15_console_row(const struct s15_console *con, unsigned i,
 			    size_t *len);

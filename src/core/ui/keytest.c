@@ -13,8 +13,8 @@ struct cell {
 	uint8_t col, row, w, h;
 };
 
-/* Each key's place, by key number (S-07.030). */
-static const struct cell cells[S15_NKEYS] = {
+/* The OP-XY's keys' places, by key number (S-07.030). */
+static const struct cell cells_xy[S15_NKEYS] = {
 	/* help, tempo */
 	{ 2, 1, 1, 1 }, { 3, 1, 1, 1 },
 	/* synth, drum, tape, mixer */
@@ -45,10 +45,41 @@ static const struct cell cells[S15_NKEYS] = {
 	{ 12, 3, 1, 1 }, { 13, 3, 1, 1 }, { 14, 3, 1, 1 }, { 15, 3, 1, 1 },
 };
 
-/* What is on the front but no key, drawn faintly: the speaker, the volume
- * knob and the display. */
+/* The OP-1F's: the keys whose control is known in their places (M1 to M4,
+ * the number keys, the knobs' clicks), the others, whose places are not
+ * recorded, under them in number order. */
+static const struct cell cells_1f[] = {
+	/* 0x00 to 0x05 */
+	{ 1, 3, 1, 1 }, { 2, 3, 1, 1 }, { 3, 3, 1, 1 }, { 4, 3, 1, 1 },
+	{ 5, 3, 1, 1 }, { 6, 3, 1, 1 },
+	/* M1 to M4 */
+	{ 4, 2, 1, 1 }, { 5, 2, 1, 1 }, { 6, 2, 1, 1 }, { 7, 2, 1, 1 },
+	/* 0x0A to 0x0F */
+	{ 7, 3, 1, 1 }, { 8, 3, 1, 1 }, { 9, 3, 1, 1 }, { 10, 3, 1, 1 },
+	{ 11, 3, 1, 1 }, { 12, 3, 1, 1 },
+	/* number keys 4 to 8 */
+	{ 11, 2, 1, 1 }, { 12, 2, 1, 1 }, { 13, 2, 1, 1 }, { 14, 2, 1, 1 },
+	{ 15, 2, 1, 1 },
+	/* 0x15 to 0x2C, shift 0x26 and com 0x2C among them */
+	{ 13, 3, 1, 1 }, { 14, 3, 1, 1 }, { 1, 4, 1, 1 }, { 2, 4, 1, 1 },
+	{ 3, 4, 1, 1 }, { 4, 4, 1, 1 }, { 5, 4, 1, 1 }, { 6, 4, 1, 1 },
+	{ 7, 4, 1, 1 }, { 8, 4, 1, 1 }, { 9, 4, 1, 1 }, { 10, 4, 1, 1 },
+	{ 11, 4, 1, 1 }, { 12, 4, 1, 1 }, { 13, 4, 1, 1 }, { 14, 4, 1, 1 },
+	{ 1, 5, 1, 1 }, { 2, 5, 1, 1 }, { 3, 5, 1, 1 }, { 4, 5, 1, 1 },
+	{ 5, 5, 1, 1 }, { 6, 5, 1, 1 }, { 7, 5, 1, 1 }, { 8, 5, 1, 1 },
+	/* number keys 1 to 3 */
+	{ 8, 2, 1, 1 }, { 9, 2, 1, 1 }, { 10, 2, 1, 1 },
+	/* 0x30 to 0x35 */
+	{ 9, 5, 1, 1 }, { 10, 5, 1, 1 }, { 11, 5, 1, 1 }, { 12, 5, 1, 1 },
+	{ 13, 5, 1, 1 }, { 14, 5, 1, 1 },
+	/* the knobs' clicks */
+	{ 8, 0, 2, 2 }, { 10, 0, 2, 2 }, { 12, 0, 2, 2 }, { 14, 0, 2, 2 },
+};
+
+/* What is on the front but no key, drawn faintly: the display, and on the
+ * OP-XY the speaker and the volume knob. */
 static const struct cell marks[] = {
-	{ 0, 0, 2, 2 }, { 2, 0, 2, 1 }, { 4, 0, 4, 2 },
+	{ 4, 0, 4, 2 }, { 0, 0, 2, 2 }, { 2, 0, 2, 1 },
 };
 
 /* S-15.062: a text line and a keys line. */
@@ -87,6 +118,7 @@ void s15_keytest_start(struct s15_keytest *kt, const struct wb_device *dev)
 		kt->down[i] = 0;
 	}
 	kt->lone = -1;
+	kt->last = -1;
 	kt->n_tested = 0;
 }
 
@@ -108,6 +140,7 @@ bool s15_keytest_event(struct s15_keytest *kt, unsigned key, bool down)
 		return ended(kt);
 	if (down) {
 		kt->lone = any_down(kt) ? -1 : (int)key;
+		kt->last = (int)key;
 		set_bit(kt->down, key, true);
 	} else {
 		set_bit(kt->down, key, false);
@@ -174,10 +207,36 @@ static bool place(const struct s15_geometry *g, const struct cell *c,
 	return true;
 }
 
-bool s15_keytest_box(const struct s15_geometry *g, unsigned key,
-		     struct s15_rect *r)
+bool s15_keytest_box(const struct wb_device *dev, const struct s15_geometry *g,
+		     unsigned key, struct s15_rect *r)
 {
-	return key < S15_NKEYS && place(g, &cells[key], r);
+	const bool xy = dev->id != WB_DEV_OP1F;
+	const unsigned n = xy ? S15_NKEYS : sizeof cells_1f / sizeof cells_1f[0];
+
+	return key < dev->keys.count && key < n &&
+	       place(g, xy ? &cells_xy[key] : &cells_1f[key], r);
+}
+
+bool s15_keytest_display(const struct s15_geometry *g, struct s15_rect *r)
+{
+	return place(g, &marks[0], r);
+}
+
+void s15_keytest_says(const struct s15_keytest *kt, struct s15_buf out[2])
+{
+	static const char hex[] = "0123456789ABCDEF";
+	char key[] = "Key 0x00";
+
+	s15_buf_init(&out[0]);
+	s15_buf_dec(&out[0], kt->n_tested);
+	s15_buf_str(&out[0], " of ");
+	s15_buf_dec(&out[0], kt->dev->keys.count);
+	s15_buf_init(&out[1]);
+	if (kt->last < 0)
+		return;
+	key[6] = hex[(unsigned)kt->last >> 4 & 0xFu];
+	key[7] = hex[(unsigned)kt->last & 0xFu];
+	s15_buf_str(&out[1], key);
 }
 
 void s15_keytest_grid(const struct s15_keytest *kt, const struct s15_geometry *g,
@@ -185,7 +244,7 @@ void s15_keytest_grid(const struct s15_keytest *kt, const struct s15_geometry *g
 {
 	unsigned i;
 
-	for (i = 0; i < sizeof marks / sizeof marks[0]; i++) {
+	for (i = 0; i < (kt->dev->id == WB_DEV_OP1F ? 1u : sizeof marks / sizeof marks[0]); i++) {
 		struct s15_rect r;
 
 		if (!place(g, &marks[i], &r))
@@ -199,7 +258,7 @@ void s15_keytest_grid(const struct s15_keytest *kt, const struct s15_geometry *g
 		struct s15_rect r;
 		uint16_t c = s15_keytest_color(kt, i);
 
-		if (!s15_keytest_box(g, i, &r))
+		if (!s15_keytest_box(kt->dev, g, i, &r))
 			continue;
 		/* A one-pixel outline in the color, then its fill. */
 		d->fill(d->ctx, r.x, r.y, r.w, r.h, c);
@@ -217,6 +276,7 @@ void s15_render_keytest(const struct s15_keytest *kt,
 {
 	struct s15_gray_draw gd;
 	struct s15_frame bars = *f;
+	struct s15_rect at;
 	unsigned i;
 
 	d = s15_frame_ops(&gd, d, f);	/* S-15.173, S-15.224 */
@@ -234,4 +294,15 @@ void s15_render_keytest(const struct s15_keytest *kt,
 			       s, n);
 	}
 	s15_keytest_grid(kt, g, d);
+	if (s15_keytest_display(g, &at)) {
+		const unsigned y = at.y + (at.h - 2u * g->glyph_h) / 2u;
+		struct s15_buf says[2];
+
+		s15_keytest_says(kt, says);
+		for (i = 0; i < 2u; i++)
+			if (says[i].n != 0u)
+				d->text(d->ctx, (uint16_t)(at.x + (at.w - says[i].n * g->glyph_w) / 2u),
+					(uint16_t)(y + i * g->glyph_h), says[i].s, says[i].n,
+					i == 0u ? S15_TEXT : S15_DIM, S15_BLACK);
+	}
 }

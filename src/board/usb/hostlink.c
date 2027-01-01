@@ -120,8 +120,10 @@ static unsigned os_which(const struct hl_path *p)
 static int os_size(struct opxy_master *m, unsigned part, uint32_t *size)
 {
 	struct s03_header h;
-	int rc = os_read(m, part, 0u);
+	int rc;
 
+	os_part = -1;		/* read anew: an OS write may have come between */
+	rc = os_read(m, part, 0u);
 	if (rc != HL_OK)
 		return rc;
 	s03_header_decode(os_sector, &h);
@@ -315,11 +317,17 @@ static bool drive_each(void *ctx, const char *name)
 	memcpy(path, l->dir, a);
 	path[a] = '/';
 	memcpy(path + a + 1u, name, b + 1u);
-	if (s09_files_stat(&l->m->sv.files, path, &s) != 0) {
-		l->rc = err_of(&l->m->sv.files);
+	if (s09_files_stat(&l->m->sv.files, path, &s) == 0) {
+		from_stat(&s, &st);
+	} else if (s09_files_slave_lost(&l->m->sv.files)) {
+		l->rc = HL_E_UNREACHABLE;
 		return false;
+	} else {
+		/* a link to nothing, say: by its name, so that it can be
+		 * removed and the list goes on after it */
+		st.type = 1u;
+		st.size = st.mtime = 0u;
 	}
-	from_stat(&s, &st);
 	if (!l->each(l->arg, name, &st)) {
 		l->full = true;
 		return false;
@@ -442,11 +450,18 @@ static int hash(void *ctx, const struct hl_path *p, uint8_t sha[32], uint32_t *s
 static int32_t put_fd = -1;
 static bool put_user;		/* the put under way is on /user */
 static bool put_job;		/* S-07.089: Auto-off paused for it */
+static uint64_t put_ms;		/* its last piece, or its create */
+
+/* A put with no piece for this long is no job under way: its computer has
+ * gone. It stays open to be taken up again. */
+#define PUT_IDLE_MS 60000u
 
 /* S-07.089: a put is one long job, from its create to its finish or
- * abandon, whatever their result */
+ * abandon, whatever their result, while its pieces come */
 static void put_pause(struct opxy_master *m, bool on)
 {
+	if (on)
+		put_ms = wb_time_ms(&m->hw.time);
 	if (on != put_job) {
 		put_job = on;
 		s07_power_pause(&m->psoc, on);
@@ -479,6 +494,7 @@ static int write_(void *ctx, const uint8_t *b, uint32_t n)
 {
 	struct opxy_master *m = ctx;
 
+	put_pause(m, true);	/* under way again, when it was left */
 	if (put_user)
 		return user(m) == NULL ? HL_E_UNREACHABLE : hlfat_write(user(m), b, n);
 	if (put_fd < 0)
@@ -799,12 +815,18 @@ static int set(void *ctx, uint8_t setting, uint8_t value)
 	return HL_OK;
 }
 
+/* The job's record to the host. Its progress is sent only where there is
+ * room: the next one says more, and a host that stopped reading must not
+ * slow the job at each. Its end waits for the host as a reply does. */
 static void push(struct opxy_master *m)
 {
 	uint8_t out[HL_PAYLOAD];
+	const size_t n = hl_event(&m->sv.hl, out);
 
-	(void)s06_send(&m->node, m->sv.hl_link, m->sv.hl_route, HL_FRAME_ID, out,
-		       hl_event(&m->sv.hl, out));
+	if (m->sv.hl.job.state == HL_J_RUNNING)
+		(void)s06_send(&m->node, m->sv.hl_link, m->sv.hl_route, HL_FRAME_ID, out, n);
+	else
+		(void)opxy_usb_send(m, m->sv.hl_link, m->sv.hl_route, HL_FRAME_ID, out, n);
 }
 
 static void job(struct opxy_master *m, uint8_t state, uint8_t step, uint8_t pct,
@@ -1244,7 +1266,7 @@ static void psoc_event(void *ctx, const uint8_t *payload, size_t n)
 {
 	struct opxy_master *m = ctx;
 
-	(void)s06_send(&m->node, m->sv.hl_link, m->sv.hl_route, HL_FRAME_ID, payload, n);
+	(void)opxy_usb_send(m, m->sv.hl_link, m->sv.hl_route, HL_FRAME_ID, payload, n);
 }
 
 /* ---- the board's side ---- */
@@ -1359,7 +1381,7 @@ bool opxy_hostlink_frame(struct opxy_master *m, unsigned link, const struct s06_
 		m->sv.hl_link = (uint8_t)link;
 		m->sv.hl_route = route;
 	}
-	(void)s06_send(&m->node, link, route, HL_FRAME_ID, out, n);
+	(void)opxy_usb_send(m, link, route, HL_FRAME_ID, out, n);
 	return true;
 }
 
@@ -1403,6 +1425,8 @@ void opxy_hostlink_poll(struct opxy_master *m)
 		opxy_menu_show(m);
 	}
 	hl_poll(h);
+	if (put_job && wb_time_ms(&m->hw.time) - put_ms >= PUT_IDLE_MS)
+		put_pause(m, false);
 	/* S-15.207, S-15.206: what the screens show of the trusted key */
 	if (h->ops->key_state != NULL) {
 		const bool locked = hl_key_locked(h);

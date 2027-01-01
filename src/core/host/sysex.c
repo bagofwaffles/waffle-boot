@@ -262,7 +262,7 @@ size_t s10c_te_reply_build(const struct wb_device *dev,
 	out[o++] = req->has_id ?
 		   (uint8_t)(0x20u | (((unsigned)req->id >> 7) & 0x1Fu)) : 0x00;
 	out[o++] = req->has_id ? (uint8_t)(req->id & 0x7Fu) : 0x00;
-	out[o++] = req->cmd;
+	out[o++] = req->cmd & 0x7Fu;	/* a request's may have had bit 7 set */
 	out[o++] = status;
 	o += s10c_pack7(payload, n, out + o);
 	out[o++] = 0xF7;

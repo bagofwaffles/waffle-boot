@@ -279,6 +279,16 @@ static void send_sysex(void *ctx, const uint8_t *msg, size_t n)
 
 /* --- S-10c's transports --- */
 
+bool opxy_usb_send(struct opxy_master *m, unsigned link, uint8_t route,
+		   uint8_t id, const uint8_t *payload, size_t len)
+{
+	if (up && link == S06_LINK_CDC)
+		cdc_wait(m, len + WIRE_EXTRA);
+	else if (up && link == S06_LINK_MIDI)
+		midi_wait(m, carrier_size(len + WIRE_EXTRA));
+	return s06_send(&m->node, link, route, id, payload, len);
+}
+
 static void send_frame(void *ctx, enum s10c_link link, uint8_t route,
 		       uint8_t id, const uint8_t *payload, size_t len)
 {
@@ -287,7 +297,6 @@ static void send_frame(void *ctx, enum s10c_link link, uint8_t route,
 
 	switch (link) {
 	case S10C_LINK_CDC:
-		cdc_wait(m, len + WIRE_EXTRA);
 		to = S06_LINK_CDC;
 		break;
 	case S10C_LINK_PSOC:
@@ -298,11 +307,10 @@ static void send_frame(void *ctx, enum s10c_link link, uint8_t route,
 		break;
 	case S10C_LINK_MIDI:
 	default:
-		midi_wait(m, carrier_size(len + WIRE_EXTRA));
 		to = S06_LINK_MIDI;
 		break;
 	}
-	(void)s06_send(&m->node, to, route, id, payload, len);
+	(void)opxy_usb_send(m, to, route, id, payload, len);
 }
 
 /* S-10c.032: s10a_usb_poll() calls this once the bytes before the

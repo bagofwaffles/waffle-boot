@@ -7,6 +7,7 @@ responder. A compiler is needed ($CC, or cc). Python 3, standard library only.
 
     test_mtpcp.py
 """
+import argparse
 import ctypes
 import io
 import os
@@ -89,6 +90,12 @@ class Engine(Spy):
             self.c.shim_add(n, data or b'', len(data or b''), data is None)
         self.c.shim_start(mps, level)
 
+    def add(self, name, data):
+        """A file the unit itself puts on the volume."""
+        n = name.encode()
+        self.keep += [n, data]
+        self.c.shim_add(n, data, len(data), 0)
+
     def get(self, path):
         """The bytes of /path on the volume, None when absent, 'folder' for a folder."""
         buf = ctypes.create_string_buffer(1 << 20)
@@ -163,6 +170,38 @@ class AgainstTheEngine(unittest.TestCase):
             with self.assertRaisesRegex(mtpcp.Failure, 'nothing was changed'):
                 mtpcp.cmd_put(mtpcp.Mtp(e), f.name, 'os.ldr', b'new', io.StringIO())
         self.assertFalse(CHANGES & set(e.ops))
+
+    def test_a_failed_command_closes_its_session(self):
+        for command in (dict(command='verify', name='none'), dict(command='rm', name='none'),
+                        dict(command='mkdir', path='none/sub'), dict(command='mv', src='none', dst='b')):
+            e = Engine({'a.txt': b'1'}, level=1)
+            with self.assertRaises(mtpcp.Failure):
+                mtpcp.run(argparse.Namespace(**command), b'1', mtpcp.Mtp(e), io.StringIO())
+            self.assertEqual(e.ops.count(0x1002), 1, command)
+            self.assertEqual(e.ops[-1], 0x1003, command)
+        # closed once when the command does it itself
+        e = Engine({'a.txt': b'1'})
+        mtpcp.run(argparse.Namespace(command='ls'), None, mtpcp.Mtp(e), io.StringIO())
+        self.assertEqual(e.ops.count(0x1003), 1)
+
+    def test_nothing_is_sent_after_a_transaction_that_did_not_end(self):
+        class Dead(Engine):
+            def read(self, size, timeout_ms=0):
+                if self.ops and self.ops[-1] == 0x1007:
+                    raise mtpcp.Timeout('nothing to read')
+                return super().read(size, timeout_ms)
+        e = Dead({'a.txt': b'1'})
+        with self.assertRaises(mtpcp.Timeout):
+            mtpcp.run(argparse.Namespace(command='ls'), None, mtpcp.Mtp(e), io.StringIO())
+        self.assertEqual(e.ops[-1], 0x1007)
+
+    def test_a_session_left_open_does_not_give_its_listing(self):
+        e = Engine({'a.txt': b'1'})
+        mtpcp.Mtp(e).open_session()             # a client that went away
+        e.add('later.txt', b'22')
+        out = io.StringIO()
+        mtpcp.cmd_ls(mtpcp.Mtp(e), out)
+        self.assertIn('later.txt', out.getvalue())
 
     def test_level_r_refuses_every_change(self):
         for run in (lambda m: mtpcp.cmd_rm(m, 'a.txt', io.StringIO()),
