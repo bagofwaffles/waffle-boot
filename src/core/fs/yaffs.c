@@ -795,6 +795,7 @@ void wire_yaffs_fs_ops(struct wire_yaffs *y, struct s11_fs_ops *ops)
 	ops->remove = fs_remove;
 	ops->move = fs_move;
 	ops->copy = fs_copy;
+	ops->failed = NULL;
 	ops->ctx = y;
 }
 

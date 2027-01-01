@@ -33,6 +33,8 @@ struct tree {
 	struct node n[96];
 	size_t count;
 	int move_fails, remove_fails, remove_lies;
+	unsigned asks, ask_fails;	/* stats and lists; the one that fails */
+	bool failed;			/* the last of them did */
 	unsigned moves, failed_removes;
 };
 
@@ -93,7 +95,8 @@ static bool t_stat(void *ctx, const char *path, bool *is_dir, uint32_t *size)
 	const struct node *f = find(path);
 
 	(void)ctx;
-	if (f == NULL)
+	T.failed = ++T.asks == T.ask_fails;
+	if (f == NULL || T.failed)
 		return false;
 	*is_dir = f->dir != 0;
 	*size = (uint32_t)f->len;
@@ -126,6 +129,9 @@ static bool t_list(void *ctx, const char *dir, size_t index, char *name,
 	size_t k = 0, dl = strlen(dir);
 
 	(void)ctx;
+	T.failed = ++T.asks == T.ask_fails;
+	if (T.failed)
+		return false;
 	for (size_t i = 0; i < T.count; i++) {
 		const char *p = T.n[i].path;
 
@@ -197,8 +203,14 @@ static bool t_copy(void *ctx, const char *from, const char *to)
 	return true;
 }
 
+static bool t_failed(void *ctx)
+{
+	(void)ctx;
+	return T.failed;
+}
+
 static const struct s11_fs_ops fs = {
-	t_stat, t_read, t_list, t_remove, t_move, t_copy, NULL,
+	t_stat, t_read, t_list, t_remove, t_move, t_copy, t_failed, NULL,
 };
 
 /* The tree outside upgrade/ holds exactly the files of `set`. */
@@ -305,6 +317,43 @@ static void test_removal_fails(void)
 	}
 }
 
+/* S-11.066, S-11.075, S-11.079: one stat or listing of the volume fails, each
+ * in turn. A step that reports OK has installed every file, and no failure
+ * is taken for "there is no DLC". */
+static void test_asks_fail(const char *name)
+{
+	const struct s11v_install *v = NULL;
+	unsigned failures = 0;
+
+	for (size_t i = 0; i < N(s11v_installs); i++) {
+		if (strcmp(s11v_installs[i].name, name) == 0)
+			v = &s11v_installs[i];
+	}
+	if (v == NULL) {
+		CHECK(0, "%s not found", name);
+		return;
+	}
+	for (unsigned k = 1;; k++) {
+		enum s11_result r;
+
+		memset(&T, 0, sizeof(T));
+		load_set(v->staged);
+		load_set(v->before);
+		add_file("content/dlc/mine/kept", (const uint8_t *)"k", 1);
+		T.ask_fails = k;
+		r = s11_install_content(&wb_device_opxy, &fs, v->content_only != 0);
+		CHECK(r == S11_FAILURE || (r == S11_OK && staged_installed(v->staged)),
+		      "%s, ask %u fails: result %d, every file installed: %d", name, k,
+		      (int)r, staged_installed(v->staged));
+		CHECK(find("content/dlc/mine/kept") != NULL, "%s, ask %u fails: the DLC is kept",
+		      name, k);
+		failures += r == S11_FAILURE;
+		if (T.asks < k)
+			break;		/* there is no such ask */
+	}
+	CHECK(failures != 0, "%s: failures seen", name);
+}
+
 /* A removal reported done that left its entry (a name the volume cannot
  * find, S-12.059) is stepped over once: the step goes on. */
 static void test_removal_lies(void)
@@ -334,6 +383,7 @@ static void test_depth(void)
 	static const uint8_t x[1] = { 'x' };
 	char name[S11_PATH_MAX] = "firmware/blackfin/content";
 	char path[S11_PATH_MAX + 16];
+	bool unread;
 
 	for (unsigned d = 1; d <= S11_CONTENT_DEPTH + 1u; d++) {
 		strcat(name, "/d");
@@ -346,7 +396,7 @@ static void test_depth(void)
 		memset(&T, 0, sizeof(T));
 		snprintf(path, sizeof path, "upgrade/%s/partial_upgrade", name);
 		add_file(path, x, 1);
-		CHECK(s11_content_partial(&fs) == (d == S11_CONTENT_DEPTH), "marker at %u", d);
+		CHECK(s11_content_partial(&fs, &unread) == (d == S11_CONTENT_DEPTH), "marker at %u", d);
 		snprintf(path, sizeof path, "upgrade/%s/f", name);
 		add_file(path, x, 1);
 		CHECK((s11_install_content(&wb_device_opxy, &fs, false) == S11_OK) ==
@@ -519,6 +569,9 @@ int main(void)
 	test_move_failure();
 	test_removal_fails();
 	test_removal_lies();
+	test_asks_fail("full_keeps_dlc");
+	test_asks_fail("nested_dirs");
+	test_asks_fail("pack_replace_partial");
 	test_depth();
 	test_long_pack();
 	test_pack_names();

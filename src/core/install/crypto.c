@@ -4,6 +4,7 @@
 #include "uECC.h"
 #include "unzip_mem.h"
 
+#include "waffle/util/bytes.h"
 #include "waffle/util/crc.h"
 #include "waffle/install/crypto.h"
 
@@ -25,7 +26,8 @@ static void sha_final(void *ctx, uint8_t digest[32])
 }
 
 /* aes_big_cbcdec decrypts in place and leaves iv holding the last
- * ciphertext block, as s11_crypto_ops asks. */
+ * ciphertext block, as s11_crypto_ops asks. The round keys go with each
+ * piece: the payload key can be read from them. */
 static void aes_decrypt(void *ctx, const uint8_t key[32], uint8_t iv[16],
 			const uint8_t *in, uint8_t *out, size_t n)
 {
@@ -35,6 +37,7 @@ static void aes_decrypt(void *ctx, const uint8_t key[32], uint8_t iv[16],
 		memmove(out, in, n);
 	br_aes_big_cbcdec_init(&c->aes, key, 32);
 	br_aes_big_cbcdec_run(&c->aes, iv, out, n);
+	wb_wipe(&c->aes, sizeof(c->aes));
 }
 
 /* uECC_verify() checks 0 < r, s < n and takes the digest's leftmost 224

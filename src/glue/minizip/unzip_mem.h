@@ -24,6 +24,7 @@ struct wb_unzip_mem {
 	bool (*read)(void *ctx, uint32_t off, uint8_t *buf, size_t n);
 	void *ctx;
 	uint32_t base;
+	bool failed;		/* a read() failed; the caller may clear it */
 };
 
 /*
@@ -35,8 +36,8 @@ unzFile wb_unzip_open_mem(struct wb_unzip_mem *m, const void *buf, size_t len);
 
 /*
  * The same for the len bytes read(ctx, base + k, ...) gives, k from 0; a
- * read that fails is a short read to minizip. base + len must not pass
- * 2^32.
+ * read that fails is a short read to minizip, and an error (m->failed).
+ * base + len must not pass 2^32.
  */
 unzFile wb_unzip_open_read(struct wb_unzip_mem *m,
 			   bool (*read)(void *ctx, uint32_t off, uint8_t *buf,

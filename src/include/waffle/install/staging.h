@@ -56,7 +56,8 @@ struct s11_member {
 typedef bool (*s11_sink_fn)(void *arg, const uint8_t *p, size_t n);
 
 struct s11_zip_ops {
-	/* Member `index` in archive order; false past the last. */
+	/* Member `index` in archive order; false past the last. One that
+	 * cannot be read has an empty name, which refuses the package. */
 	bool (*member)(void *ctx, size_t index, struct s11_member *m);
 	/* The archive has zip64 end records. */
 	bool (*zip64_end)(void *ctx);
@@ -151,6 +152,9 @@ struct s11_fs_ops {
 	bool (*move)(void *ctx, const char *from, const char *to);
 	/* Copies a file to `to`, replacing it. */
 	bool (*copy)(void *ctx, const char *from, const char *to);
+	/* Whether the last stat or list, which returned false, failed: not a
+	 * path that is not there, nor the end of a directory. NULL: not told. */
+	bool (*failed)(void *ctx);
 	void *ctx;
 };
 

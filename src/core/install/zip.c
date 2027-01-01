@@ -94,15 +94,16 @@ static void extra_done(const struct wire_zip *z, uint8_t *p)
  * inspected in full (S-11.030: only zip64 records refuse a member). A
  * member whose local header cannot be read, or whose field has no room in
  * memory, is taken as zip64 and refused: it is one the reader cannot
- * vouch for. */
-static bool local_zip64(struct wire_zip *z)
+ * vouch for. Of a folder's only the name is used (S-11.032), so its header
+ * need not be readable. */
+static bool local_zip64(struct wire_zip *z, bool folder)
 {
 	int method, level, size, n = -1;
 	uint8_t *p;
 	bool zip64;
 
 	if (unzOpenCurrentFile2(z->uf, &method, &level, 1) != UNZ_OK)
-		return false;
+		return !folder;
 	size = unzGetLocalExtrafield(z->uf, NULL, 0);
 	if (size == 0)
 		n = 0;
@@ -133,16 +134,33 @@ static bool central_long_zip64(struct wire_zip *z, uLong n)
 	return zip64;
 }
 
+/* Member `index`, which minizip did not give: one the archive states, when
+ * a read failed, is given with an empty name, which is refused (S-11.031);
+ * the list does not just end there. */
+static bool unread_member(const struct wire_zip *z, size_t index,
+			  struct s11_member *m)
+{
+	unz_global_info64 g;
+
+	if (z->uf == NULL || !z->mem.failed ||
+	    unzGetGlobalInfo64(z->uf, &g) != UNZ_OK || index >= g.number_entry)
+		return false;
+	memset(m, 0, sizeof(*m));
+	return true;
+}
+
 static bool zip_member(void *ctx, size_t index, struct s11_member *m)
 {
 	struct wire_zip *z = ctx;
 	unz_file_info64 info;
+	size_t n;
 
+	z->mem.failed = false;
 	if (!go_to(z, index) ||
 	    unzGetCurrentFileInfo64(z->uf, &info, m->name, sizeof(m->name),
 				    z->extra, sizeof(z->extra), NULL,
 				    0) != UNZ_OK)
-		return false;
+		return unread_member(z, index, m);
 	/* a name that does not fit is refused as an empty one (S-11.031) */
 	if (info.size_filename >= sizeof(m->name))
 		m->name[0] = '\0';
@@ -157,7 +175,11 @@ static bool zip_member(void *ctx, size_t index, struct s11_member *m)
 		   central_long_zip64(z, info.size_file_extra) :
 		   extra_zip64(z->extra, info.size_file_extra);
 	m->zip64 = m->zip64 || info.uncompressed_size > 0xFFFFFFFFu ||
-		   info.compressed_size > 0xFFFFFFFFu || local_zip64(z);
+		   info.compressed_size > 0xFFFFFFFFu;
+	/* a member of another method is refused for it, and not opened */
+	n = strlen(m->name);
+	if (!m->zip64 && (m->method == 0 || m->method == Z_DEFLATED))
+		m->zip64 = local_zip64(z, n != 0 && m->name[n - 1] == '/');
 	return true;
 }
 
