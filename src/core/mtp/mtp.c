@@ -1966,6 +1966,8 @@ size_t s10b_rx_size(const struct s10b *m)
 	/* No further than the container's end: the next one is not part of
 	 * this transfer even when this one ends on a full packet. */
 	left = m->rx_total - m->rx_got;
+	if (left > RX_ARM_MAX)		/* rounded up, a length near 2^32 would wrap */
+		return RX_ARM_MAX;
 	n = (left + m->mps - 1u) / m->mps * m->mps;
 	return n < RX_ARM_MAX ? n : RX_ARM_MAX;
 }

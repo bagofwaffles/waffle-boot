@@ -315,12 +315,13 @@ static void command(struct fz *f)
 	FZ_CHECK(memcmp(csw, "USBS", 4) == 0 && fz_get32(csw + 4) == tag && csw[12] <= 2u,
 		 "a CSW for that CBW");
 	FZ_CHECK(k <= len, "a residue of the length expected");
-	/* not checked of a WRITE whose host ended its data early */
-	if (csw[12] != 2u && (to_host || csw[12] == 0u) && !ends)
+	if (csw[12] != 2u && (to_host || csw[12] == 0u))
 		FZ_CHECK(k == len - moved, "and of what was not moved");
+	if (ends && blocks && !to_host && moved != 0u && moved < len)
+		FZ_CHECK(csw[12] != 0u, "a write whose host ended its data early fails");
 	if (csw[12] == 1u)
-		FZ_CHECK(lu.key != S10A_KEY_NONE && (failed || lu.key != S10A_KEY_MEDIUM_ERROR),
-			 "a failed command has its sense, a medium error for a failed access");
+		FZ_CHECK(lu.key != S10A_KEY_NONE && (failed || ends || lu.key != S10A_KEY_MEDIUM_ERROR),
+			 "a failed command has its sense, a medium error for a failed or cut access");
 	if (csw[12] == 0u && blocks && !to_host && moved >= S10A_BLOCK)
 		FZ_CHECK(memcmp(disk + (size_t)lba * S10A_BLOCK, out_data,
 				moved / S10A_BLOCK * S10A_BLOCK) == 0,

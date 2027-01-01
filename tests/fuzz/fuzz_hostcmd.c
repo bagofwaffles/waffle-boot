@@ -81,9 +81,8 @@ static void o_send_sysex(void *c, const uint8_t *m, size_t n)
 	(void)c;
 	FZ_CHECK(n >= 6u && n <= S10C_SYSEX_MAX_SENT, "an answer fits its message");
 	FZ_CHECK(m[0] == 0xF0u && m[n - 1u] == 0xF7u, "a SysEx message");
-	/* but for a TE reply's command, the byte the request had there */
 	for (size_t i = 1; i + 1u < n; i++)
-		FZ_CHECK(m[i] < 0x80u || (i == 8u && m[5] == 0x40u), "of 7-bit bytes");
+		FZ_CHECK(m[i] < 0x80u, "of 7-bit bytes");
 	s10c_usbmidi_send(m, n, one_packet, &whole);
 	FZ_CHECK(whole == n && memcmp(to_host.buf, m, n) == 0, "that its packets give back");
 }
