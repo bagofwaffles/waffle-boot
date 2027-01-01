@@ -2412,7 +2412,7 @@ static void draw_approve(struct s15_menu *m, bool armed)
 	enter(m, S15_SCR_APPROVE, "Host Link");
 	blank(m);
 	sline(m, S15_ST_HEAD, "Allow this computer?");
-	sline(m, S15_ST_DIM, "It can change files, install firmware and restart.");
+	sline(m, S15_ST_DIM, "It can read and change files, install and restart.");
 	sline(m, S15_ST_DIM, "Allowed until the unit restarts.");
 	blank(m);
 	named_item(m, 1u, "Allow", armed);
