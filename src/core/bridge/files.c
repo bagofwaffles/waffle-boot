@@ -32,7 +32,17 @@ static size_t slen(const char *s, size_t max)
 	return n;
 }
 
-static void walk_end(struct s09_files *f);
+/* No call(): it ends a listing itself. */
+void s09_files_walk_end(struct s09_files *f)
+{
+	const struct s09_req r = { S09_CLOSEDIR, 0, 0, f->walk_h, 0 };
+	uint32_t got, err;
+
+	if (f->walk_h == 0u)
+		return;
+	f->walk_h = 0;
+	(void)s09_master_call(f->m, &r, NULL, 0, NULL, 0, &got, &err);
+}
 
 static int32_t call(struct s09_files *f, uint8_t cmd, uint32_t arg0, uint32_t arg1,
 		    const uint8_t *payload, uint32_t plen, uint8_t *data,
@@ -45,21 +55,9 @@ static int32_t call(struct s09_files *f, uint8_t cmd, uint32_t arg0, uint32_t ar
 	/* only a stat leaves an open listing true, and a write that finds one
 	 * open gets no scan before it (S-12.062) */
 	if (cmd != S09_READDIR && cmd != S09_STAT)
-		walk_end(f);
+		s09_files_walk_end(f);
 	return s09_master_call(f->m, &r, payload, plen, data, max,
 			       got != NULL ? got : &g, &f->err);
-}
-
-/* The listing s09_files_entry() left open, closed; f->err is kept. */
-static void walk_end(struct s09_files *f)
-{
-	const uint32_t h = f->walk_h, err = f->err;
-
-	if (h == 0u)
-		return;
-	f->walk_h = 0;
-	(void)call(f, S09_CLOSEDIR, h, 0, NULL, 0, NULL, 0, NULL);
-	f->err = err;
 }
 
 /* A request whose payload is a path (S-09.023's field rules). */
@@ -339,7 +337,7 @@ static bool nth_entry(struct s09_files *f, const char *dir, size_t index, bool d
 		*type = d.type;
 		return true;
 	}
-	walk_end(f);
+	s09_files_walk_end(f);
 	return false;
 }
 

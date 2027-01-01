@@ -139,6 +139,10 @@ int32_t s09_files_rename(struct s09_files *f, const char *from, const char *to);
  */
 bool s09_files_entry(struct s09_files *f, const char *dir, size_t index,
 		     char *name, size_t cap, uint8_t *type);
+/* The directory left open so, closed; f->err is kept. For who sends requests
+ * to the volume past f: a mount restored from a checkpoint stays read only
+ * while anything on it is open (S-12.062). */
+void s09_files_walk_end(struct s09_files *f);
 /*
  * Every entry of a directory, "." and ".." left out, in one opening of it:
  * each(ctx, name) for each until it returns false. False on a failure

@@ -1569,6 +1569,14 @@ static void test_listing(void)
 	CHECK_EQ(F.err, S09_ENODEV);
 	CHECK_EQ(s09_files_mount(&F), 0);
 	CHECK(s09_files_entry(&F, "logs", 1, name, sizeof name, &type));
+	/* MTP's requests go past f: it ends the listing as well, before each */
+	s10b_store_ops(&mst, &F, &mops);
+	CHECK(!none_open());
+	CHECK_EQ(mops.mkdir(mops.ctx, "/made"), S10B_V_OK);
+	CHECK(none_open());
+	CHECK(s09_files_entry(&F, "logs", 1, name, sizeof name, &type));
+	CHECK(mops.stat(mops.ctx, "/made", &(struct s10b_entry){ 0 }));
+	CHECK(none_open());
 }
 
 /* A staging write the volume has no room for fails, and the close after it

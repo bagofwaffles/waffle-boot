@@ -23,6 +23,7 @@ static int32_t call(struct s10b_store *st, uint8_t cmd, uint32_t arg0,
 	struct s09_req r = { cmd, 0, (uint16_t)plen, arg0, arg1 };
 	uint32_t g;
 
+	s09_files_walk_end(st->f);
 	return s09_master_call(st->f->m, &r, payload, plen, data, max,
 			       got != NULL ? got : &g, &st->err);
 }
