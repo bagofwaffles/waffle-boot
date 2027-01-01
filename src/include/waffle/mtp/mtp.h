@@ -197,6 +197,8 @@ struct s10b_config {
 #define S10B_DATA_MAX		1600u
 /* A file's bytes gathered before each write to the volume (S-10b.081). */
 #define S10B_WRITE_CHUNK	4096u
+/* A file's bytes taken by one read of the volume (S-10b.050). */
+#define S10B_READ_CHUNK		S10B_WRITE_CHUNK
 #define S10B_BUF_MAX		2304u	/* the largest fixed dataset */
 #define S10B_STAGE_MAX		(8u + 1u + 2u * (S10B_NAME_UNITS + 1u))
 
@@ -280,6 +282,8 @@ struct s10b {
 	bool w_short;		/* its length is not the one announced */
 	int32_t w_fd;
 	size_t w_len;
+	/* Also the piece of a file being sent (S10B_SRC_FILE): a transaction
+	 * sends a file or takes one, never both. */
 	uint8_t w_buf[S10B_WRITE_CHUNK];
 	char w_path[S10B_PATH_MAX];
 };

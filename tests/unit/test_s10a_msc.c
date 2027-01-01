@@ -9,6 +9,7 @@
 
 #include "waffle/boot/device.h"
 #include "waffle/usb/msc.h"
+#include "waffle/util/bytes.h"
 
 #include "support/check.h"
 #include "s15_sha256.h"
@@ -607,6 +608,51 @@ static void test_long_read(void)
 	CHECK(lu.acquired);
 }
 
+/* BOT 1.0 6.7.3: a host that ends its data early with a short packet is
+ * told how much was not taken; a WRITE cut so fails, its whole blocks
+ * stored, and OUT takes the next CBW without a halt to clear. */
+static void test_short_data_out(void)
+{
+	static const uint8_t write10[10] = { 0x2A, 0, 0, 0, 0, 20, 0, 0, 8, 0 };
+	static const uint8_t select6[6] = { 0x15, 0, 0, 0, 24, 0 };
+	static const uint8_t tur[6] = { 0 };
+	static uint8_t data[1000];
+	uint8_t cbw[31], csw[13];
+	uint32_t moved;
+
+	bot_setup();
+	memset(data, 0x5A, sizeof(data));
+	put_cbw(cbw, 3, 8 * S10A_BLOCK, false, write10, 10);
+	CHECK(host_send(cbw, 31));
+	CHECK(host_send(data, sizeof(data)));
+	CHECK(host_take(csw, 13) == 13 && csw[4] == 3);
+	CHECK(csw[12] == 1);
+	CHECK(wb_get_le32(csw + 8) == 7 * S10A_BLOCK);
+	CHECK(lu.key == S10A_KEY_MEDIUM_ERROR && lu.asc == 0x20);
+	CHECK(slot(20, false) != NULL && slot(21, false) == NULL);
+	CHECK(!ep.out_halted && !ep.in_halted);
+
+	/* ended by a zero-length packet after whole blocks */
+	put_cbw(cbw, 4, 2 * S10A_BOT_BUF, false, write10, 10);
+	cbw[15 + 8] = (uint8_t)(2u * S10A_BOT_BUF / S10A_BLOCK);
+	CHECK(host_send(cbw, 31));
+	CHECK(host_send(big, S10A_BOT_BUF));
+	CHECK(host_send(data, 0));
+	CHECK(host_take(csw, 13) == 13 && csw[12] == 1);
+	CHECK(wb_get_le32(csw + 8) == S10A_BOT_BUF);
+
+	/* a list that is taken and ignored: GOOD, with its residue */
+	put_cbw(cbw, 5, 24, false, select6, 6);
+	CHECK(host_send(cbw, 31));
+	CHECK(host_send(data, 10));
+	CHECK(host_take(csw, 13) == 13 && csw[12] == 0);
+	CHECK(wb_get_le32(csw + 8) == 14);
+
+	put_cbw(cbw, 6, 0, false, tur, 6);
+	host_command(cbw, data, &moved, csw);
+	CHECK(csw[4] == 6 && csw[12] == 0);
+}
+
 int main(void)
 {
 	RUN(test_vectors);
@@ -618,5 +664,6 @@ int main(void)
 	RUN(test_class_requests);
 	RUN(test_abandon);
 	RUN(test_long_read);
+	RUN(test_short_data_out);
 	return check_summary("test_s10a_msc");
 }

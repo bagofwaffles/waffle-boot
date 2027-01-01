@@ -42,6 +42,7 @@
 #include "vectors/s02_vectors.h"
 #include "vectors/s11_vectors.h"
 #include "s11_ref.h"
+#include "bearssl_hash.h"
 #include "uECC.h"
 #include "yaffsfs.h"
 
@@ -633,6 +634,160 @@ static void test_host_files(void)
 	CHECK_EQ(hl_do(HL_REMOVE, "/yaffs2/tree/x", NULL), HL_OK);
 	CHECK_EQ(hl_do(HL_REMOVE, "/yaffs2/tree", NULL), HL_OK);	/* a directory */
 	CHECK_EQ(yaffs_stat("/yaffs2/tree", &st), -1);
+}
+
+/* The names a host link list gives, each with a space after it. */
+static char listed[256];
+
+static bool list_name(void *arg, const char *name, const struct hl_stat *st)
+{
+	(void)arg;
+	(void)st;
+	strncat(listed, name, sizeof(listed) - strlen(listed) - 2u);
+	strcat(listed, " ");
+	return true;
+}
+
+/* S-10c.125: a list goes on past an entry that cannot be looked at, a link
+ * to nothing, which a remove then takes. */
+static void test_host_list_link(void)
+{
+	const struct hl_ops *o = &m.sv.hl_ops;
+	struct hl_path p;
+	bool end = false;
+
+	t_case = "host link list, a link to nothing";
+	fresh();
+	opxy_hostlink_start(&m);
+	CHECK(put("/yaffs2/d/a", (const uint8_t *)"a", 1));
+	CHECK_EQ(yaffs_symlink("/yaffs2/none", "/yaffs2/d/link"), 0);
+	CHECK(put("/yaffs2/d/z", (const uint8_t *)"z", 1));
+	CHECK_EQ(hl_path_parse((const uint8_t *)"/yaffs2/d", 9u, &p), HL_OK);
+	listed[0] = '\0';
+	CHECK_EQ(o->list(o->ctx, &p, 0, list_name, NULL, &end), HL_OK);
+	CHECK(end && strstr(listed, "a ") != NULL && strstr(listed, "link ") != NULL &&
+	      strstr(listed, "z ") != NULL);
+	CHECK_EQ(hl_do(HL_REMOVE, "/yaffs2/d/link", NULL), HL_OK);
+}
+
+/* Boot partitions of a few sectors, for the reads of root os. */
+static uint8_t bp_mem[3][4 * S03_SECTOR];
+static unsigned bp_sel;
+
+static int bp_select(void *ctx, unsigned part)
+{
+	(void)ctx;
+	bp_sel = part;
+	return part < 3u ? 0 : -1;
+}
+
+static int bp_read(void *ctx, uint32_t sector, uint32_t count, uint8_t *buf)
+{
+	(void)ctx;
+	if (sector + count > 4u)
+		return -1;
+	memcpy(buf, bp_mem[bp_sel] + sector * S03_SECTOR, count * S03_SECTOR);
+	return 0;
+}
+
+static const struct s03_emmc_ops bp_ops = { NULL, bp_select, bp_read,
+					    cd_write, cd_erase, cd_switch };
+
+/* S-10c.125: the installed OS's copies as they are now: an OS write between
+ * two requests shows in the second, its header and its bytes. */
+static void test_host_os_written(void)
+{
+	static const char path[] = "/os/boot2";
+	const struct hl_ops *o = &m.sv.hl_ops;
+	struct hl_path p;
+	struct hl_stat st;
+	uint8_t sha[32], want[32];
+	uint32_t size = 0;
+	br_sha256_context c;
+
+	t_case = "root os after an OS write";
+	fresh();
+	opxy_hostlink_start(&m);
+	m.emmc.ops = &bp_ops;
+	memset(bp_mem, 0x11, sizeof(bp_mem));
+	s03_header_encode(100u, 0u, 1u, bp_mem[S03_PART_BP2]);
+	CHECK_EQ(hl_path_parse((const uint8_t *)path, sizeof(path) - 1u, &p), HL_OK);
+	CHECK_EQ(o->stat(o->ctx, &p, &st), HL_OK);
+	CHECK_EQ(st.size, S03_SECTOR + 100u);
+
+	memset(bp_mem[S03_PART_BP2], 0x22, sizeof(bp_mem[0]));
+	s03_header_encode(700u, 0u, 1u, bp_mem[S03_PART_BP2]);
+	CHECK_EQ(o->hash(o->ctx, &p, sha, &size), HL_OK);
+	br_sha256_init(&c);
+	br_sha256_update(&c, bp_mem[S03_PART_BP2], S03_SECTOR + 700u);
+	br_sha256_out(&c, want);
+	CHECK_EQ(size, S03_SECTOR + 700u);
+	CHECK(memcmp(sha, want, sizeof(sha)) == 0);
+}
+
+/* One host link request with its arguments; the reply's status. */
+static int hl_call(uint8_t call, const uint8_t *args, size_t n)
+{
+	uint8_t req[HL_PAYLOAD] = { call, 1u }, out[HL_PAYLOAD];
+
+	if (n != 0u)
+		memcpy(req + 2, args, n);
+	(void)hl_request(&m.sv.hl, req, 2u + n, out);
+	return out[2];
+}
+
+static void host_waits(uint32_t ms)
+{
+	fake_core_set_cycles(fake_core_peek_cycles() +
+			     (uint64_t)m.hw.time.cycles_per_us * 1000u * ms);
+	opxy_hostlink_poll(&m);
+}
+
+/*
+ * S-07.089: an upload pauses Auto-off while its pieces come. One the
+ * computer left (unplugged, or its tool ended) stays open to be taken up
+ * again, but does not keep the unit on; its next piece pauses it again.
+ */
+static void test_host_put_left(void)
+{
+	static const char path[] = "/yaffs2/song";
+	static const uint8_t body[200] = { 7u };
+	uint8_t open[36 + sizeof(path) - 1u], piece[4 + 100];
+	struct yaffs_stat st;
+	br_sha256_context c;
+
+	t_case = "an upload the computer left";
+	fresh();
+	opxy_hostlink_start(&m);
+	m.sv.menu.host_link = true;
+	m.sv.hl.session = HL_S_APPROVED;
+	wb_put_le32(open, sizeof(body));
+	br_sha256_init(&c);
+	br_sha256_update(&c, body, sizeof(body));
+	br_sha256_out(&c, open + 4);
+	memcpy(open + 36, path, sizeof(path) - 1u);
+	CHECK_EQ(hl_call(HL_PUT_OPEN, open, sizeof(open)), HL_OK);
+	CHECK_EQ(m.psoc.power_pauses, 1u);
+	host_waits(40000u);
+	wb_put_le32(piece, 0u);
+	memcpy(piece + 4, body, 100u);
+	CHECK_EQ(hl_call(HL_PUT_DATA, piece, sizeof(piece)), HL_OK);
+	host_waits(40000u);
+	CHECK_EQ(m.psoc.power_pauses, 1u);	/* under way: 40 s since a piece */
+	host_waits(40000u);
+	CHECK_EQ(m.psoc.power_pauses, 0u);
+	host_waits(40000u);
+	CHECK_EQ(m.psoc.power_pauses, 0u);
+
+	/* the computer is back: the same put, from where it stands */
+	CHECK_EQ(hl_call(HL_PUT_OPEN, open, sizeof(open)), HL_OK);
+	wb_put_le32(piece, 100u);
+	memcpy(piece + 4, body + 100, 100u);
+	CHECK_EQ(hl_call(HL_PUT_DATA, piece, sizeof(piece)), HL_OK);
+	CHECK_EQ(m.psoc.power_pauses, 1u);
+	CHECK_EQ(hl_call(HL_PUT_END, NULL, 0), HL_OK);
+	CHECK_EQ(m.psoc.power_pauses, 0u);
+	CHECK(yaffs_stat(path, &st) == 0 && st.st_size == (off_t)sizeof(body));
 }
 
 /*
@@ -2783,6 +2938,9 @@ int main(void)
 	test_meta_from_mirror();
 	test_meta_long_first_stage();
 	test_host_files();
+	test_host_list_link();
+	test_host_os_written();
+	test_host_put_left();
 	test_no_stated_values();
 	test_extracted_intact();
 	test_already_written();

@@ -184,8 +184,8 @@ In Unfold a value is saved shortly after the last turn, and a new navigation sty
 Both are kept with the settings above and by the PSoC, which acts on them. At each start the unit reads the
 PSoC's copy and sets it again where it differs, and a change is sent at once. The item shows only once the
 PSoC has answered that read: a PSoC whose firmware does not keep them gets no item. While a long job runs
-(an install, a write, a format, an erase, an MTP session, a computer's file upload) Auto-off waits. A key a
-computer sends changes them for this start only.
+(an install, a write, a format, an erase, an MTP session, a computer's file upload) Auto-off waits; an upload
+with nothing sent for a minute no longer counts. A key a computer sends changes them for this start only.
 
 ## System
 
