@@ -419,13 +419,15 @@ static bool got_sink(void *arg, const uint8_t *p, size_t n)
 struct src_zip {
 	const uint8_t *zip;
 	size_t len, max_read;
+	unsigned reads, fail_at;	/* the read that fails once, 0: none */
 };
 
 static bool src_read(void *ctx, uint32_t off, uint8_t *buf, size_t n)
 {
 	struct src_zip *s = ctx;
 
-	if (off < ZIP_AT || off - ZIP_AT > s->len || n > s->len - (off - ZIP_AT))
+	if (++s->reads == s->fail_at || off < ZIP_AT || off - ZIP_AT > s->len ||
+	    n > s->len - (off - ZIP_AT))
 		return false;
 	memcpy(buf, s->zip + (off - ZIP_AT), n);
 	if (n > s->max_read)
@@ -448,6 +450,7 @@ static void open_ops(struct wire_zip *z, struct s11_zip_ops *ops,
 	src_zip.zip = zip;
 	src_zip.len = len;
 	src_zip.max_read = 0;
+	src_zip.reads = 0;
 	src_pkg.src.read = src_read;
 	src_pkg.src.ctx = &src_zip;
 	src_pkg.zip_len = len;
@@ -810,6 +813,47 @@ static void test_crc_refused(void)
 	}
 }
 
+/* S-11.030: a read of the package that fails once, wherever it falls: the
+ * package is staged whole or refused, never staged without some members. */
+static void test_read_fails(void)
+{
+	static const uint8_t text[] = "twelve bytes";
+	const uint32_t crc = wire_crc32(0, text, 12);
+	const struct zmember m[] = {
+		{ "a", 0, text, 12, 12, 12, crc }, { "d/", 0, text, 0, 0, 0, 0 },
+		{ "d/b", 0, text, 12, 12, 12, crc }, { "c", 0, text, 12, 12, 12, crc },
+	};
+	unsigned refused = 0, whole = 0;
+	size_t len;
+	uint8_t *zip = make_zip(m, N(m), &len);
+
+	for (src_zip.fail_at = 1;; src_zip.fail_at++) {
+		struct wire_zip z;
+		struct s11_zip_ops ops;
+		struct s11_staged_sizes st;
+		enum s11_reason r;
+		char got[256] = "";
+
+		open_ops(&z, &ops, zip, len, true);
+		r = s11_check_zip(&ops, &st);
+		wire_zip_close(&z);
+		staged_files("upgrade", got, sizeof(got));
+		if (r == S11_REASON_NONE)
+			CHECK(same_lines("a\nd/b\nc", got), "read %u fails: accepted with\n%s",
+			      src_zip.fail_at, got);
+		else
+			CHECK(r == S11_REASON_MEMBER, "read %u fails: %s", src_zip.fail_at,
+			      s11_reason_name(r));
+		*(r == S11_REASON_NONE ? &whole : &refused) += 1;
+		if (src_zip.reads < src_zip.fail_at)
+			break;		/* there is no such read */
+	}
+	CHECK(refused != 0 && whole != 0, "%u refused, %u staged", refused, whole);
+	src_zip.fail_at = 0;
+	CHECK(wire_yaffs_staging_reset(&Y), "reset");
+	free(zip);
+}
+
 int main(void)
 {
 	size_t len = (size_t)BLOCKS * 128u * 4096u;
@@ -833,6 +877,7 @@ int main(void)
 	test_failures();
 	test_after_stated();
 	test_crc_refused();
+	test_read_fails();
 	free(raw_data);
 	free(comp);
 	free(sink_buf);

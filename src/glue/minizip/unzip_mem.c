@@ -26,8 +26,10 @@ static uLong ZCALLBACK mem_read(voidpf opaque, voidpf stream, void *buf,
 	if (n > size)
 		n = size;
 	if (m->buf == NULL) {
-		if (n != 0 && !m->read(m->ctx, m->base + (uint32_t)m->pos, buf, n))
+		if (n != 0 && !m->read(m->ctx, m->base + (uint32_t)m->pos, buf, n)) {
+			m->failed = true;
 			return 0;
+		}
 	} else {
 		memcpy(buf, m->buf + m->pos, n);
 	}
@@ -102,11 +104,14 @@ static int ZCALLBACK mem_close(voidpf opaque, voidpf stream)
 	return 0;
 }
 
+/* minizip asks after a short read: without an error it takes the field it
+ * was reading as 0 and goes on (its UNZ_EOF is its UNZ_OK). */
 static int ZCALLBACK mem_error(voidpf opaque, voidpf stream)
 {
+	const struct wb_unzip_mem *m = stream;
+
 	(void)opaque;
-	(void)stream;
-	return 0;
+	return m->failed;
 }
 
 static unzFile open_def(struct wb_unzip_mem *m)
@@ -114,6 +119,7 @@ static unzFile open_def(struct wb_unzip_mem *m)
 	zlib_filefunc64_def def;
 
 	m->pos = 0;
+	m->failed = false;
 	def.zopen64_file = mem_open;
 	def.zread_file = mem_read;
 	def.zwrite_file = mem_write;

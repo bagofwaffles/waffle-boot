@@ -56,7 +56,8 @@ struct s11_member {
 typedef bool (*s11_sink_fn)(void *arg, const uint8_t *p, size_t n);
 
 struct s11_zip_ops {
-	/* Member `index` in archive order; false past the last. */
+	/* Member `index` in archive order; false past the last. One that
+	 * cannot be read has an empty name, which refuses the package. */
 	bool (*member)(void *ctx, size_t index, struct s11_member *m);
 	/* The archive has zip64 end records. */
 	bool (*zip64_end)(void *ctx);
