@@ -123,6 +123,22 @@ static void data_end(struct s10a_bot *b)
 	}
 }
 
+/*
+ * BOT 1.0 6.7.3: a short packet ended the host's data before all the command
+ * takes. What did not come, or came as part of a block, is the residue, and
+ * a WRITE cut so fails. OUT is not halted: the host has no more to send.
+ */
+static void data_short(struct s10a_bot *b)
+{
+	if (b->store) {
+		b->moved -= b->moved % S10A_BLOCK;
+		(void)s10a_scsi_done(b->lu, &b->cmd, false, true);
+		b->status = CSW_FAILED;
+	}
+	b->residue = b->host_len - b->moved;
+	send_csw(b);
+}
+
 /* BOT 1.0 6.7: the host's expectation against the device's intent. */
 static void start_command(struct s10a_bot *b)
 {
@@ -264,7 +280,9 @@ void s10a_bot_xfer_done(struct s10a_bot *b, bool in, uint32_t n)
 			       n / S10A_BLOCK) != 0)
 			b->io_ok = false;
 		b->moved += n;
-		if (b->io_ok && n == b->chunk && b->moved < b->want)
+		if (b->io_ok && n < b->chunk)
+			data_short(b);
+		else if (b->io_ok && b->moved < b->want)
 			next_out(b);
 		else
 			data_end(b);
