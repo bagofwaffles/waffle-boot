@@ -79,6 +79,12 @@ struct s03_env {
 	 * NULL: a result equal to the header's CRC is the verdict, any other is
 	 * computed again by crc32. */
 	s03_crc32_fn crc32_fast;
+	/* S-03.076: an image marked encrypted, made plain where it lies. Asked
+	 * first with p NULL whether this unit can, before any of the image is
+	 * read; then given the n stored bytes at p, whole sectors. False, or
+	 * NULL here: such an image is not loaded (S-03.048). */
+	bool (*open)(void *ctx, uint8_t *p, uint32_t n);
+	void *open_ctx;
 };
 
 /* --- The eMMC (S-03.001, S-03.002, S-03.009, S-03.011) --- */
@@ -150,7 +156,7 @@ struct s03_header {
 
 enum s03_mode {
 	S03_MODE_PLAIN = 0,	/* the stored region is read as plaintext */
-	S03_MODE_ENCRYPTED,	/* format 2 or 3 marked encrypted: not loaded (S-03.048) */
+	S03_MODE_ENCRYPTED,	/* format 2 or 3 marked encrypted (S-03.048, S-03.076) */
 	S03_MODE_REFUSED	/* format above 3: fails the load (S-03.042) */
 };
 
@@ -199,6 +205,7 @@ struct s03_load {
 	uint32_t count;		/* and its sectors */
 	struct s03_header header;	/* the chosen partition's, once read */
 	uint32_t crc;		/* S03_LOAD_CRC: the image's own */
+	bool opened;		/* S03_LOAD_OK: stored encrypted, made plain by env->open */
 };
 
 /*

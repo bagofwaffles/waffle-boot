@@ -435,6 +435,22 @@ static void store_load(struct opxy_master *m, bool established, unsigned slot)
 }
 #endif
 
+#if !defined(OPXY_TEST_OS)
+/*
+ * S-03.076: an OS the eMMC holds encrypted, made plain with the unit's own
+ * key where it lies. Its header's CRC judges the result.
+ * SPEC-Q: the stored form (the cipher's mode, its initialization vector, the
+ * padding) is not stated, so nothing is opened: S-03.048 stands.
+ */
+static bool os_open(void *ctx, uint8_t *p, uint32_t n)
+{
+	(void)ctx;
+	(void)p;
+	(void)n;
+	return false;
+}
+#endif
+
 /* The eMMC through the bridge client, with its boot partitions' size. */
 static void emmc_client(struct opxy_master *m, uint32_t boot_size)
 {
@@ -443,6 +459,8 @@ static void emmc_client(struct opxy_master *m, uint32_t boot_size)
 	/* software: the reference behind crc32_fast, and the CRCs written */
 	m->emmc.crc32 = opxy_crc32_long;
 	m->emmc.crc32_fast = opxy_crc32_check;	/* S-03.044 */
+	m->emmc.open = OPXY_TESTOS_OR(NULL, os_open);	/* S-03.076 */
+	m->emmc.open_ctx = m;
 	m->emmc.boot_size = boot_size;
 	m->emmc.scratch = emmc_scratch;
 	m->emmc.scratch_len = sizeof(emmc_scratch);
@@ -760,10 +778,11 @@ static bool file_start(const struct opxy_master *m)
 	return m->boot_reason == S04_REASON_OS_FILE || S04_REASON_IS_OS_LIST(m->boot_reason);
 }
 
-/* S-09.082, S-09.084: a release that names the master's copy */
+/* S-09.082, S-09.084: a release that names the master's copy; S-05.046: an
+ * OS stored encrypted was pushed, as a RAM start's image is */
 static bool copy_release(const struct opxy_master *m)
 {
-	return file_start(m) || m->ram_img != NULL;
+	return file_start(m) || m->ram_img != NULL || stage_load.opened;
 }
 
 /* S-05.045: the host's image copied to the staging area, and its CRC-32
@@ -841,6 +860,23 @@ static enum s05_fail stage_os_file(struct opxy_master *m, uint32_t *length)
 }
 #endif
 
+/*
+ * S-05.046: the slave's copy of an OS stored encrypted is this one, made
+ * plain here: the slave needs no key, and checks what it was given against
+ * the length and CRC-32 of the release.
+ */
+static enum s05_fail stage_opened(struct opxy_master *m)
+{
+	s14_log_str(&m->sv.log, S14_INFO, S14_TAG("boot"),
+		    "os stored encrypted: opened with the unit's key");
+	if (!wb_has(opxy_dev(m), WB_F_SECOND_CPU))
+		return S05_FAIL_NONE;
+	stage_file_crc = stage_load.header.crc;
+	stage_crc_peripheral = false;
+	return opxy_bridge_push(m, (const uint8_t *)(uintptr_t)OPXY_STAGING, stage_load.length,
+				NULL) ? S05_FAIL_NONE : S05_FAIL_SLAVE;
+}
+
 /* S-05.005-S-05.007 over S-03.040-S-03.048. */
 static enum s05_fail stage(void *ctx, uint32_t *length)
 {
@@ -864,7 +900,7 @@ static enum s05_fail stage(void *ctx, uint32_t *length)
 	OPXY_TIMING_COPY(m, false);
 	OPXY_TESTOS_OR((void)0, opxy_bridge_copy_link(m, false));
 	*length = ld->length;
-	return opxy_stage_fail(ld);
+	return ld->opened ? stage_opened(m) : opxy_stage_fail(ld);
 }
 
 /*

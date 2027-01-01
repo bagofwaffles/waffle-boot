@@ -126,6 +126,8 @@ static struct s03_env env_guarded(void)
 	env.scratch_len = sizeof scratch;
 	env.max_xfer = 8u;
 	env.crc32_fast = NULL;
+	env.open = NULL;
+	env.open_ctx = NULL;
 	return env;
 }
 

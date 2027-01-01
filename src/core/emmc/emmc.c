@@ -243,8 +243,9 @@ uint32_t s03_sectors(uint32_t length)
 /* --- The load --- */
 
 /* S-03.042, in its order, with B from the eMMC. */
-static enum s03_load_result header_check(const struct s03_header *h, uint32_t boot_size)
+static enum s03_load_result header_check(const struct s03_env *env, const struct s03_header *h)
 {
+	const uint32_t boot_size = env->boot_size;
 	uint64_t need;
 
 	if (h->length == 0u)
@@ -257,8 +258,10 @@ static enum s03_load_result header_check(const struct s03_header *h, uint32_t bo
 	switch (s03_header_mode(h)) {
 	case S03_MODE_REFUSED:
 		return S03_LOAD_FORMAT;
-	case S03_MODE_ENCRYPTED:		/* S-03.048 */
-		return S03_LOAD_ENCRYPTED;
+	case S03_MODE_ENCRYPTED:		/* S-03.048, S-03.076 */
+		if (env->open == NULL || !env->open(env->open_ctx, NULL, 0u))
+			return S03_LOAD_ENCRYPTED;
+		break;
 	case S03_MODE_PLAIN:
 		break;
 	default:
@@ -311,7 +314,7 @@ static enum s03_load_result load_body(const struct s03_env *env, uint8_t *stagin
 		out->part = S03_PART_BP2;
 	}
 	/* S-03.042: no image read when the header fails; S-03.045: no fallback. */
-	r = header_check(h, env->boot_size);
+	r = header_check(env, h);
 	if (r != S03_LOAD_OK)
 		return r;
 	/* S-03.043: sectors 1 to N into the staging area. */
@@ -327,6 +330,13 @@ static enum s03_load_result load_body(const struct s03_env *env, uint8_t *stagin
 			return load_io(out, S03_STEP_IMAGE, out->part);
 		}
 		done += cnt;
+	}
+	/* S-03.076: the header's CRC is the plaintext's, so what opens wrong
+	 * fails S-03.044 */
+	if (s03_header_mode(h) == S03_MODE_ENCRYPTED) {
+		if (!env->open(env->open_ctx, staging, n * S03_SECTOR))
+			return S03_LOAD_ENCRYPTED;
+		out->opened = true;
 	}
 	/* S-03.044 */
 	out->crc = env->crc32_fast != NULL ? env->crc32_fast(0u, staging, h->length) : ~h->crc;
@@ -351,6 +361,7 @@ void s03_load_os(const struct s03_env *env, uint8_t *staging, uint32_t staging_c
 	out->count = 0;
 	out->header = (struct s03_header){ 0 };
 	out->crc = 0;
+	out->opened = false;
 	out->result = load_body(env, staging, staging_cap, out);
 	/* S-03.007, S-03.046: always end on the user area. A failure before
 	 * it stays the one the load reports. */
@@ -360,8 +371,10 @@ void s03_load_os(const struct s03_env *env, uint8_t *staging, uint32_t staging_c
 			(void)load_io(out, S03_STEP_USER, S03_PART_USER);
 		out->result = S03_LOAD_IO;
 	}
-	if (out->result != S03_LOAD_OK)
+	if (out->result != S03_LOAD_OK) {
 		out->length = 0;
+		out->opened = false;
+	}
 }
 
 /* --- The writer --- */

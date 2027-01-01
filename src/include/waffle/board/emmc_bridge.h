@@ -126,6 +126,14 @@ void opxy_bridge_copy_single(struct opxy_master *m);
  */
 bool opxy_bridge_load_os(struct opxy_master *m, uint8_t *staging, uint32_t cap,
 			 struct s03_load *out);
+/*
+ * S-09.084: an image of len bytes into the slave's staging area, in order
+ * from 0, over the raised link, plain again after it; progress(m, done,
+ * len) after each piece but the last (NULL: none). False when a piece did
+ * not go.
+ */
+bool opxy_bridge_push(struct opxy_master *m, const uint8_t *img, uint32_t len,
+		      void (*progress)(struct opxy_master *m, uint32_t done, uint32_t total));
 /* S-09.081: why the quad data replies were not taken up or were dropped
  * (S09_QW_...), in words. */
 const char *opxy_bridge_qdata_why(unsigned why);

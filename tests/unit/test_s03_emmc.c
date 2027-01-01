@@ -367,6 +367,107 @@ static void test_load_failures(void)
 	}
 }
 
+/* S-03.076: an encrypted image made plain by the board's hook, a fake one
+ * here that inverts every byte. */
+static struct {
+	bool can, fails;
+	unsigned asked, opened;
+	unsigned reads_when_asked;	/* image reads before the question */
+	uint32_t n;
+} g_op;
+
+static unsigned image_reads(void)
+{
+	unsigned k = 0;
+
+	for (unsigned i = 0; i < g_e.nlog; i++)
+		k += g_e.log[i].kind == 'r' && g_e.log[i].a != 0u;	/* past the header */
+	return k;
+}
+
+static bool op_open(void *ctx, uint8_t *p, uint32_t n)
+{
+	CHECK(ctx == &g_op);
+	if (p == NULL) {
+		CHECK_EQ(n, 0);
+		g_op.asked++;
+		g_op.reads_when_asked = image_reads();
+		return g_op.can;
+	}
+	g_op.opened++;
+	g_op.n = n;
+	for (uint32_t i = 0; i < n; i++)
+		p[i] ^= 0xFFu;
+	return !g_op.fails;
+}
+
+static struct s03_load op_load(const char *state, bool can, bool fails)
+{
+	struct s03_env env;
+	struct s03_load ld;
+
+	memset(&g_op, 0, sizeof g_op);
+	g_op.can = can;
+	g_op.fails = fails;
+	build_state(S03_PART_BP1, state, 1);
+	if (strncmp(state, "enc", 3) == 0)	/* the stored region, inverted */
+		for (uint32_t i = S03_SECTOR; i < g_e.B; i++)
+			g_fe_bp1[i] ^= 0xFFu;
+	fe_reset(&g_e);
+	env = env_now();
+	env.open = op_open;
+	env.open_ctx = &g_op;
+	memset(&ld, 0xA5, sizeof ld);
+	s03_load_os(&env, g_staging, sizeof g_staging, &ld);
+	return ld;
+}
+
+static void test_opened(void)
+{
+	static const char *const states[] = { "enc_f3", "enc_f2" };
+	static const uint32_t lens[] = { L_B, 0x11000u };
+	struct s03_load ld;
+
+	fe_init(&g_e, V_B);
+	build_state(S03_PART_BP2, "erased", 2);
+	for (unsigned i = 0; i < N(states); i++) {
+		ld = op_load(states[i], true, false);
+		CHECK_EQ(ld.result, S03_LOAD_OK);
+		CHECK(ld.opened && g_op.asked == 1u && g_op.opened == 1u);
+		CHECK_EQ(g_op.reads_when_asked, 0);
+		CHECK_EQ(g_op.n, s03_sectors(lens[i]) * S03_SECTOR);
+		CHECK_EQ(ld.length, lens[i]);
+		fill(g_img, lens[i], 1);
+		CHECK(memcmp(g_staging, g_img, lens[i]) == 0);
+		/* no key: as without the hook, none of the image read */
+		ld = op_load(states[i], false, false);
+		CHECK_EQ(ld.result, S03_LOAD_ENCRYPTED);
+		CHECK(!ld.opened && g_op.opened == 0u && image_reads() == 0u);
+		CHECK_EQ(ld.length, 0);
+		/* the hook gives up on the way */
+		ld = op_load(states[i], true, true);
+		CHECK_EQ(ld.result, S03_LOAD_ENCRYPTED);
+		CHECK(!ld.opened && ld.length == 0u);
+	}
+	/* opened to other bytes than the header's CRC is of */
+	(void)op_load("enc_f3", true, false);
+	g_fe_bp1[S03_SECTOR + 100u] ^= 1u;
+	{
+		struct s03_env env = env_now();
+
+		env.open = op_open;
+		env.open_ctx = &g_op;
+		s03_load_os(&env, g_staging, sizeof g_staging, &ld);
+		CHECK_EQ(ld.result, S03_LOAD_CRC);
+		CHECK(!ld.opened && ld.length == 0u);
+	}
+	/* a plain image, and format 0 whatever its byte, never ask */
+	ld = op_load("good", true, false);
+	CHECK(ld.result == S03_LOAD_OK && !ld.opened && g_op.asked == 0u && g_op.opened == 0u);
+	ld = op_load("f0_enc_byte", true, false);
+	CHECK(ld.result == S03_LOAD_OK && !ld.opened && g_op.asked == 0u && g_op.opened == 0u);
+}
+
 /* --- the writer (S-03.050-.067) --- */
 
 static void start_state(int start)
@@ -1242,6 +1343,7 @@ int main(void)
 	test_headers();
 	test_load_table();
 	test_load_failures();
+	test_opened();
 	test_write_table();
 	test_watched_is_the_write();
 	test_cache();
