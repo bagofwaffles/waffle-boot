@@ -393,6 +393,8 @@ class Mtp:
         self.t = transport
         self.tid = 0
         self.session = 0
+        self.opened = False
+        self.ended = True                       # the last transaction had its response
         self.stale = 0
 
     def drain(self):
@@ -427,6 +429,7 @@ class Mtp:
     def transaction(self, code, params=(), send=None):
         """Runs one operation; (response code, response parameters, data or None if no data phase)."""
         self.tid += 1
+        self.ended = False
         self.t.write(struct.pack('<IHHI%dI' % len(params), 12 + 4 * len(params), CMD, code, self.tid,
                                  *params))
         if send is not None:
@@ -445,6 +448,7 @@ class Mtp:
             if tid != self.tid:
                 raise Failure('response to transaction %d during transaction %d' % (tid, self.tid))
             n = min(len(payload) // 4, 5)
+            self.ended = True
             return rcode, struct.unpack('<%dI' % n, payload[:4 * n]), data
 
     def _send_data(self, code, payload):
@@ -471,12 +475,25 @@ class Mtp:
     def open_session(self):
         self.session += 1
         code, _, _ = self.transaction(OP_OPEN, (self.session,))
-        if code not in (OK, ALREADY_OPEN):      # S-16.176
+        if code == ALREADY_OPEN:                # S-16.176: an earlier client's, with its old listing
+            self.close_session()
+            code, _, _ = self.transaction(OP_OPEN, (self.session,))
+        if code not in (OK, ALREADY_OPEN):
             raise Failure('OpenSession answered %s' % response_name(code))
+        self.opened = True
 
     def close_session(self):
+        self.opened = False
         code, _, _ = self.transaction(OP_CLOSE)
         return code == OK
+
+    def end(self):
+        """Closes a session a failed command left open, unless its last transaction did not end."""
+        if self.opened and self.ended:
+            try:
+                self.close_session()
+            except Failure:
+                pass
 
     def device_info(self):
         r = Reader(self.read_op('GetDeviceInfo', OP_DEVICE_INFO))
@@ -1020,6 +1037,16 @@ def load(a):
 
 
 def run(a, content, mtp, out):
+    try:
+        run_command(a, content, mtp, out)
+    finally:
+        mtp.end()
+    if mtp.stale:
+        print('note: dropped %d data block(s) left from earlier transactions (S-16.064)' % mtp.stale,
+              file=out)
+
+
+def run_command(a, content, mtp, out):
     if a.command == 'ls':
         cmd_ls(mtp, out)
     elif a.command == 'tree':
@@ -1036,9 +1063,6 @@ def run(a, content, mtp, out):
         cmd_verify(mtp, a.name, content, out)
     else:
         cmd_put(mtp, a.file, a.name, content, out)
-    if mtp.stale:
-        print('note: dropped %d data block(s) left from earlier transactions (S-16.064)' % mtp.stale,
-              file=out)
 
 
 def main(argv=None):
