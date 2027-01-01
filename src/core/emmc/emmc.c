@@ -4,6 +4,7 @@
  * the OS writer and the user-area map.
  */
 #include "waffle/emmc/emmc.h"
+#include "waffle/emmc/sealed.h"
 
 #include "waffle/util/bytes.h"
 
@@ -259,7 +260,7 @@ static enum s03_load_result header_check(const struct s03_env *env, const struct
 	case S03_MODE_REFUSED:
 		return S03_LOAD_FORMAT;
 	case S03_MODE_ENCRYPTED:		/* S-03.048, S-03.076 */
-		if (env->open == NULL || !env->open(env->open_ctx, NULL, 0u))
+		if (env->sealed == NULL || !s03_sealed_can(env->sealed, h->format))
 			return S03_LOAD_ENCRYPTED;
 		break;
 	case S03_MODE_PLAIN:
@@ -289,6 +290,39 @@ static enum s03_load_result read_header(const struct s03_env *env, unsigned part
 		return load_io(out, S03_STEP_HEADER, part);
 	s03_header_decode(hdr, &out->header);
 	return S03_LOAD_OK;
+}
+
+/* S-03.044: the image's CRC-32, in out->crc, against its header's. */
+static bool crc_matches(const struct s03_env *env, const uint8_t *image, struct s03_load *out)
+{
+	const struct s03_header *h = &out->header;
+
+	out->crc = env->crc32_fast != NULL ? env->crc32_fast(0u, image, h->length) : ~h->crc;
+	if (out->crc != h->crc)
+		out->crc = env->crc32(0u, image, h->length);
+	return out->crc == h->crc;
+}
+
+/* S-03.076: the region's n bytes opened. The header's CRC is the
+ * plaintext's, and says which way to complete the image was right. */
+static enum s03_load_result open_image(const struct s03_env *env, uint8_t *image, uint32_t n,
+				       struct s03_load *out)
+{
+	struct s03_sealed *s = env->sealed;
+	enum s03_load_result r = S03_LOAD_CRC;
+
+	if (!s03_sealed_decrypt(s, out->header.format, image, n, out->header.length))
+		return S03_LOAD_ENCRYPTED;
+	out->crc = ~out->header.crc;
+	while (r != S03_LOAD_OK && s03_sealed_next(s, image)) {
+		if (crc_matches(env, image, out)) {
+			out->opened = s->way;
+			out->length = out->header.length;
+			r = S03_LOAD_OK;
+		}
+	}
+	s03_sealed_end(s);
+	return r;
 }
 
 static enum s03_load_result load_body(const struct s03_env *env, uint8_t *staging,
@@ -331,18 +365,9 @@ static enum s03_load_result load_body(const struct s03_env *env, uint8_t *stagin
 		}
 		done += cnt;
 	}
-	/* S-03.076: the header's CRC is the plaintext's, so what opens wrong
-	 * fails S-03.044 */
-	if (s03_header_mode(h) == S03_MODE_ENCRYPTED) {
-		if (!env->open(env->open_ctx, staging, n * S03_SECTOR))
-			return S03_LOAD_ENCRYPTED;
-		out->opened = true;
-	}
-	/* S-03.044 */
-	out->crc = env->crc32_fast != NULL ? env->crc32_fast(0u, staging, h->length) : ~h->crc;
-	if (out->crc != h->crc)
-		out->crc = env->crc32(0u, staging, h->length);
-	if (out->crc != h->crc)
+	if (s03_header_mode(h) == S03_MODE_ENCRYPTED)
+		return open_image(env, staging, n * S03_SECTOR, out);
+	if (!crc_matches(env, staging, out))
 		return S03_LOAD_CRC;
 	out->length = h->length;
 	return S03_LOAD_OK;
@@ -361,7 +386,7 @@ void s03_load_os(const struct s03_env *env, uint8_t *staging, uint32_t staging_c
 	out->count = 0;
 	out->header = (struct s03_header){ 0 };
 	out->crc = 0;
-	out->opened = false;
+	out->opened = S03_NOT_SEALED;
 	out->result = load_body(env, staging, staging_cap, out);
 	/* S-03.007, S-03.046: always end on the user area. A failure before
 	 * it stays the one the load reports. */
@@ -373,7 +398,7 @@ void s03_load_os(const struct s03_env *env, uint8_t *staging, uint32_t staging_c
 	}
 	if (out->result != S03_LOAD_OK) {
 		out->length = 0;
-		out->opened = false;
+		out->opened = S03_NOT_SEALED;
 	}
 }
 

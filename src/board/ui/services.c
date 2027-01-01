@@ -1028,6 +1028,10 @@ _Static_assert(S15_AT_COUNT == S09_AT_COUNT && S15_AT_IN_POLL == S09_LOST_IN_POL
  * nothing about the image, so it is S05_FAIL_SELECT and writes no record. */
 enum s05_fail opxy_stage_fail(const struct s03_load *ld)
 {
+	/* S-03.076: an encrypted image that did not come out right is one
+	 * that could not be opened, for the reinstall line (S-15.161) */
+	if (ld->result == S03_LOAD_CRC && s03_header_mode(&ld->header) == S03_MODE_ENCRYPTED)
+		return S05_FAIL_ENCRYPTED;
 	switch (ld->result) {
 	case S03_LOAD_OK:
 		return S05_FAIL_NONE;

@@ -1256,7 +1256,7 @@ void s15_osw_reason(struct s15_buf *out, enum s15_osw_why why, unsigned part,
 		s15_buf_str(out, "no OS installed");
 		break;
 	case S15_OSW_WHY_ENCRYPTED:
-		s15_buf_str(out, "it is stored encrypted");
+		s15_buf_str(out, "stored encrypted, could not be opened");
 		break;
 	case S15_OSW_WHY_CRC:
 		s15_buf_str(out, "the installed OS is damaged");

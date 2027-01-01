@@ -101,4 +101,4 @@ stay on the drive until removed (**Remove**, held 5 s). See [the boot menu](Boot
 | `The keys do not answer.` | The backplane update did not finish, and the keys and the power switch wait for it. Keep power connected and copy the package to the disk again: it installs without asking |
 | `Last install did not finish.` | The unit stopped mid-install. Install the same package again |
 | `Bootloader  Skipped: written, runs on restart` | The same package was installed again before a restart: its bootloader is already in the other slot and starts after the next restart |
-| `OS needs reinstalling: install a TE firmware update` | The OS on the eMMC is stored encrypted, which waffle-boot cannot load. An install of the OS writes it in a form it can |
+| `OS needs reinstalling: install a TE firmware update` | The OS on the eMMC is stored encrypted, and waffle-boot could not open it: the unit's key does not read or is not this image's, or the image is damaged or of a form it does not know. An install of the OS writes it unencrypted |

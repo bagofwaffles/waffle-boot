@@ -22,6 +22,7 @@
  */
 #include <time.h>
 
+#include "s03_toy_seal.h"
 #include "waffle/bridge/files.h"
 #include "waffle/bridge/slave.h"
 #include "waffle/mtp/volume.h"
@@ -4472,15 +4473,6 @@ static void sv_progress(void *c, uint32_t done, uint32_t total)
 	svp.calls++;
 }
 
-static bool sv_open(void *c, uint8_t *p, uint32_t n)
-{
-	const bool *can = c;
-
-	for (uint32_t i = 0; p != NULL && i < n; i++)
-		p[i] ^= 0xFFu;
-	return *can;
-}
-
 /* The file's bytes are d's, n of them. */
 static bool same_file(const char *path, const uint8_t *d, uint32_t n)
 {
@@ -4496,8 +4488,6 @@ static void sv_install(uint8_t *bp, const uint8_t *os, uint32_t n, uint8_t encry
 	s03_header_encode(n, ref_crc32(0, os, n), 1u, bp);
 	bp[S03_ENCRYPTED_OFF] = encrypted;
 	memcpy(bp + S03_SECTOR, os, n);
-	for (uint32_t i = 0; encrypted != 0u && i < s03_sectors(n) * S03_SECTOR; i++)
-		bp[S03_SECTOR + i] ^= 0xFFu;
 }
 
 /* S-15.231: the installed OS as a file of /yaffs2/os */
@@ -4512,7 +4502,8 @@ static void test_os_save(void)
 	static struct s15_os_files l;
 	struct s09_stat st;
 	char byname[80], sum[64];
-	bool can = true;
+	static struct toy toy;
+	static struct s03_sealed seal;
 
 	t_case = "os save";
 	fresh();
@@ -4564,15 +4555,19 @@ static void test_os_save(void)
 	CHECK(SAVE("65535.65535.65535+65535") && strcmp(r.name, "os-65535.65535.65535+65535.ldr") == 0);
 
 	/* stored encrypted: as the start takes it */
-	os_stream(os, n, 9);
+	toy_init(&toy, &seal);
+	toy_stream(os, n - 1u, 600u, 9u);
 	sv_install(emmc.bp[1], os, n, 1u);
+	toy_seal(&toy, 3u, false, emmc.bp[1] + S03_SECTOR, s03_sectors(n) * S03_SECTOR);
 	CHECK(!SAVE("2") && r.why == S15_OSW_WHY_ENCRYPTED);
-	env.open = sv_open;
-	env.open_ctx = &can;
+	env.sealed = &seal;
 	CHECK(SAVE("2") && r.ok && same_file("/yaffs2/os/os-2.ldr", os, n));
-	can = false;
+	toy.has_key = false;
 	CHECK(!SAVE("3") && r.why == S15_OSW_WHY_ENCRYPTED);
-	env.open = NULL;
+	toy.has_key = true;
+	toy.key[0] ^= 1u;			/* another unit's */
+	CHECK(!SAVE("3") && r.why == S15_OSW_WHY_ENCRYPTED);
+	env.sealed = NULL;
 
 	/* damaged, and no boot stream: nothing saved */
 	sv_install(emmc.bp[1], os, n, 0u);
@@ -4628,8 +4623,7 @@ static void test_os_write(void)
 	env.scratch_len = sizeof scratch;
 	env.max_xfer = 0;		/* the client splits into 128 sectors */
 	env.crc32_fast = NULL;
-	env.open = NULL;
-	env.open_ctx = NULL;
+	env.sealed = NULL;
 	CHECK_EQ(env.boot_size, B_SIZE);
 
 	CHECK_EQ(os_write(&env, sizeof image, &e), S15_OSW_UNREADABLE);
@@ -4820,7 +4814,7 @@ static void test_absent(void)
 	fresh();
 	{
 		struct s03_emmc_ops cops;
-		struct s03_env env = { &cops, ref_crc32, B_SIZE, back, sizeof back, 0, NULL, NULL, NULL };
+		struct s03_env env = { &cops, ref_crc32, B_SIZE, back, sizeof back, 0, NULL, NULL };
 		struct s15_osw_end e;
 
 		s09_files_emmc_ops(&F, &cops);

@@ -317,12 +317,51 @@ def select_1f():
                                   'partition (cmd6 null)', 'rows': rows}
 
 
+# ---- sealed.json (S-03.076) ----
+
+SEALED_KEY = bytes(range(32))                   # made up, as is the chain's first vector
+SEALED_IV = bytes(range(0xA0, 0xB0))
+
+
+def small_os(length):
+    """A boot stream that starts as an OS image does, 16 zero bytes after its end."""
+    def fill(n, k):
+        return bytes((7 * i + (i >> 8) + k) & 0xFF for i in range(n))
+    img = (M.ldr_header(0x5004, 0x11A00000, 0, length - 16) +
+           M.ldr_header(0x0004, 0x08002000, 368, 0) + fill(368, 0) +
+           M.ldr_header(0x0004, 0x84000000, length - 448, 0) + fill(length - 448, 3) +
+           M.ldr_header(0x8004, 0x11A00000, 0, 0))
+    return img + bytes(length - len(img))
+
+
+def sealed():
+    rows = []
+    for name, fmt, length, restart in (
+            ('enc_f3_short', 3, 600, False), ('enc_f2_short', 2, 600, False),
+            ('enc_f3_two_pieces', 3, 66000, False), ('enc_f2_two_pieces', 2, 66000, False),
+            ('enc_f3_two_pieces_restart', 3, 66000, True), ('enc_f2_two_pieces_restart', 2, 66000, True)):
+        plain = small_os(length)
+        region = M.sealed(plain + bytes(-length % M.SECTOR), fmt, SEALED_KEY, SEALED_IV, True, restart)
+        assert M.open_sealed(region, fmt, SEALED_KEY, length, crc32(plain)) == (plain, restart), name
+        assert M.open_sealed(region, fmt, SEALED_KEY[::-1], length, crc32(plain)) is None, name
+        r = {'name': name, 'format': fmt, 'length': length, 'restart': restart, 'crc32': '%08x' % crc32(plain),
+             'header': M.pack_header(fmt, length, crc32(plain), 1, 1)[:16].hex(), 'region_sha256': sha(region),
+             'plaintext_sha256': sha(plain)}
+        if len(region) <= 1024:
+            r.update(region=region.hex(), plaintext=plain.hex())
+        else:
+            r.update(region_0_64=region[:64].hex(), region_65536_64=region[0x10000:0x10040].hex())
+        rows.append(r)
+    return {'key': SEALED_KEY.hex(), 'iv': SEALED_IV.hex(),
+            'note': 'the vector is made up; a reader is not given it', 'rows': rows}
+
+
 def main():
     images_dir = sys.argv[sys.argv.index('--images') + 1] if '--images' in sys.argv else None
     os.makedirs(VEC, exist_ok=True)
     for name, obj in (('headers', headers()), ('load_table', load_table(images_dir)),
                       ('write_sequences', write_sequences()), ('user_area', user_area()),
-                      ('select_1f', select_1f())):
+                      ('select_1f', select_1f()), ('sealed', sealed())):
         with open(os.path.join(VEC, name + '.json'), 'w') as f:
             json.dump(obj, f, indent=1)
             f.write('\n')

@@ -5,11 +5,15 @@
 #include <string.h>
 
 #include "waffle/board/emmc_bridge.h"
+#include "waffle/board/ops.h"
+#include "waffle/board/services.h"
 #include "waffle/drivers/bf70x/core.h"
 #include "waffle/drivers/bf70x/dmc.h"
 #include "waffle/drivers/bf70x/port.h"
 #include "waffle/drivers/bf70x/sec.h"
 #include "waffle/boot/memmap.h"
+#include "waffle/emmc/sealed.h"
+#include "waffle/install/crypto.h"
 #include "waffle/util/crc.h"
 
 struct opxy_master opxy_master;
@@ -437,18 +441,40 @@ static void store_load(struct opxy_master *m, bool established, unsigned slot)
 
 #if !defined(OPXY_TEST_OS)
 /*
- * S-03.076: an OS the eMMC holds encrypted, made plain with the unit's own
- * key where it lies. Its header's CRC judges the result.
- * SPEC-Q: the stored form (the cipher's mode, its initialization vector, the
- * padding) is not stated, so nothing is opened: S-03.048 stands.
+ * S-03.076: an OS the eMMC holds encrypted, opened with the unit's own key,
+ * on the packet engine where it serves. The key is read for each use and
+ * kept nowhere.
  */
-static bool os_open(void *ctx, uint8_t *p, uint32_t n)
+static const struct s11_crypto_ops *sealed_ops;	/* while an image is decrypted */
+
+static bool sealed_key(void *ctx, uint8_t key[32])
 {
 	(void)ctx;
-	(void)p;
-	(void)n;
-	return false;
+	return opxy_unit_ops.read_k0(NULL, key);
 }
+
+static void sealed_decrypt(void *ctx, const uint8_t key[32], uint8_t iv[16], const uint8_t *in,
+			   uint8_t *out, size_t n)
+{
+	static struct wire_crypto soft;
+
+	if (sealed_ops == NULL)
+		sealed_ops = opxy_crypto(ctx);
+	sealed_ops->aes256_cbc_decrypt(&soft, key, iv, in, out, n);
+}
+
+static void sealed_done(void *ctx)
+{
+	(void)ctx;
+	opxy_crypto_end();
+	sealed_ops = NULL;
+}
+
+static _Alignas(4) uint8_t sealed_buf[0x1000];
+static struct s03_sealed sealed = {
+	.key = sealed_key, .decrypt = sealed_decrypt, .done = sealed_done,
+	.buf = sealed_buf, .buf_len = sizeof sealed_buf,
+};
 #endif
 
 /* The eMMC through the bridge client, with its boot partitions' size. */
@@ -459,8 +485,8 @@ static void emmc_client(struct opxy_master *m, uint32_t boot_size)
 	/* software: the reference behind crc32_fast, and the CRCs written */
 	m->emmc.crc32 = opxy_crc32_long;
 	m->emmc.crc32_fast = opxy_crc32_check;	/* S-03.044 */
-	m->emmc.open = OPXY_TESTOS_OR(NULL, os_open);	/* S-03.076 */
-	m->emmc.open_ctx = m;
+	OPXY_TESTOS_OR((void)0, sealed.ctx = m);
+	m->emmc.sealed = OPXY_TESTOS_OR(NULL, &sealed);	/* S-03.076 */
 	m->emmc.boot_size = boot_size;
 	m->emmc.scratch = emmc_scratch;
 	m->emmc.scratch_len = sizeof(emmc_scratch);
@@ -782,7 +808,7 @@ static bool file_start(const struct opxy_master *m)
  * OS stored encrypted was pushed, as a RAM start's image is */
 static bool copy_release(const struct opxy_master *m)
 {
-	return file_start(m) || m->ram_img != NULL || stage_load.opened;
+	return file_start(m) || m->ram_img != NULL || stage_load.opened != S03_NOT_SEALED;
 }
 
 /* S-05.045: the host's image copied to the staging area, and its CRC-32
@@ -863,12 +889,23 @@ static enum s05_fail stage_os_file(struct opxy_master *m, uint32_t *length)
 /*
  * S-05.046: the slave's copy of an OS stored encrypted is this one, made
  * plain here: the slave needs no key, and checks what it was given against
- * the length and CRC-32 of the release.
+ * the length and CRC-32 of the release. It is sent only once S-05.024's
+ * check has passed here.
  */
 static enum s05_fail stage_opened(struct opxy_master *m)
 {
-	s14_log_str(&m->sv.log, S14_INFO, S14_TAG("boot"),
-		    "os stored encrypted: opened with the unit's key");
+	struct s14_text t;
+
+	s14_text_init(&t);
+	s14_text_str(&t, "os stored encrypted, format ");
+	s14_text_dec(&t, stage_load.header.format);
+	s14_text_str(&t, stage_load.opened == S03_CHAIN_RESTARTED ?
+				 ": opened, the chain restarted every 64 KiB" :
+				 ": opened, one chain");
+	s14_log_text(&m->sv.log, S14_INFO, S14_TAG("boot"), &t);
+	if (s05_check_image((const uint8_t *)(uintptr_t)OPXY_STAGING, stage_load.length) !=
+	    S05_ACCEPT)
+		return S05_FAIL_REFUSED;
 	if (!wb_has(opxy_dev(m), WB_F_SECOND_CPU))
 		return S05_FAIL_NONE;
 	stage_file_crc = stage_load.header.crc;
@@ -900,7 +937,7 @@ static enum s05_fail stage(void *ctx, uint32_t *length)
 	OPXY_TIMING_COPY(m, false);
 	OPXY_TESTOS_OR((void)0, opxy_bridge_copy_link(m, false));
 	*length = ld->length;
-	return ld->opened ? stage_opened(m) : opxy_stage_fail(ld);
+	return ld->opened != S03_NOT_SEALED ? stage_opened(m) : opxy_stage_fail(ld);
 }
 
 /*

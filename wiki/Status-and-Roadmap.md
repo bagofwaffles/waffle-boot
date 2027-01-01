@@ -33,8 +33,6 @@ Open work is tracked in the repository's issues.
 
 - Repairing the factory first stage. It is not part of this project; a failed write of it needs a flash
   programmer.
-- Decrypting an OS stored encrypted on the eMMC. The boot menu then says
-  `OS needs reinstalling: install a TE firmware update`.
 
 ## Security
 

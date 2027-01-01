@@ -514,7 +514,7 @@ number keys; the view shows them on request (shift or tempo).
 - The settings are kept per slot in the SPI flash, each at its default when the slot's settings sector
   holds no valid record for the image it runs (S-15.172).
 - The main screen shows the failed-start notice only when this boot's start of the OS failed (S-15.163):
-  `The OS could not be started.` and a `   Reason: …` line; for an image marked encrypted the
+  `The OS could not be started.` and a `   Reason: …` line; for an image stored encrypted that could not be opened the
   OS-reinstall line is its reason (S-15.161). Device Info then gives the failed step on its `OS start`
   row.
 - The view's motion is off while a long operation holds the keys, a scan or an install runs, or a

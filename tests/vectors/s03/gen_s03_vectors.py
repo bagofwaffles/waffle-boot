@@ -81,6 +81,19 @@ def main():
     w('};')
     w('')
 
+    sl = load('sealed.json')
+    w('/* sealed.json: the rows that give the whole region */')
+    w('static const uint8_t v_sealed_key[32] = %s;' % carr(bytes.fromhex(sl['key'])))
+    w('struct v_seal { const char *name; uint8_t header[16]; uint8_t region[1024]; uint8_t plain[600]; };')
+    w('static const struct v_seal v_sealed[] = {')
+    for r in sl['rows']:
+        if 'region' in r:
+            region, plain = bytes.fromhex(r['region']), bytes.fromhex(r['plaintext'])
+            assert len(region) == 1024 and len(plain) == 600
+            w('\t{"%s", %s, %s, %s},' % (r['name'], carr(bytes.fromhex(r['header'])), carr(region), carr(plain)))
+    w('};')
+    w('')
+
     lt = load('load_table.json')
     w('#define V_B %du' % lt['B'])
     w('/* load_table.json: states index v_load_states; expect 0 no_os 1 BP1 2 BP2 */')

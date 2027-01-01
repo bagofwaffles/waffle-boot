@@ -187,7 +187,7 @@ enum s15_osw_why {
 	S15_OSW_WHY_MOVED,	/* S-15.204: its place in /os is another file's now */
 	/* S-15.231, saving the installed OS: */
 	S15_OSW_WHY_NO_OS,	/* no boot partition holds an OS to start */
-	S15_OSW_WHY_ENCRYPTED,	/* it is stored encrypted, and was not opened */
+	S15_OSW_WHY_ENCRYPTED,	/* it is stored encrypted, and could not be opened */
 	S15_OSW_WHY_CRC,	/* its CRC-32 is not its header's (S-03.044) */
 	S15_OSW_WHY_DRIVE_FULL,	/* value the bytes needed, limit those free */
 	S15_OSW_WHY_SAVE	/* the file was not written; value: the errno */

@@ -34,6 +34,7 @@
 #include "s06_test.h"
 #include "s06_fake.h"
 #include "support/fake_core.h"
+#include "s03_toy_seal.h"
 #include "waffle/board/boot.h"
 #include "waffle/board/emmc_bridge.h"
 #include "waffle/board/ops.h"
@@ -240,7 +241,7 @@ static uint32_t st_os(void *c, uint32_t len, uint32_t crc)
 	if (len == 0u)
 		return 0;		/* the slave's own OS staged and accepted */
 	/* as board/boot/slave.c's stage_pushed(), S-05.024's check apart */
-	if (len != 0u && pushed != 0u) {
+	if (pushed != 0u) {
 		const bool same = pushed == len && wire_crc32(0u, sl_staging, len) == crc;
 
 		pushed = 0;
@@ -1323,15 +1324,6 @@ static void test_file_refused(void)
 		     S15_OSW_WHY_TOO_LARGE, S03_OS_MAX + 1u, S03_OS_MAX);
 }
 
-/* S-03.076: what stands for the cipher here, every byte inverted. */
-static bool inverted(void *ctx, uint8_t *p, uint32_t n)
-{
-	(void)ctx;
-	for (uint32_t i = 0; p != NULL && i < n; i++)
-		p[i] ^= 0xFFu;
-	return true;
-}
-
 /*
  * S-05.046: an OS the eMMC holds encrypted. The master reads it over the
  * bridge, opens it, sends the plain image to the slave and releases it by
@@ -1344,15 +1336,22 @@ static void test_opened_start(void)
 	struct s03_emmc_ops bops;
 	struct s03_env env;
 	struct s03_load ld;
-	unsigned reads;
+	static struct toy toy;
+	static struct s03_sealed seal;
 	uint32_t crc;
 
 	for (unsigned bad = 0; bad < 2u; bad++) {
+		unsigned reads;
+
 		t_case = bad != 0u ? "opened start, a byte changed" : "opened start";
 		times_unit();
 		put_os(len, 11u);
+		toy_init(&toy, &seal);
+		toy_stream(image, len, 600u, 11u);
+		s03_header_encode(len, wire_crc32(0u, image, len), 1u, bp[1]);
 		bp[1][S03_ENCRYPTED_OFF] = 1u;
-		(void)inverted(NULL, bp[1] + S03_SECTOR, s03_sectors(len) * S03_SECTOR);
+		memcpy(bp[1] + S03_SECTOR, image, len);
+		toy_seal(&toy, 3u, false, bp[1] + S03_SECTOR, s03_sectors(len) * S03_SECTOR);
 		fresh();
 		pushed = 0;
 		while (!bus.ready(bus.ctx))
@@ -1368,9 +1367,9 @@ static void test_opened_start(void)
 		env.max_xfer = 128u;
 		s03_load_os(&env, staging, S03_OS_MAX, &ld);
 		CHECK_EQ(ld.result, S03_LOAD_ENCRYPTED);	/* no way to open it */
-		env.open = inverted;
+		env.sealed = &seal;
 		s03_load_os(&env, staging, S03_OS_MAX, &ld);
-		CHECK(ld.result == S03_LOAD_OK && ld.opened && ld.length == len);
+		CHECK(ld.result == S03_LOAD_OK && ld.opened == S03_ONE_CHAIN && ld.length == len);
 		CHECK(memcmp(staging, image, len) == 0);
 		CHECK_EQ(sl_part, S03_PART_USER);
 		reads = mm.reads;

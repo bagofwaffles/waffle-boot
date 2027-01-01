@@ -1451,7 +1451,8 @@ static bool save_load(const struct s03_env *env, uint8_t *image, uint32_t cap,
 	case S03_LOAD_ENCRYPTED:
 		return not_saved(out, S15_OSW_WHY_ENCRYPTED, 0, 0);
 	case S03_LOAD_CRC:
-		return not_saved(out, S15_OSW_WHY_CRC, 0, 0);
+		return not_saved(out, s03_header_mode(&ld->header) == S03_MODE_ENCRYPTED ?
+				      S15_OSW_WHY_ENCRYPTED : S15_OSW_WHY_CRC, 0, 0);
 	case S03_LOAD_IO:
 		out->part = ld->step_part;
 		return ld->step == S03_STEP_IMAGE || ld->step == S03_STEP_HEADER ?
@@ -1502,7 +1503,9 @@ static bool save_write(struct s09_files *f, const uint8_t *image, uint32_t len,
 	same = osw_same(f, SAVE_TEMP, image, len);
 	if (same < 0)
 		return not_saved(out, S15_OSW_WHY_READ, f->err, 0);
-	return same > 0 || not_saved(out, S15_OSW_WHY_READS_DIFFER, 0, 0);
+	if (same == 0)
+		return not_saved(out, S15_OSW_WHY_READS_DIFFER, 0, 0);
+	return true;
 }
 
 bool s09_files_os_save(struct s09_files *f, const struct s03_env *env, uint8_t *image,
