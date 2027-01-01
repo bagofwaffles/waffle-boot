@@ -695,7 +695,7 @@ static bool c_copy(void *ctx, const char *from, const char *to)
 }
 
 static const struct s11_fs_ops content_fs = {
-	c_stat, c_read, c_list, c_remove, c_move, c_copy, NULL,
+	c_stat, c_read, c_list, c_remove, c_move, c_copy, NULL, NULL,
 };
 
 static enum s11_result s_content(void *ctx)

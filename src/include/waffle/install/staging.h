@@ -152,6 +152,9 @@ struct s11_fs_ops {
 	bool (*move)(void *ctx, const char *from, const char *to);
 	/* Copies a file to `to`, replacing it. */
 	bool (*copy)(void *ctx, const char *from, const char *to);
+	/* Whether the last stat or list, which returned false, failed: not a
+	 * path that is not there, nor the end of a directory. NULL: not told. */
+	bool (*failed)(void *ctx);
 	void *ctx;
 };
 

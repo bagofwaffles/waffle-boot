@@ -2760,12 +2760,12 @@ static void test_install_nordic_state(void)
 	(void)s08_poll(&m.nordic);
 	CHECK(nordic_sent(0x0Du, 0xEEu, seq));
 
-	/* between steps: with no slave the content step finds nothing, and
-	 * the greeting that waited is answered before it */
+	/* between steps: with no slave the content step fails, and the
+	 * greeting that waited is answered before it */
 	nordic_quiet();
 	nordic_greets(0xBBu);
 	seq = l->seq;
-	CHECK(run.step(run.ctx, S11_STEP_CONTENT) == S11_NOT_FOUND);
+	CHECK(run.step(run.ctx, S11_STEP_CONTENT) == S11_FAILURE);
 	CHECK(nordic_sent(0x0Du, 0xEEu, seq));
 	CHECK(l->seq == (uint8_t)(seq + 1u));
 

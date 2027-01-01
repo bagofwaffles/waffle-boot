@@ -24,8 +24,9 @@ enum s11_result s11_install_content(const struct wb_device *dev,
 				    const struct s11_fs_ops *fs,
 				    bool content_only);
 
-/* The staging area holds a partial marker (S-11.040). */
-bool s11_content_partial(const struct s11_fs_ops *fs);
+/* The staging area holds a partial marker (S-11.040); *unread when a folder
+ * could not be read to its end, so that a false may miss one. */
+bool s11_content_partial(const struct s11_fs_ops *fs, bool *unread);
 
 /* The name of the first content pack (S-11.039) into `name` (`cap` bytes,
  * NUL included, cut to fit); "" when there is none, and always on a device

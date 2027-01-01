@@ -296,7 +296,7 @@ static size_t f_read(void *ctx, const char *path, uint8_t *buf, size_t cap)
 }
 
 static const struct s11_fs_ops fs_ops = {
-	f_stat, f_read, NULL, NULL, NULL, NULL, NULL,
+	f_stat, f_read, NULL, NULL, NULL, NULL, NULL, NULL,
 };
 
 static bool r_meta(void *ctx, uint16_t s)

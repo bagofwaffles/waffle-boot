@@ -81,6 +81,12 @@ static bool exists(const struct s11_fs_ops *fs, const char *path)
 	return fs->stat(fs->ctx, path, &dir, &size);
 }
 
+/* A stat or a list just returned false because it failed. */
+static bool failed(const struct s11_fs_ops *fs)
+{
+	return fs->failed != NULL && fs->failed(fs->ctx);
+}
+
 /*
  * The two walks below take a name buffer per folder on the stack, so
  * neither goes deeper than the check allows a member to lie (S-11.031);
@@ -89,8 +95,9 @@ static bool exists(const struct s11_fs_ops *fs, const char *path)
 
 /* ---- the partial marker (S-11.040) ---- */
 
+/* *unread: a folder was not read to its end, so a marker may be missed. */
 static bool partial_in(const struct s11_fs_ops *fs, struct path *src,
-		       size_t rel, unsigned depth)
+		       size_t rel, unsigned depth, bool *unread)
 {
 	char name[S11_PATH_MAX];
 	bool dir, found = false;
@@ -105,18 +112,22 @@ static bool partial_in(const struct s11_fs_ops *fs, struct path *src,
 		if (old == 0)
 			continue;
 		found = !dir ? contains(src->buf + rel, MARKER) :
-			depth < S11_CONTENT_DEPTH && partial_in(fs, src, rel, depth + 1u);
+			depth < S11_CONTENT_DEPTH &&
+			partial_in(fs, src, rel, depth + 1u, unread);
 		path_pop(src, old);
 	}
+	if (!found && failed(fs))
+		*unread = true;
 	return found;
 }
 
-bool s11_content_partial(const struct s11_fs_ops *fs)
+bool s11_content_partial(const struct s11_fs_ops *fs, bool *unread)
 {
 	struct path src;
 
+	*unread = false;
 	(void)path_set(&src, STAGED_CONTENT);
-	return partial_in(fs, &src, src.len + 1, 0u);
+	return partial_in(fs, &src, src.len + 1, 0u, unread);
 }
 
 /* ---- the content step ---- */
@@ -164,12 +175,13 @@ static bool install_dir(struct walk *w, unsigned depth)
 		else
 			i++;
 	}
-	return true;
+	return !failed(w->fs);		/* the folder's end, or files left in it */
 }
 
 /* S-11.075: everything under content/ but content/dlc/, removed in place
  * so that the DLC is never moved aside (S-11.079, S-16.157). A removal that
- * fails is passed over: the step goes on (S-11.075). */
+ * fails is passed over: the step goes on (S-11.075), and so is one of all of
+ * content/ when it is not known whether it holds any DLC. */
 static void remove_non_dlc(const struct s11_fs_ops *fs)
 {
 	char name[S11_PATH_MAX], last[S11_PATH_MAX] = "";
@@ -178,7 +190,7 @@ static void remove_non_dlc(const struct s11_fs_ops *fs)
 	size_t i = 0;
 
 	if (!is_dir(fs, "content/dlc")) {
-		if (exists(fs, "content"))
+		if (!failed(fs) && exists(fs, "content"))
 			(void)fs->remove(fs->ctx, "content");
 		return;
 	}
@@ -229,7 +241,8 @@ static void replace_packs(const struct s11_fs_ops *fs)
 
 /*
  * S-11.066, S-11.075-S-11.079. A removal that fails does not stop the step:
- * the files are installed and the result is theirs (S-11.075). Without
+ * the files are installed and the result is theirs (S-11.075). A staging
+ * area that cannot be read is a Failure, before anything is removed. Without
  * content-packs no directory is DLC (S-11.097): a full install removes all
  * of content/ first, a partial one nothing.
  */
@@ -239,11 +252,13 @@ enum s11_result s11_install_content(const struct wb_device *dev,
 {
 	const bool packs = wb_has(dev, WB_F_CONTENT_PACKS);
 	struct walk w;
-	bool partial;
+	bool partial, unread;
 
 	if (!is_dir(fs, STAGED_CONTENT))
-		return S11_NOT_FOUND;
-	partial = s11_content_partial(fs);
+		return failed(fs) ? S11_FAILURE : S11_NOT_FOUND;
+	partial = s11_content_partial(fs, &unread);
+	if (unread && !partial)
+		return S11_FAILURE;
 	if (!partial && packs)		/* S-11.075 */
 		remove_non_dlc(fs);
 	else if (!partial && exists(fs, "content"))	/* S-11.097 */

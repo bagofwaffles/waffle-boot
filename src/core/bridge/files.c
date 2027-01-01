@@ -632,6 +632,14 @@ static bool fs_copy(void *ctx, const char *from, const char *to)
 	return s09_files_copy(ctx, from, to);
 }
 
+/* cppcheck-suppress constParameterCallback ; s11_fs_ops fixes the type */
+static bool fs_failed(void *ctx)
+{
+	const struct s09_files *f = ctx;
+
+	return f->err != 0u && f->err != S09_ENOENT;
+}
+
 void s09_files_fs_ops(struct s09_files *f, struct s11_fs_ops *ops)
 {
 	ops->stat = fs_stat;
@@ -640,6 +648,7 @@ void s09_files_fs_ops(struct s09_files *f, struct s11_fs_ops *ops)
 	ops->remove = fs_remove;
 	ops->move = fs_move;
 	ops->copy = fs_copy;
+	ops->failed = fs_failed;
 	ops->ctx = f;
 }
 

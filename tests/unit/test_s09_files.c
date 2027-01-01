@@ -1578,6 +1578,7 @@ static void test_content_requests(void)
 	enum { FILES = 100 };
 	struct s11_fs_ops ops;
 	char path[S11_PATH_MAX];
+	bool unread = true;
 
 	t_case = "content requests";
 	fresh();
@@ -1590,12 +1591,49 @@ static void test_content_requests(void)
 		CHECK(staged_one(path, &mk, &sn));
 	}
 	memset(&ex, 0, sizeof ex);
-	CHECK(!s11_content_partial(&ops));
+	CHECK(!s11_content_partial(&ops, &unread) && !unread);
 	CHECK(file_requests() <= FILES + 12u);
 	memset(&ex, 0, sizeof ex);
 	CHECK_EQ(s11_install_content(&wb_device_opxy, &ops, true), S11_OK);
 	CHECK(file_requests() <= 9u * FILES + 40u);
 	CHECK(none_open());
+}
+
+/* The slave lost at any point of a content-only install: the step reports
+ * OK only when every file is in its place (S-11.066). */
+static void test_content_lost(void)
+{
+	static const char *const file[] = { "a", "s/b", "s/c", "t/d" };
+	enum { FILES = sizeof file / sizeof file[0] };
+	unsigned failed = 0;
+
+	t_case = "content lost";
+	for (unsigned k = 1;; k++) {
+		struct s11_fs_ops ops;
+		struct yaffs_stat st;
+		char path[S11_PATH_MAX];
+		enum s11_result r;
+		unsigned mk, sn, in_place = 0;
+
+		fresh();
+		s09_files_fs_ops(&F, &ops);
+		CHECK(s09_files_staging_reset(&F));
+		for (unsigned i = 0; i < FILES; i++) {
+			(void)snprintf(path, sizeof path, "firmware/blackfin/content/%s", file[i]);
+			CHECK(staged_one(path, &mk, &sn));
+		}
+		lb.die_after = lb.sessions + k;
+		r = s11_install_content(&wb_device_opxy, &ops, true);
+		for (unsigned i = 0; i < FILES; i++) {
+			(void)snprintf(path, sizeof path, "/yaffs2/content/%s", file[i]);
+			in_place += yaffs_lstat(path, &st) == 0;
+		}
+		CHECK(r == S11_FAILURE || (r == S11_OK && in_place == FILES));
+		failed += r == S11_FAILURE;
+		if (!ms.absent)
+			break;		/* it ended before the slave was lost */
+	}
+	CHECK(failed > FILES);
 }
 
 /* A staging write is left running: the next request collects it first, and
@@ -4662,6 +4700,8 @@ int main(void)
 		test_listing();
 		if (pass == 0u)
 			test_mount_ways();
+		if (pass == 0u)
+			test_content_lost();
 		test_mtp_store(pass == 0u);
 		test_long_files();
 		test_close_sync();
