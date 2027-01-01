@@ -94,15 +94,16 @@ static void extra_done(const struct wire_zip *z, uint8_t *p)
  * inspected in full (S-11.030: only zip64 records refuse a member). A
  * member whose local header cannot be read, or whose field has no room in
  * memory, is taken as zip64 and refused: it is one the reader cannot
- * vouch for. */
-static bool local_zip64(struct wire_zip *z)
+ * vouch for. Of a folder's only the name is used (S-11.032), so its header
+ * need not be readable. */
+static bool local_zip64(struct wire_zip *z, bool folder)
 {
 	int method, level, size, n = -1;
 	uint8_t *p;
 	bool zip64;
 
 	if (unzOpenCurrentFile2(z->uf, &method, &level, 1) != UNZ_OK)
-		return false;
+		return !folder;
 	size = unzGetLocalExtrafield(z->uf, NULL, 0);
 	if (size == 0)
 		n = 0;
@@ -152,6 +153,7 @@ static bool zip_member(void *ctx, size_t index, struct s11_member *m)
 {
 	struct wire_zip *z = ctx;
 	unz_file_info64 info;
+	size_t n;
 
 	z->mem.failed = false;
 	if (!go_to(z, index) ||
@@ -173,7 +175,11 @@ static bool zip_member(void *ctx, size_t index, struct s11_member *m)
 		   central_long_zip64(z, info.size_file_extra) :
 		   extra_zip64(z->extra, info.size_file_extra);
 	m->zip64 = m->zip64 || info.uncompressed_size > 0xFFFFFFFFu ||
-		   info.compressed_size > 0xFFFFFFFFu || local_zip64(z);
+		   info.compressed_size > 0xFFFFFFFFu;
+	/* a member of another method is refused for it, and not opened */
+	n = strlen(m->name);
+	if (!m->zip64 && (m->method == 0 || m->method == Z_DEFLATED))
+		m->zip64 = local_zip64(z, n != 0 && m->name[n - 1] == '/');
 	return true;
 }
 

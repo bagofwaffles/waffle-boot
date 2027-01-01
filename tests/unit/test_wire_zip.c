@@ -854,6 +854,42 @@ static void test_read_fails(void)
 	free(zip);
 }
 
+/* S-11.030: a member whose local header is damaged is refused before any is
+ * staged; a folder's is not used (S-11.032). */
+static void test_bad_local_header(void)
+{
+	static const uint8_t text[] = "twelve bytes";
+	const uint32_t crc = wire_crc32(0, text, 12);
+	const struct zmember m[] = {
+		{ "a", 0, text, 12, 12, 12, crc }, { "b", 0, text, 12, 12, 12, crc },
+		{ "d/", 0, text, 0, 0, 0, 0 },
+	};
+
+	for (size_t bad = 0; bad <= N(m); bad++) {
+		struct wire_zip z;
+		struct s11_zip_ops ops;
+		struct s11_staged_sizes st;
+		enum s11_reason r;
+		char got[256] = "";
+		size_t len, at = 0;
+		uint8_t *zip = make_zip(m, N(m), &len);
+
+		for (size_t i = 0; i < bad; i++)	/* past the i-th local header */
+			at += 30 + strlen(m[i].name) + m[i].len;
+		if (bad < N(m))
+			zip[at] ^= 1u;
+		wire_zip_init(&z, &ops, NULL, zip, len, &Y);
+		r = s11_check_zip(&ops, &st);
+		wire_zip_close(&z);
+		staged_files("upgrade", got, sizeof(got));
+		CHECK(r == (bad < 2 ? S11_REASON_MEMBER : S11_REASON_NONE) &&
+		      same_lines(bad < 2 ? "" : "a\nb", got),
+		      "local header %zu: %s, staged\n%s", bad, s11_reason_name(r), got);
+		free(zip);
+	}
+	CHECK(wire_yaffs_staging_reset(&Y), "reset");
+}
+
 int main(void)
 {
 	size_t len = (size_t)BLOCKS * 128u * 4096u;
@@ -878,6 +914,7 @@ int main(void)
 	test_after_stated();
 	test_crc_refused();
 	test_read_fails();
+	test_bad_local_header();
 	free(raw_data);
 	free(comp);
 	free(sink_buf);
