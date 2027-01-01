@@ -617,7 +617,7 @@ static void test_short_data_out(void)
 	static const uint8_t select6[6] = { 0x15, 0, 0, 0, 24, 0 };
 	static const uint8_t tur[6] = { 0 };
 	static uint8_t data[1000];
-	uint8_t cbw[31], csw[13];
+	uint8_t cbw[31], csw[13] = { 0 };
 	uint32_t moved;
 
 	bot_setup();
