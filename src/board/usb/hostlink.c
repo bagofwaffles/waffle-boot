@@ -120,8 +120,10 @@ static unsigned os_which(const struct hl_path *p)
 static int os_size(struct opxy_master *m, unsigned part, uint32_t *size)
 {
 	struct s03_header h;
-	int rc = os_read(m, part, 0u);
+	int rc;
 
+	os_part = -1;		/* read anew: an OS write may have come between */
+	rc = os_read(m, part, 0u);
 	if (rc != HL_OK)
 		return rc;
 	s03_header_decode(os_sector, &h);

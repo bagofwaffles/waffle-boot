@@ -670,6 +670,61 @@ static void test_host_list_link(void)
 	CHECK_EQ(hl_do(HL_REMOVE, "/yaffs2/d/link", NULL), HL_OK);
 }
 
+/* Boot partitions of a few sectors, for the reads of root os. */
+static uint8_t bp_mem[3][4 * S03_SECTOR];
+static unsigned bp_sel;
+
+static int bp_select(void *ctx, unsigned part)
+{
+	(void)ctx;
+	bp_sel = part;
+	return part < 3u ? 0 : -1;
+}
+
+static int bp_read(void *ctx, uint32_t sector, uint32_t count, uint8_t *buf)
+{
+	(void)ctx;
+	if (sector + count > 4u)
+		return -1;
+	memcpy(buf, bp_mem[bp_sel] + sector * S03_SECTOR, count * S03_SECTOR);
+	return 0;
+}
+
+static const struct s03_emmc_ops bp_ops = { NULL, bp_select, bp_read,
+					    cd_write, cd_erase, cd_switch };
+
+/* S-10c.125: the installed OS's copies as they are now: an OS write between
+ * two requests shows in the second, its header and its bytes. */
+static void test_host_os_written(void)
+{
+	static const char path[] = "/os/boot2";
+	const struct hl_ops *o = &m.sv.hl_ops;
+	struct hl_path p;
+	struct hl_stat st;
+	uint8_t sha[32], want[32];
+	uint32_t size = 0;
+	br_sha256_context c;
+
+	t_case = "root os after an OS write";
+	fresh();
+	opxy_hostlink_start(&m);
+	m.emmc.ops = &bp_ops;
+	memset(bp_mem, 0x11, sizeof(bp_mem));
+	s03_header_encode(100u, 0u, 1u, bp_mem[S03_PART_BP2]);
+	CHECK_EQ(hl_path_parse((const uint8_t *)path, sizeof(path) - 1u, &p), HL_OK);
+	CHECK_EQ(o->stat(o->ctx, &p, &st), HL_OK);
+	CHECK_EQ(st.size, S03_SECTOR + 100u);
+
+	memset(bp_mem[S03_PART_BP2], 0x22, sizeof(bp_mem[0]));
+	s03_header_encode(700u, 0u, 1u, bp_mem[S03_PART_BP2]);
+	CHECK_EQ(o->hash(o->ctx, &p, sha, &size), HL_OK);
+	br_sha256_init(&c);
+	br_sha256_update(&c, bp_mem[S03_PART_BP2], S03_SECTOR + 700u);
+	br_sha256_out(&c, want);
+	CHECK_EQ(size, S03_SECTOR + 700u);
+	CHECK(memcmp(sha, want, sizeof(sha)) == 0);
+}
+
 /* One host link request with its arguments; the reply's status. */
 static int hl_call(uint8_t call, const uint8_t *args, size_t n)
 {
@@ -2884,6 +2939,7 @@ int main(void)
 	test_meta_long_first_stage();
 	test_host_files();
 	test_host_list_link();
+	test_host_os_written();
 	test_host_put_left();
 	test_no_stated_values();
 	test_extracted_intact();
