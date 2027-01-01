@@ -17,14 +17,6 @@ static struct s11_version be_version(const uint8_t *p)
 	return v;
 }
 
-static void wipe(uint8_t *p, size_t n)
-{
-	volatile uint8_t *v = p;
-
-	while (n-- != 0)
-		*v++ = 0;
-}
-
 bool s11_name_forces(const char *name)
 {
 	for (; name[0] != '\0'; name++) {
@@ -443,6 +435,6 @@ enum s11_reason s11_check_package(const struct s11_package_ops *ops,
 	out->zip_len = 0;
 	out->name_len = 0;
 	r = check(ops, in, out, key, man);
-	wipe(key, sizeof(key));
+	wb_wipe(key, sizeof(key));
 	return r;
 }

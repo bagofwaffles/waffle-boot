@@ -70,6 +70,18 @@ static bool rw_write(void *ctx, uint32_t off, const uint8_t *buf, size_t n)
 	return true;
 }
 
+/* No round key is left in the cipher's state, the first two of which are the
+ * payload key itself. */
+static bool no_key_left(const struct wire_crypto *c)
+{
+	uint8_t b[sizeof(c->aes)], any = 0;
+
+	memcpy(b, &c->aes, sizeof(b));
+	for (size_t i = 0; i < sizeof(b); i++)
+		any |= b[i];
+	return any == 0;
+}
+
 /* zip_cap 0: in place */
 static void check_package(const struct s11v_package *v, size_t zip_cap)
 {
@@ -106,6 +118,7 @@ static void check_package(const struct s11v_package *v, size_t zip_cap)
 	in.dev = &wb_device_opxy;
 	memset(&out, 0, sizeof(out));
 	r = s11_check_package(&ops, &in, &out);
+	CHECK(no_key_left(&p.crypto), "%s: no key left in memory", v->name);
 	if (zip_cap != 0 && zip_cap < sizeof(zip_ram)) {
 		/* the zip of a package that passes cannot be held */
 		CHECK(r == S11_REASON_ZIP, "%s: zip over its RAM: %s", v->name,
