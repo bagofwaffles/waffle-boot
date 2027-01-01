@@ -26,6 +26,7 @@
 #include "waffle/bridge/slave.h"
 #include "waffle/mtp/volume.h"
 #include "waffle/util/bytes.h"
+#include "waffle/install/content.h"
 #include "waffle/install/run.h"
 #include "waffle/bridge/slave_files.h"
 #include "waffle/fs/yaffs.h"
@@ -1487,6 +1488,114 @@ static void test_stage_dirs(void)
 	CHECK(s09_files_record_write(&F, 2));
 	CHECK(s09_files_staging_reset(&F));
 	CHECK(staged_one("a/b/c/1", &mk, &sn) && mk == 4u && sn == 1u);
+}
+
+/* Requests the slave executed since ex was cleared. */
+static unsigned file_requests(void)
+{
+	unsigned n = 0;
+
+	for (unsigned i = 0; i < 256u; i++)
+		n += ex.file[i];
+	return n;
+}
+
+/* No listing is left open on the slave. */
+static bool none_open(void)
+{
+	for (unsigned i = 0; i < WIRE_S09_DIRS; i++)
+		if (S.dir[i] != NULL)
+			return false;
+	return true;
+}
+
+/* A walk of ascending indexes reads each entry once, stats between them
+ * too; anything that may change the directory makes the next one afresh. */
+static void test_listing(void)
+{
+	enum { FILES = 30 };
+	struct s09_stat st;
+	char name[S11_PATH_MAX], first[S11_PATH_MAX], path[S11_PATH_MAX];
+	bool seen[FILES] = { false };
+	uint8_t type;
+	size_t i;
+
+	t_case = "listing";
+	fresh();
+	for (i = 0; i < FILES; i++) {
+		(void)snprintf(path, sizeof path, "logs/%u", (unsigned)i);
+		CHECK(put(path, (const uint8_t *)"x", 1));
+	}
+	CHECK(s09_files_mkdirs(&F, "logs/sub/"));
+	memset(&ex, 0, sizeof ex);
+	for (i = 0; s09_files_entry(&F, "logs", i, name, sizeof name, &type); i++) {
+		(void)snprintf(path, sizeof path, "logs/%s", name);
+		CHECK_EQ(s09_files_stat(&F, path, &st), 0);
+		if (type == 8u && strtoul(name, NULL, 10) < FILES)
+			seen[strtoul(name, NULL, 10)] = true;
+	}
+	CHECK_EQ(F.err, 0u);
+	CHECK_EQ(i, FILES + 1u);
+	for (i = 0; i < FILES; i++)
+		CHECK(seen[i]);
+	CHECK_EQ(ex.file[S09_OPENDIR], 1u);
+	CHECK(ex.file[S09_READDIR] <= FILES + 4u);	/* ".", "..", sub, the end */
+	CHECK_EQ(ex.file[S09_CLOSEDIR], 1u);
+	CHECK(none_open());
+	/* an index that goes back, another directory, or directories alone */
+	CHECK(s09_files_entry(&F, "logs", 0, first, sizeof first, &type));
+	CHECK(s09_files_entry(&F, "logs", 3, name, sizeof name, &type) && strcmp(name, first) != 0);
+	CHECK(s09_files_entry(&F, "logs", 0, name, sizeof name, &type) && !strcmp(name, first));
+	CHECK(!s09_files_entry(&F, "logs/sub", 1, name, sizeof name, &type));
+	CHECK_EQ(F.err, 0u);
+	CHECK(s09_files_mkdirs(&F, "content/dlc/p/"));
+	CHECK(put("content/dlc/f", (const uint8_t *)"x", 1));
+	CHECK(s09_files_entry(&F, "/yaffs2/content/dlc", 0, name, sizeof name, &type));
+	CHECK(s09_files_pack_dir(&F, 0, name) && !strcmp(name, "p"));
+	CHECK(!s09_files_pack_dir(&F, 1, name));
+	/* an entry that leaves the directory leaves the listing with it */
+	CHECK(s09_files_entry(&F, "logs", 0, first, sizeof first, &type));
+	(void)snprintf(path, sizeof path, "logs/%s", first);
+	CHECK(s09_files_remove_tree(&F, path));
+	CHECK(none_open());
+	for (i = 0; s09_files_entry(&F, "logs", i, name, sizeof name, &type); i++)
+		CHECK(strcmp(name, first) != 0);
+	CHECK_EQ(i, FILES);
+	/* an open listing does not stand in the way of the scan before a write
+	 * (S-12.062), nor outlive its volume */
+	CHECK(s09_files_entry(&F, "logs", 0, name, sizeof name, &type));
+	CHECK(s09_files_unmount(&F) && none_open());
+	CHECK(!s09_files_entry(&F, "logs", 1, name, sizeof name, &type));
+	CHECK_EQ(F.err, S09_ENODEV);
+	CHECK_EQ(s09_files_mount(&F), 0);
+	CHECK(s09_files_entry(&F, "logs", 1, name, sizeof name, &type));
+}
+
+/* A content install of a folder of many files: each request is a wait of
+ * its own, so their number grows with the files, not with their square. */
+static void test_content_requests(void)
+{
+	enum { FILES = 100 };
+	struct s11_fs_ops ops;
+	char path[S11_PATH_MAX];
+
+	t_case = "content requests";
+	fresh();
+	s09_files_fs_ops(&F, &ops);
+	CHECK(s09_files_staging_reset(&F));
+	for (unsigned i = 0; i < FILES; i++) {
+		unsigned mk, sn;
+
+		(void)snprintf(path, sizeof path, "firmware/blackfin/content/samples/%u.wav", i);
+		CHECK(staged_one(path, &mk, &sn));
+	}
+	memset(&ex, 0, sizeof ex);
+	CHECK(!s11_content_partial(&ops));
+	CHECK(file_requests() <= FILES + 12u);
+	memset(&ex, 0, sizeof ex);
+	CHECK_EQ(s11_install_content(&wb_device_opxy, &ops, true), S11_OK);
+	CHECK(file_requests() <= 9u * FILES + 40u);
+	CHECK(none_open());
 }
 
 /* A staging write is left running: the next request collects it first, and
@@ -4550,6 +4659,7 @@ int main(void)
 		for (int h = 0; h < 200; h++)
 			(void)yaffs_close(h);
 		test_requests();
+		test_listing();
 		if (pass == 0u)
 			test_mount_ways();
 		test_mtp_store(pass == 0u);
@@ -4559,6 +4669,7 @@ int main(void)
 		test_staging();
 		test_stage_writes();
 		test_stage_dirs();
+		test_content_requests();
 		test_stage_running();
 		if (pass == 0u) {
 			test_link_rungs();
