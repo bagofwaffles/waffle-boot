@@ -2780,6 +2780,8 @@ static void test_step_power(void)
  * run end as if the package had no OS. */
 static void test_slave_lost(void)
 {
+	struct s11_install_result res;
+
 	t_case = "slave lost before the run";
 	whole_setup();
 	stage_all();
@@ -2792,6 +2794,16 @@ static void test_slave_lost(void)
 	CHECK(m.sv.run.step(&m, S11_STEP_OS) == S11_INTERNAL);
 	CHECK(cdc_has("internal error: DSP2 not answering"));
 	CHECK(m.sv.run.step(&m, S11_STEP_BLE) == S11_NOT_FOUND);	/* it carries none */
+	whole_end();
+
+	/* during the extraction: refused MEMBER (S-11.031), as a damaged
+	 * package is, so the log says which it was */
+	t_case = "slave lost in the extraction";
+	whole_setup();
+	lb.die_after = lb.sessions + 60u;
+	whole_install(true, false, &res);
+	CHECK(m.bridge.absent && res.reason == S11_REASON_MEMBER);
+	CHECK(cdc_has("install: not unpacked: DSP2 not answering"));
 	whole_end();
 }
 

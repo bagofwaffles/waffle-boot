@@ -188,7 +188,8 @@ bool s09_files_staging_mkdir(struct s09_files *f, const char *path);
  * close; false while another is open; */
 bool s09_files_staging_open(struct s09_files *f, const char *path);
 bool s09_files_staging_write(struct s09_files *f, const uint8_t *p, size_t n);
-/* false when nothing is open or the close fails. */
+/* false when nothing is open or the close fails; after a write that failed
+ * f->err stays that write's. */
 bool s09_files_staging_close(struct s09_files *f);
 /* S-11.062: replaces upgrade/progress.log with {step, 0}, for
  * struct s11_run_ops's record_write. */

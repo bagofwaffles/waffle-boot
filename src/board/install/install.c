@@ -1407,6 +1407,28 @@ static void usb_gap_log(struct opxy_master *m)
 	s14_log_text(&m->sv.log, S14_INFO, S14_NO_TAG, &t);
 }
 
+/* Why the staging area could not be written, when that is what refused the
+ * package: its reason, MEMBER, is a damaged member's too (S-11.031). */
+static void staging_log(struct opxy_master *m)
+{
+	const uint32_t err = m->sv.files.err;
+	struct s14_text t;
+
+	if (err == 0u)
+		return;
+	s14_text_init(&t);
+	s14_text_str(&t, "install: not unpacked: ");
+	if (s09_files_slave_lost(&m->sv.files)) {
+		s14_text_str(&t, "DSP2 not answering");
+	} else if (err == S09_ENOSPC) {
+		s14_text_str(&t, "the volume is full");
+	} else {
+		s14_text_str(&t, "volume error ");
+		s14_text_dec(&t, err);
+	}
+	s14_log_text(&m->sv.log, S14_ERROR, S14_NO_TAG, &t);
+}
+
 static void refused(struct s11_install_result *out, enum s11_reason r)
 {
 	out->reason = r;
@@ -1485,6 +1507,8 @@ static void install(struct opxy_master *m, const struct s11_package_ops *pkg,
 	r = s11_check_zip(&z, &sizes);
 	opxy_bridge_report(m);
 	if (r != S11_REASON_NONE) {
+		if (r == S11_REASON_MEMBER)
+			staging_log(m);
 		opxy_bridge_plain(m);	/* S-09.078: no run */
 		refused(out, r);
 		/* A refused extraction starts no run; its failed

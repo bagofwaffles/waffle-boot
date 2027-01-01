@@ -797,7 +797,7 @@ bool s09_files_staging_write(struct s09_files *f, const uint8_t *p, size_t n)
 	return f->stage_fd >= 0;
 }
 
-/* The last write may fail at the close. */
+/* The last write may fail at the close. An earlier one's errno is kept. */
 bool s09_files_staging_close(struct s09_files *f)
 {
 	int32_t fd = f->stage_fd;
@@ -809,8 +809,7 @@ bool s09_files_staging_close(struct s09_files *f)
 		return false;
 	if (s09_files_close(f, fd) != 0)
 		return false;
-	if (!wrote)
-		f->err = err;
+	f->err = err;
 	return wrote;
 }
 

@@ -1571,6 +1571,28 @@ static void test_listing(void)
 	CHECK(s09_files_entry(&F, "logs", 1, name, sizeof name, &type));
 }
 
+/* A staging write the volume has no room for fails, and the close after it
+ * leaves its errno to say why. */
+static void test_stage_full(void)
+{
+	bool ok = true;
+
+	t_case = "stage full";
+	fresh();
+	CHECK(s09_files_staging_reset(&F));
+	CHECK(s09_files_staging_open(&F, "fill"));
+	for (size_t n = 0; ok && n < VOL_LEN; n += sizeof big)
+		ok = s09_files_staging_write(&F, big, sizeof big);
+	CHECK(!ok);
+	(void)s09_files_staging_close(&F);
+	CHECK_EQ(F.err, S09_ENOSPC);
+	/* a write that succeeds leaves none */
+	CHECK(s09_files_staging_reset(&F));
+	CHECK(s09_files_staging_open(&F, "a") && s09_files_staging_write(&F, big, 100) &&
+	      s09_files_staging_close(&F));
+	CHECK_EQ(F.err, 0u);
+}
+
 /* A content install of a folder of many files: each request is a wait of
  * its own, so their number grows with the files, not with their square. */
 static void test_content_requests(void)
@@ -4702,6 +4724,8 @@ int main(void)
 			test_mount_ways();
 		if (pass == 0u)
 			test_content_lost();
+		if (pass == 0u || pass == 4u)
+			test_stage_full();
 		test_mtp_store(pass == 0u);
 		test_long_files();
 		test_close_sync();
