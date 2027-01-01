@@ -815,12 +815,18 @@ static int set(void *ctx, uint8_t setting, uint8_t value)
 	return HL_OK;
 }
 
+/* The job's record to the host. Its progress is sent only where there is
+ * room: the next one says more, and a host that stopped reading must not
+ * slow the job at each. Its end waits for the host as a reply does. */
 static void push(struct opxy_master *m)
 {
 	uint8_t out[HL_PAYLOAD];
+	const size_t n = hl_event(&m->sv.hl, out);
 
-	(void)opxy_usb_send(m, m->sv.hl_link, m->sv.hl_route, HL_FRAME_ID, out,
-			    hl_event(&m->sv.hl, out));
+	if (m->sv.hl.job.state == HL_J_RUNNING)
+		(void)s06_send(&m->node, m->sv.hl_link, m->sv.hl_route, HL_FRAME_ID, out, n);
+	else
+		(void)opxy_usb_send(m, m->sv.hl_link, m->sv.hl_route, HL_FRAME_ID, out, n);
 }
 
 static void job(struct opxy_master *m, uint8_t state, uint8_t step, uint8_t pct,

@@ -755,6 +755,13 @@ static void test_host_link_send_waits(void)
 	t0 = wb_time_ms(&m.hw.time);
 	CHECK(opxy_hostlink_frame(&m, S06_LINK_MIDI, &f));
 	CHECK(wb_time_ms(&m.hw.time) - t0 >= 110u);
+	/* a job's progress is not worth that wait */
+	m.sv.hl.job.state = HL_J_RUNNING;
+	t0 = wb_time_ms(&m.hw.time);
+	for (i = 1; i <= 100u; i++)
+		opxy_hostlink_progress(&m, i, 100u, "installing");
+	CHECK(wb_time_ms(&m.hw.time) - t0 < 110u);
+	m.sv.hl.job.state = 0;
 	fake_core_set_cycle_hook(NULL, NULL);
 	opxy_usb_stop();
 
