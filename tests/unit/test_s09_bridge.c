@@ -370,6 +370,40 @@ static void test_slave_undefined(void)
 	}
 }
 
+/* S-09.022, S-09.031: a request in a slot whose last reply was never polled
+ * for takes its place: one reply for the slot, the last request's, however
+ * often that goes on, and the big buffer is free again. */
+static void test_slave_slot_again(void)
+{
+	const uint8_t none[4] = { 0x06, 0xFF, 0, 0 };
+	const uint8_t *d;
+	size_t n;
+
+	t_case = "slot again";
+	fresh_slave();
+	request(S09_ERASE, 3, 0, 0, 0, 0, 0);
+	for (uint32_t i = 0; i < 3u * S09_SLOTS; i++)
+		request(i % 2u ? S09_FLUSH : S09_SELECT, 1, 0, 0, 0, 0, 0);
+	CHECK(sl.nqueue == 2u);
+	poll_slave(2);
+	CHECK(s09_slave_reply(&sl, &d, &n) && n == 12u && d[0] == S09_ERASE && d[1] == 3u);
+	poll_slave(2);
+	CHECK(s09_slave_reply(&sl, &d, &n) && n == 12u && d[0] == S09_FLUSH && d[1] == 1u);
+	CHECK(!s09_slave_attention(&sl));
+	poll_slave(2);
+	CHECK(s09_slave_reply(&sl, &d, &n));
+	CHECK_MEM(d, n, none, 4);
+
+	request(S09_READ_SECTORS, 1, 0, 0, 2, 0, 0);
+	request(S09_FLUSH, 1, 0, 0, 0, 0, 0);
+	request(S09_READ_SECTORS, 0, 0, 0, 2, 0, 0);
+	poll_slave(2);
+	CHECK(s09_slave_reply(&sl, &d, &n) && n == 12u && d[0] == S09_FLUSH);
+	poll_slave(2);
+	CHECK(s09_slave_reply(&sl, &d, &n) && n == 12u + 2u * 512u && d[0] == S09_READ_SECTORS &&
+	      d[1] == 0u);
+}
+
 /* ---- the loopback bus: the master against the slave ---- */
 
 static struct t_sim sim;
@@ -1139,6 +1173,7 @@ int main(void)
 	test_slave_malformed();
 	test_slave_replies();
 	test_slave_undefined();
+	test_slave_slot_again();
 	test_start();
 	test_deferred();
 	test_pad_sessions();

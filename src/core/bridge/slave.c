@@ -831,6 +831,29 @@ static void run_waiting(struct s09_slave *s)
 			sector_read(s, i);
 }
 
+/*
+ * The slot taken for a request. A finished reply still waiting in it goes: a
+ * master sends into a slot only once it waits for nothing there (S-09.022),
+ * and a reply goes only to a request outstanding in its slot (S-09.031). So
+ * a slot is in the queue once at most, whatever a master sends.
+ */
+static struct s09_sslot *take_slot(struct s09_slave *s, unsigned slot)
+{
+	struct s09_sslot *x = &s->slot[slot];
+	uint8_t n = 0;
+
+	for (unsigned i = 0; i < s->nqueue; i++)
+		if (s->queue[i] != slot)
+			s->queue[n++] = s->queue[i];
+	s->nqueue = n;
+	if (x->big) {
+		x->big = false;
+		s->big_busy = false;
+	}
+	x->state = S09_SS_FREE;
+	return x;
+}
+
 /* A whole request, its check right: executed. d: its payload. */
 static void execute(struct s09_slave *s, const struct s09_req *rq,
 		    const uint8_t *d, uint32_t plen)
@@ -854,7 +877,7 @@ static void execute(struct s09_slave *s, const struct s09_req *rq,
 			}
 		}				/* channel 1: discarded */
 	} else if (kind == S09_K_PULL) {		/* S-09.034 */
-		struct s09_sslot *x = &s->slot[r.slot];
+		struct s09_sslot *x = take_slot(s, r.slot);
 		size_t len = pull_reply(s, &r, s->out);
 
 		set_reply(s, s->out, len);
@@ -869,7 +892,7 @@ static void execute(struct s09_slave *s, const struct s09_req *rq,
 		s->clock_sample = s->ops->cycles ? s->ops->cycles(s->ops->ctx) : 0;
 		s->clock_second = true;
 	} else {
-		struct s09_sslot *x = &s->slot[r.slot];
+		struct s09_sslot *x = take_slot(s, r.slot);
 
 		x->req = r;
 		x->state = S09_SS_RUN;
