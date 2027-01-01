@@ -1,7 +1,8 @@
 # Fuzzing
 
 libFuzzer targets for every parser of untrusted input among the vendored
-libraries (`src/third_party/README.md`). Each is built with clang, AddressSanitizer
+libraries (`src/third_party/README.md`), and for the bootloader's own parsers
+of what a computer sends. Each is built with clang, AddressSanitizer
 and UndefinedBehaviorSanitizer, and starts from seeds that `seeds.py` makes
 from the test data and builders under `tests/oracle/`.
 
@@ -12,6 +13,21 @@ from the test data and builders under `tests/oracle/`.
 | `fuzz_inflate` | a mode byte (raw deflate, zlib or gzip) and a stream | zlib's inflate |
 | `fuzz_unzip` | a zip archive | minizip reading every member from memory |
 | `fuzz_p224` | public key, signature and digest | micro-ecc's P-224 key check and signature verification |
+| `fuzz_hostlink` | steps: requests, whole puts, what the unit does meanwhile | the host link, with its FAT root on a small volume |
+| `fuzz_hostcmd` | steps: frames, MIDI packets, messages, TE requests | the host commands on CDC and MIDI |
+| `fuzz_mtp` | steps: bulk transfers, whole transactions, cancels, resets, failures | the MTP responder on a volume in memory |
+| `fuzz_msc` | steps: whole commands, transfers, bus events, the disk withdrawn | the Bulk-Only Transport and the SCSI commands |
+| `fuzz_link` | steps: bytes and frames on the master's links, requests, raw mode | the S-06 receiver, frames and links |
+| `fuzz_package` | switches and a package, or a zip alone | the package checks, and the staging of its zip |
+| `fuzz_recovery` | steps: bytes, requests, whole images, actions, flash operations that fail | the front's recovery protocol and writer on a flash in memory |
+
+The last seven drive the real code through the interfaces the unit tests use.
+A step is a byte naming it and its fields (`fuzz.h`, and the switch in each
+file's `step()`), so a mutation changes one step and leaves the others. They
+also check what must hold whatever the input is, with `FZ_CHECK`: nothing
+guarded is done without the unit's approval, a transaction has one answer, a
+listing is what the volume holds, recovery leaves a slot that starts. One that
+fails is a finding like a memory error.
 
     make fuzz                    # build build/fuzz/fuzz_*
     make fuzz-run FUZZ_TIME=60   # run each for 60 s; fails on the first finding

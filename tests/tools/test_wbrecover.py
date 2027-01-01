@@ -238,6 +238,7 @@ class Model:
         self.unsettled = False      # bit 7
         self.run_says = None        # (way, refusal) INFO and BEGIN give for the flag instead
         self.late = {}              # request type: seconds before its reply
+        self.behind = {}            # request type: the reply to it held until the next one comes
         self.cut = {}               # request type: bytes its reply payload is cut to
         self.unanswered = set()     # request types it never answers
         self.begin_says = None      # (way, slot) BEGIN answers instead of its own plan
@@ -743,6 +744,8 @@ class Model:
                 if self.corrupt:
                     self.corrupt -= 1
                     wire[-1] ^= 0xFF
+                if typ in self.behind:
+                    wire, self.behind[typ] = self.behind[typ], wire
                 os.write(self.fd, bytes(wire))
 
 
@@ -1298,6 +1301,7 @@ class OverPty(PtyCase):
     def test_late_reply(self):
         """A reply that comes after the short timeout but within the long one: INFO, BEGIN and
         RESTART are sent once, so the unit starts no second survey."""
+        self.link.long_timeout = 60.0       # out of a busy machine's reach
         m = self.model()
         m.late = {w.INFO: 0.6, w.RESTART: 0.6}
         t = time.monotonic()
@@ -1310,9 +1314,12 @@ class OverPty(PtyCase):
     def test_late_reply_dropped(self):
         """A reply to an earlier attempt is not taken for the later one."""
         m = self.model()
-        m.late = {w.INFO: 1.2}          # longer than the long timeout here (1 s)
+        m.behind = {w.INFO: b''}        # each attempt gets the reply to the one before
         with self.assertRaises(w.Failure):
-            w.cmd_info(self.link, Lines())
+            w.get_info(self.link, timeout=1.0)
+        end = time.monotonic() + 60.0   # the model may read the last one after the tool gave up
+        while m.seen.count(w.INFO) < w.LONG_RETRIES and time.monotonic() < end:
+            time.sleep(0.01)
         self.assertEqual(m.seen.count(w.INFO), w.LONG_RETRIES)
 
     def test_unsettled(self):

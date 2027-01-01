@@ -12,8 +12,9 @@ length, bytes; tools/mkldr.py front_pin()), its loaded size and the front's
 version (FR_FRONT_VERSION in src/front/recovery/proto.h), against the line
 "<sha256> <bytes> v<version>" kept in PIN. A difference fails the build: the
 front changed. --write records the new line, which only the maintainer's
-sign-off allows; it refuses another pin under the version the line has
-already, since each version names one front.
+sign-off allows. Each version names one front, so both refuse another pin
+under the version of the line committed last (where git has one), and --write
+under that of the line PIN has.
 
 boundary: every file the front's objects were compiled from (their make
 dependency files, written with -MD so that system headers are listed) is
@@ -49,6 +50,7 @@ Python 3, standard library only.
 import os
 import re
 import struct
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -88,6 +90,31 @@ def pin_text(elf, version):
     return '%s %d v%d\n' % (mkldr.front_pin(elf).hex(), size, version)
 
 
+def committed(path):
+    """PIN's line in the last commit, '' where git has none."""
+    try:
+        r = subprocess.run(['git', 'show', 'HEAD:./' + os.path.basename(path)],
+                           cwd=os.path.dirname(path) or '.',
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        return ''
+    return r.stdout.decode('ascii', 'replace') if r.returncode == 0 else ''
+
+
+def another_front(was, now):
+    """Whether two lines name one version and two fronts; said on stderr."""
+    a, b = was.split(), now.split()
+    if len(a) != 3 or a[2] != b[2] or a[0] == b[0]:
+        return False
+    sys.stderr.write(
+        'front_image: %s names another front already:\n'
+        '  pinned: %s\n  built:  %s\n'
+        'Raise FR_FRONT_VERSION (%s), or put the committed front.pin back\n'
+        'first when that version is not committed yet.\n'
+        % (b[2], was.strip(), now.strip(), PROTO_H))
+    return True
+
+
 def cmd_pin(args, top=TOP):
     write = '--write' in args
     args = [a for a in args if a != '--write']
@@ -101,14 +128,7 @@ def cmd_pin(args, top=TOP):
     except OSError:
         kept = ''
     if write:
-        was, new = kept.split(), now.split()
-        if len(was) == 3 and was[2] == new[2] and was[0] != new[0]:
-            sys.stderr.write(
-                'front_image: %s names another front already:\n'
-                '  pinned: %s\n  built:  %s\n'
-                'Raise FR_FRONT_VERSION (%s), or put the committed front.pin back\n'
-                'first when that version is not committed yet.\n'
-                % (new[2], kept.strip(), now.strip(), PROTO_H))
+        if another_front(kept, now) or another_front(committed(args[1]), now):
             return 1
         with open(args[1], 'w') as f:
             f.write(now)
@@ -123,6 +143,8 @@ def cmd_pin(args, top=TOP):
             '(wiki/The-Front.md, "Changing it"); then raise FR_FRONT_VERSION, run make\n'
             'front-pin and commit the new pin.\n'
             % (kept.strip() or '(none)', now.strip()))
+        return 1
+    if another_front(committed(args[1]), now):
         return 1
     print('front pin ok: %s' % now.strip())
     return 0
