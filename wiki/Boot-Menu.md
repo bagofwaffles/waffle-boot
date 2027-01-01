@@ -195,10 +195,10 @@ The fourth tab (M4 on a top page).
 
 | Item | What it does |
 | --- | --- |
-| Key test | Press every key and knob. **Shift + 8** leaves it |
+| Key test | Press every key and knob: each lights its box, and the picture's display counts them and gives the number of the last one pressed. **Shift + 8** leaves it |
 | Reset volume calibration | A hold: **Select** or a knob's click held 5 s. Resets the volume knob's calibration, then says `Volume calibration reset.`; **Back** returns to System |
 | Remove content packs | Shown when packs are installed. Hold **Select** or a knob's click on a pack for 5 s to remove it |
-| Format drive | Erases the whole internal drive. On its screen, hold **Select** or a knob's click on **Format drive** for 5 s. After the format the unit opens **Install Firmware** |
+| Format drive | Erases the whole internal drive, projects, sounds and packs with it, and the firmware has to be installed again after. On its screen, hold **Select** or a knob's click on **Format drive** for 5 s. After the format the unit opens **Install Firmware** |
 | Factory reset | Removes user data ([below](#factory-reset)) |
 
 ### Factory reset

@@ -312,8 +312,9 @@ the sheets' lines, Bold 18 px for a sheet's question. Line boxes (height, baseli
 | Normal | 16, 16, 14, 14, 18 px | 26 | 21 | 23 | 7 | 6 |
 | Large | 18, 18, 16, 16, 20 px | 29 | 24 | 25 | 6 | 5 |
 
-The bars, the sheet's box and the columns stay where they are at every size. Text wider than its place
-ends in `...`: at Large, Device Info's `Backplane S/N` and `Bootloader`.
+The bars, the sheet's box and the columns stay where they are at every size, except that the columns of
+Device Info and Battery move apart where their widest text needs it. A text row wider than the screen goes
+on over up to three lines; an item's text wider than its place ends in `...`.
 
 Display's Row spacing `Compact`, the default, sets an item row 3 px over the labels' line box, a text row 2 px under it
 and a heading 3 px over its own (22, 17, 20 at Small; 23, 18, 21 at Normal; 26, 21, 23 at Large, the
@@ -522,12 +523,16 @@ number keys; the view shows them on request (shift or tempo).
 ## The key test
 
 One box per key on a grid of the device's front (17 columns, 6 rows, the four knob clicks 2 × 2), with
-faint outlines where the speaker, the volume knob and the display are. A box is dark gray (`4A49`
+faint outlines where the speaker, the volume knob and the display are. The display says how many keys are
+confirmed and the number of the last one pressed. On the OP-1F M1 to M4, the number keys and the knobs are
+in their places; where its other keys are is not recorded, so they stand below in number order. A box is dark gray (`4A49`
 outline, `1082` inside) until its key is confirmed, amber while the key is held (`FE06` outline, `ED04`
 inside), and light gray once confirmed (`EF5D` outline, `BDD7` inside), each mapped to the color scheme.
 Tabs, One knob and Unfold draw it under the view's heading; Buttons and Pages keep the console look.
 
-<img src="../docs/ui/view-keytest.png" width="480" alt="Key test in Tabs">
+| <img src="../docs/ui/view-keytest.png" width="480" alt="Key test in Tabs"> | <img src="../docs/ui/view-keytest-op1f.png" width="480" alt="Key test on the OP-1F"> |
+| --- | --- |
+| Key test | Key test on the OP-1F |
 
 ## The hand-over frame
 
@@ -575,6 +580,8 @@ tree's version, and each PNG carries it: after `make bump-version`, redraw them,
 | the factory reset's result, left with Back alone | Format Drive |
 | <img src="../docs/ui/view-info.png" width="480" alt="Device Info"> | <img src="../docs/ui/view-developer.png" width="480" alt="Developer"> |
 | Device Info, with the running slot | Developer |
+| <img src="../docs/ui/view-battery.png" width="480" alt="Battery"> | |
+| Battery, from Device Info's second item | |
 | <img src="../docs/ui/view-os-files.png" width="480" alt="Boot's OS files"> | <img src="../docs/ui/view-os-file.png" width="480" alt="OS File"> |
 | Boot scrolled to its OS files | an OS file, from its row |
 | <img src="../docs/ui/view-upgrade-wait.png" width="480" alt="Waiting for a package"> | <img src="../docs/ui/view-upgrade-select.png" width="480" alt="The parts of a package"> |
