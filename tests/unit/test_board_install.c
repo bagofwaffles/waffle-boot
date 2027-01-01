@@ -2775,6 +2775,26 @@ static void test_step_power(void)
 	whole_end();
 }
 
+/* The slave lost between the extraction and the run: what the package
+ * carries is known all the same, so its step fails; Not found would let the
+ * run end as if the package had no OS. */
+static void test_slave_lost(void)
+{
+	t_case = "slave lost before the run";
+	whole_setup();
+	stage_all();
+	extracted();
+	lb.dead = true;
+	opxy_install_begin(&m, true, S11_SIG_VALID, false, S11_STEP_BIT(S11_STEP_OS));
+	CHECK(m.bridge.absent);
+	CHECK(m.sv.run.step(&m, S11_STEP_CONTENT) == S11_FAILURE);
+	CHECK(cdc_has("failure: DSP2 not answering"));
+	CHECK(m.sv.run.step(&m, S11_STEP_OS) == S11_INTERNAL);
+	CHECK(cdc_has("internal error: DSP2 not answering"));
+	CHECK(m.sv.run.step(&m, S11_STEP_BLE) == S11_NOT_FOUND);	/* it carries none */
+	whole_end();
+}
+
 int main(void)
 {
 	vol = calloc(1, VOL_LEN);
@@ -2799,6 +2819,7 @@ int main(void)
 	test_log_through_a_run();
 	test_host_hold_through_a_run();
 	test_loop_pass_alone();
+	test_slave_lost();
 	test_whole_hold();
 	test_whole_view();
 	test_whole_hold_waffle();
