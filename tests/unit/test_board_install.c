@@ -636,6 +636,40 @@ static void test_host_files(void)
 	CHECK_EQ(yaffs_stat("/yaffs2/tree", &st), -1);
 }
 
+/* The names a host link list gives, each with a space after it. */
+static char listed[256];
+
+static bool list_name(void *arg, const char *name, const struct hl_stat *st)
+{
+	(void)arg;
+	(void)st;
+	strncat(listed, name, sizeof(listed) - strlen(listed) - 2u);
+	strcat(listed, " ");
+	return true;
+}
+
+/* S-10c.125: a list goes on past an entry that cannot be looked at, a link
+ * to nothing, which a remove then takes. */
+static void test_host_list_link(void)
+{
+	const struct hl_ops *o = &m.sv.hl_ops;
+	struct hl_path p;
+	bool end = false;
+
+	t_case = "host link list, a link to nothing";
+	fresh();
+	opxy_hostlink_start(&m);
+	CHECK(put("/yaffs2/d/a", (const uint8_t *)"a", 1));
+	CHECK_EQ(yaffs_symlink("/yaffs2/none", "/yaffs2/d/link"), 0);
+	CHECK(put("/yaffs2/d/z", (const uint8_t *)"z", 1));
+	CHECK_EQ(hl_path_parse((const uint8_t *)"/yaffs2/d", 9u, &p), HL_OK);
+	listed[0] = '\0';
+	CHECK_EQ(o->list(o->ctx, &p, 0, list_name, NULL, &end), HL_OK);
+	CHECK(end && strstr(listed, "a ") != NULL && strstr(listed, "link ") != NULL &&
+	      strstr(listed, "z ") != NULL);
+	CHECK_EQ(hl_do(HL_REMOVE, "/yaffs2/d/link", NULL), HL_OK);
+}
+
 /* One host link request with its arguments; the reply's status. */
 static int hl_call(uint8_t call, const uint8_t *args, size_t n)
 {
@@ -2849,6 +2883,7 @@ int main(void)
 	test_meta_from_mirror();
 	test_meta_long_first_stage();
 	test_host_files();
+	test_host_list_link();
 	test_host_put_left();
 	test_no_stated_values();
 	test_extracted_intact();

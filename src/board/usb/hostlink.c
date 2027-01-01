@@ -315,11 +315,17 @@ static bool drive_each(void *ctx, const char *name)
 	memcpy(path, l->dir, a);
 	path[a] = '/';
 	memcpy(path + a + 1u, name, b + 1u);
-	if (s09_files_stat(&l->m->sv.files, path, &s) != 0) {
-		l->rc = err_of(&l->m->sv.files);
+	if (s09_files_stat(&l->m->sv.files, path, &s) == 0) {
+		from_stat(&s, &st);
+	} else if (s09_files_slave_lost(&l->m->sv.files)) {
+		l->rc = HL_E_UNREACHABLE;
 		return false;
+	} else {
+		/* a link to nothing, say: by its name, so that it can be
+		 * removed and the list goes on after it */
+		st.type = 1u;
+		st.size = st.mtime = 0u;
 	}
-	from_stat(&s, &st);
 	if (!l->each(l->arg, name, &st)) {
 		l->full = true;
 		return false;
