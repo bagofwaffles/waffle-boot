@@ -1252,6 +1252,25 @@ void s15_osw_reason(struct s15_buf *out, enum s15_osw_why why, unsigned part,
 	case S15_OSW_WHY_NOT_OS:
 		s15_buf_str(out, "not a bootable OS");
 		break;
+	case S15_OSW_WHY_NO_OS:
+		s15_buf_str(out, "no OS installed");
+		break;
+	case S15_OSW_WHY_ENCRYPTED:
+		s15_buf_str(out, "it is stored encrypted");
+		break;
+	case S15_OSW_WHY_CRC:
+		s15_buf_str(out, "the installed OS is damaged");
+		break;
+	case S15_OSW_WHY_DRIVE_FULL:
+		s15_buf_str(out, "the drive needs ");
+		s15_buf_dec(out, (value >> 20) + 1u);
+		s15_buf_str(out, " MB free, has ");
+		s15_buf_dec(out, limit >> 20);
+		break;
+	case S15_OSW_WHY_SAVE:
+		s15_buf_str(out, "writing the file failed, error ");
+		s15_buf_dec(out, value);
+		break;
 	case S15_OSW_WHY_MOVED:	/* an OS file's alone: s15_file_reason() */
 	case S15_OSW_WHY_NONE:
 	default:
@@ -1292,13 +1311,35 @@ void s15_osw_emmc_line(struct s15_buf *out, enum s15_style *style,
 	}
 }
 
+/* ---- S-15.231: the installed OS saved as an OS file ---------------- */
+
+const char s15_os_save_item[] = "4 Save installed OS";
+const char s15_os_save_reading[] = "Reading the installed OS...";
+const char s15_os_save_failed[] = "The installed OS was not saved.";
+const char s15_os_save_listed[] = "Boot lists it under OS files.";
+
+void s15_os_save_row(struct s15_buf *out, unsigned p)
+{
+	s15_buf_init(out);
+	s15_buf_str(out, "Saving\t");
+	s15_buf_dec(out, p);
+	s15_buf_str(out, "%");
+}
+
+void s15_os_saved_row(struct s15_buf *out, const char *name, bool there)
+{
+	s15_buf_init(out);
+	s15_buf_str(out, there ? "Already saved as " : "Saved as ");
+	s15_buf_str(out, name);
+}
+
 /* ---- S-15.203 - S-15.205: the OS files of /yaffs2/os ---------------- */
 
 const char s15_os_files_item[] = "6 OS files";
 const char s15_os_files_where[] = "/os on the internal drive";
 const char s15_os_files_none[] = "No OS files in /os.";
 const char s15_os_files_long[] = "No OS file listed: names over 127 characters.";
-const char s15_os_files_how[] = "Copy .ldr files there with MTP or the host link.";
+const char s15_os_files_how[] = "Save the installed OS from System, or copy by MTP.";
 const char s15_os_files_unread[] = "Can't read /os on the drive";
 const char s15_os_once_item[] = "1 Boot once\tWrites nothing";
 const char s15_os_install_item[] = "2 Install\tReplaces the OS at restart";

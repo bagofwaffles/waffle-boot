@@ -281,6 +281,20 @@ enum s15_os_write s09_files_os_write_from(struct s09_files *f, const char *path,
 					  uint32_t cap, const struct s15_osw_report *rep,
 					  struct s15_osw_end *end);
 
+/*
+ * S-15.231: the installed OS as an OS file of /yaffs2/os. The active boot
+ * partition's image is loaded into image (cap bytes, at least S03_OS_MAX)
+ * and judged as a start judges it, written to a file no list shows, read
+ * back, and only then named: os-<version>.ldr, with its CRC-32 too when
+ * another OS has that name (or version is ""). The same file there already
+ * is a success that writes nothing. rep's progress alone is called (NULL:
+ * none). No boot partition is written; a failure leaves every OS file but
+ * a damaged one of the same CRC-32 as it was.
+ */
+bool s09_files_os_save(struct s09_files *f, const struct s03_env *env, uint8_t *image,
+		       uint32_t cap, const char *version, const struct s15_osw_report *rep,
+		       struct s15_os_saved *out);
+
 /* ---- the eMMC (S-09.040) ---- */
 
 /*

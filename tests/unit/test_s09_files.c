@@ -4460,6 +4460,146 @@ static void test_os_files(void)
 	F.mount_failed = false;
 }
 
+/* The saved OS: bytes written so far, never fewer. */
+static struct { uint32_t done, total; unsigned calls; bool backwards; } svp;
+
+static void sv_progress(void *c, uint32_t done, uint32_t total)
+{
+	(void)c;
+	svp.backwards |= done < svp.done || done > total;
+	svp.done = done;
+	svp.total = total;
+	svp.calls++;
+}
+
+static bool sv_open(void *c, uint8_t *p, uint32_t n)
+{
+	const bool *can = c;
+
+	for (uint32_t i = 0; p != NULL && i < n; i++)
+		p[i] ^= 0xFFu;
+	return *can;
+}
+
+/* The file's bytes are d's, n of them. */
+static bool same_file(const char *path, const uint8_t *d, uint32_t n)
+{
+	static uint8_t got[0x40000];
+	uint32_t k = 0;
+
+	return s09_files_read_whole(&F, path, got, sizeof got, &k) && k == n &&
+	       memcmp(got, d, n) == 0;
+}
+
+static void sv_install(uint8_t *bp, const uint8_t *os, uint32_t n, uint8_t encrypted)
+{
+	s03_header_encode(n, ref_crc32(0, os, n), 1u, bp);
+	bp[S03_ENCRYPTED_OFF] = encrypted;
+	memcpy(bp + S03_SECTOR, os, n);
+	for (uint32_t i = 0; encrypted != 0u && i < s03_sectors(n) * S03_SECTOR; i++)
+		bp[S03_SECTOR + i] ^= 0xFFu;
+}
+
+/* S-15.231: the installed OS as a file of /yaffs2/os */
+static void test_os_save(void)
+{
+	static const struct s15_osw_report rep = { NULL, NULL, sv_progress, NULL };
+	static uint8_t os[150001], other[150001], scratch[S09_MAX_SECTORS * S09_SECTOR];
+	const uint32_t n = sizeof os;
+	struct s03_emmc_ops cops;
+	struct s03_env env;
+	struct s15_os_saved r;
+	static struct s15_os_files l;
+	struct s09_stat st;
+	char byname[80], sum[64];
+	bool can = true;
+
+	t_case = "os save";
+	fresh();
+	s09_files_emmc_ops(&F, &cops);
+	memset(&env, 0, sizeof env);
+	env.ops = &cops;
+	env.crc32 = ref_crc32;
+	env.boot_size = s09_files_boot_size(&F);
+	env.scratch = scratch;
+	env.scratch_len = sizeof scratch;
+#define SAVE(v) s09_files_os_save(&F, &env, image, sizeof image, v, &rep, &r)
+	/* no OS installed: no folder is made */
+	CHECK(!SAVE("1.2.1") && !r.ok && r.why == S15_OSW_WHY_NO_OS);
+	CHECK(s09_files_stat(&F, "/yaffs2/os", &st) != 0);
+
+	os_stream(os, n, 7);
+	sv_install(emmc.bp[1], os, n, 0u);		/* BP1 inactive, BP2 active */
+	memset(&svp, 0, sizeof svp);
+	emmc.erases = 0;
+	CHECK(SAVE("1.2.1") && r.ok && !r.there && strcmp(r.name, "os-1.2.1.ldr") == 0);
+	CHECK(same_file("/yaffs2/os/os-1.2.1.ldr", os, n));
+	CHECK(svp.calls == 3u && !svp.backwards && svp.done == n && svp.total == n);
+	CHECK(emmc.part == 0u && emmc.erases == 0u);
+	/* the list takes it, and nothing else is left */
+	CHECK(s09_files_os_files(&F, &l) && l.n == 1u && l.more == 0u && l.size[0] == n);
+	CHECK(s09_files_stat(&F, "/yaffs2/os/.saving", &st) != 0);
+
+	/* again: there already, nothing written */
+	memset(&svp, 0, sizeof svp);
+	CHECK(SAVE("1.2.1") && r.ok && r.there && strcmp(r.name, "os-1.2.1.ldr") == 0);
+	CHECK(svp.calls == 0u);
+
+	/* another OS under the same version keeps its name; this one's has its
+	 * CRC-32, and a damaged file of that name is written again */
+	memcpy(other, os, n);
+	os_stream(os, n, 8);
+	sv_install(emmc.bp[1], os, n, 0u);
+	snprintf(sum, sizeof sum, "os-1.2.1-%08x.ldr", (unsigned)ref_crc32(0, os, n));
+	snprintf(byname, sizeof byname, "/yaffs2/os/%s", sum);
+	CHECK(SAVE("1.2.1") && r.ok && !r.there && strcmp(r.name, sum) == 0);
+	CHECK(same_file(byname, os, n) && same_file("/yaffs2/os/os-1.2.1.ldr", other, n));
+	CHECK(SAVE("1.2.1") && r.there && strcmp(r.name, sum) == 0);
+	CHECK(put(byname, os, n / 2u));
+	CHECK(SAVE("1.2.1") && r.ok && !r.there && same_file(byname, os, n));
+	/* no version: the CRC-32 alone */
+	snprintf(sum, sizeof sum, "os-%08x.ldr", (unsigned)ref_crc32(0, os, n));
+	CHECK(SAVE("") && r.ok && strcmp(r.name, sum) == 0);
+	/* the longest version fits with the CRC-32 */
+	CHECK(SAVE("65535.65535.65535+65535") && strcmp(r.name, "os-65535.65535.65535+65535.ldr") == 0);
+
+	/* stored encrypted: as the start takes it */
+	os_stream(os, n, 9);
+	sv_install(emmc.bp[1], os, n, 1u);
+	CHECK(!SAVE("2") && r.why == S15_OSW_WHY_ENCRYPTED);
+	env.open = sv_open;
+	env.open_ctx = &can;
+	CHECK(SAVE("2") && r.ok && same_file("/yaffs2/os/os-2.ldr", os, n));
+	can = false;
+	CHECK(!SAVE("3") && r.why == S15_OSW_WHY_ENCRYPTED);
+	env.open = NULL;
+
+	/* damaged, and no boot stream: nothing saved */
+	sv_install(emmc.bp[1], os, n, 0u);
+	emmc.bp[1][S03_SECTOR + 77u] ^= 1u;
+	CHECK(!SAVE("4") && r.why == S15_OSW_WHY_CRC);
+	pattern(os, n, 5);
+	sv_install(emmc.bp[1], os, n, 0u);
+	CHECK(!SAVE("4") && r.why == S15_OSW_WHY_NOT_OS);
+	CHECK(s09_files_stat(&F, "/yaffs2/os/os-4.ldr", &st) != 0);
+
+	/* too little room: 4 MiB are kept free */
+	os_stream(os, n, 10);
+	sv_install(emmc.bp[1], os, n, 0u);
+	CHECK(put("/yaffs2/fill.bin", image, 0x800000u) && put("/yaffs2/fill2.bin", image, 0x600000u));
+	CHECK(!SAVE("5") && r.why == S15_OSW_WHY_DRIVE_FULL && r.value == n + 0x400000u &&
+	      r.limit < r.value && r.limit != 0u);
+	CHECK(s09_files_stat(&F, "/yaffs2/os/.saving", &st) != 0 &&
+	      s09_files_stat(&F, "/yaffs2/os/os-5.ldr", &st) != 0);
+	CHECK(s09_files_unlink(&F, "/yaffs2/fill.bin") == 0 && SAVE("5") && r.ok);
+
+	/* a refused volume: nothing written */
+	F.mount_sent = F.mount_failed = true;
+	F.mounted = false;
+	CHECK(!SAVE("6") && r.why == S15_OSW_WHY_REFUSED);
+#undef SAVE
+}
+
 static void test_os_write(void)
 {
 	struct s03_emmc_ops cops;
@@ -4777,6 +4917,7 @@ int main(void)
 		test_menus();
 		test_format();
 		test_os_files();
+		test_os_save();
 		test_os_write();
 		test_absent();
 	}

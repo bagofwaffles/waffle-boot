@@ -111,6 +111,8 @@ struct fake {
 	uint32_t osf_sizes[16];
 	char osf_path[S15_OS_NAME_MAX + 16u];
 	unsigned osf_place, osf_named;
+	unsigned os_saves;		/* S-15.231 */
+	struct s15_os_saved os_saved;	/* what the fake answers */
 	/* S-15.206: the trusted key's saves, the key last given, what they give */
 	unsigned key_saves;
 	uint8_t key[S15_KEY_MAX];
@@ -395,13 +397,30 @@ static void f_os_file(void *c, const char *path, unsigned place)
 	F.osf_place = place;
 }
 
+/* S-15.231: the save the fake plays, and what the menu showed in it. */
+static void expect_screen(const char *name);
+static void f_os_save(void *c, struct s15_os_saved *out)
+{
+	uint32_t changes;
+
+	(void)c;
+	F.os_saves++;
+	CHECK(M.busy, "S-15.231 no key acts while it runs");
+	s15_os_save_progress(&M, 45, 100);
+	changes = s15_menu_changes(&M);
+	s15_os_save_progress(&M, 450, 1000);
+	CHECK(s15_menu_changes(&M) == changes, "S-15.231 drawn when the percent moves");
+	expect_screen("os_saving");
+	*out = F.os_saved;
+}
+
 static const struct s15_env_ops env = {
 	f_usb, f_volcal, f_leds, f_refused, f_dir_exists, f_pack_dir,
 	f_manifest, f_remove, f_erase, f_format, f_os_write, f_reset,
 	f_sysinfo, f_scan, f_option, f_settings, NULL, f_lost, f_continue,
 	f_logread, f_files, f_clear, f_once_check, f_once,
 	NULL, NULL, NULL, NULL, NULL, f_os_files, f_os_file, f_key_save, f_power,
-	f_power_ready, f_keys_read,
+	f_power_ready, f_keys_read, f_os_save,
 };
 
 /* A board with no boot store, no continue_os for the host and no file
@@ -411,7 +430,7 @@ static const struct s15_env_ops env_bare = {
 	f_manifest, f_remove, f_erase, f_format, f_os_write, f_reset,
 	f_sysinfo, f_scan, f_option, NULL, NULL, f_lost, NULL,
 	NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-	NULL, NULL,
+	NULL, NULL, NULL,
 };
 
 static void clear_records(void)
@@ -2132,6 +2151,45 @@ static void os_files_two(void)
  * the file and back to the list, Boot once that starts and that can't.
  * S-15.205: the removal's result. S-04.072: each names its list place.
  */
+static void test_os_save(void)
+{
+	static const struct s15_os_saved saved = { .ok = true, .name = "os-1.2.1.ldr" };
+
+	reset_fake(); default_boot(); start();
+	press(0x12);
+	expect_screen("system");
+	F.os_saved = saved;
+	press(0x09);
+	CHECK(F.os_saves == 1u && M.screen == S15_SCR_RESULT && !M.busy, "S-15.231 saved");
+	expect_title("os_save");
+	expect_screen("os_saved");
+	CHECK(F.n_removed == 0u && F.os_write == 0u, "S-15.231 nothing else written");
+	s15_os_save_progress(&M, 1, 2);
+	expect_screen("os_saved");		/* no progress once it has ended */
+	press(0x09);
+	CHECK(F.os_saves == 1u && M.screen == S15_SCR_RESULT, "S-15.231 the result: 8 alone");
+	press(0x15);
+	expect_screen("system");
+	F.os_saved.there = true;
+	press(0x09);
+	expect_screen("os_saved_there");
+	press(0x15);
+	F.os_saved = (struct s15_os_saved){ .why = S15_OSW_WHY_DRIVE_FULL,
+					    .value = 0x4B5000u, .limit = 0x3FFFFFu };
+	press(0x09);
+	expect_screen("os_save_failed");
+	press(0x15);
+	/* no drive, no item and no key */
+	reset_fake(); default_boot(); F.refused = true; start();
+	press(0x12);
+	press(0x09);
+	CHECK(F.os_saves == 0u && M.screen == S15_SCR_SYSTEM, "S-15.231 a refused drive");
+	reset_fake(); default_boot(); F.lost = true; start();
+	press(0x12);
+	press(0x09);
+	CHECK(F.os_saves == 0u && M.screen == S15_SCR_SYSTEM, "S-15.231 the slave lost");
+}
+
 static void test_os_files(void)
 {
 	static const char *const many[] = {
@@ -5986,6 +6044,7 @@ int main(void)
 	test_run_end_lines();
 	test_continue();
 	test_os_files();
+	test_os_save();
 	test_os_list();
 	test_done_restart();
 	test_start_menu();

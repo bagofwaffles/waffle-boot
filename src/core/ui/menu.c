@@ -1095,6 +1095,59 @@ static void factory_reset(struct s15_menu *m)
 	result_back(m);
 }
 
+/* ---- the installed OS as a file: S-15.231 --------------------------- */
+
+/* Nothing to save to without the drive. */
+static bool can_save_os(struct s15_menu *m)
+{
+	return m->env->os_save != NULL && has_os_files(m) && !refused(m) && !slave_lost(m);
+}
+
+void s15_os_save_progress(struct s15_menu *m, uint32_t done, uint32_t total)
+{
+	const unsigned p = s15_progress(done, total);
+	struct s15_buf b;
+
+	if (!m->os_saving || p == m->osw_p)
+		return;
+	s15_os_save_row(&b, p);
+	if (m->osw_p == ~0u)
+		sline(m, S15_ST_STEP_RUN, b.s);
+	else
+		s15_console_set(&m->con, S15_ST_STEP_RUN, b.s);
+	m->osw_p = p;
+}
+
+/* Nothing is removed or overwritten, so a press starts it. */
+static void save_os(struct s15_menu *m)
+{
+	struct s15_os_saved r = { false, false, "", S15_OSW_WHY_NONE, 0u, 0u, 0u };
+	struct s15_buf b, why;
+
+	enter(m, S15_SCR_RESULT, "Save OS");
+	check_files(m);
+	line(m, s15_os_save_reading);
+	m->busy = m->os_saving = true;
+	m->osw_p = ~0u;
+	m->env->os_save(m->env->ctx, &r);
+	m->busy = m->os_saving = false;
+	view(m, "Save OS");
+	blank(m);
+	if (r.ok) {
+		s15_os_saved_row(&b, r.name, r.there);
+		sline(m, S15_ST_OK, b.s);
+		sline(m, S15_ST_DIM, s15_os_save_listed);
+	} else {
+		sline(m, S15_ST_ERROR, s15_os_save_failed);
+		s15_osw_reason(&why, r.why, r.part, r.value, r.limit);
+		if (why.n != 0u) {
+			s15_reason_line(&b, why.s);
+			sline(m, S15_ST_DIM, b.s);
+		}
+	}
+	result_back(m);
+}
+
 /* ---- content packs: S-15.041 - S-15.043 ----------------------------- */
 
 static void read_packs(struct s15_menu *m)
@@ -1662,12 +1715,18 @@ void s15_menu_battery(struct s15_menu *m, const struct s15_battery *v)
  * else 0), its hold's row to follow. */
 static void draw_system(struct s15_menu *m, unsigned armed)
 {
+	const bool save = m->save_item && !slave_lost(m);	/* S-15.231 */
+
 	enter(m, S15_SCR_SYSTEM, "System");
-	blank(m);
+	/* the blank row over the items while nine rows hold it */
+	if (!(save && m->packs_item))
+		blank(m);
 	sline(m, S15_ST_ITEM, "1 Key test");
 	named_item(m, 2u, "Reset volume calibration", armed == 2u);
 	if (m->packs_item)
 		sline(m, S15_ST_ITEM, "3 Remove content packs");
+	if (save)
+		sline(m, S15_ST_ITEM, s15_os_save_item);
 	sline(m, S15_ST_ITEM, "5 Format drive\tErases all: reinstall after");
 	if (armed == 7u)
 		held_item(m, 7u, "Factory reset");
@@ -1690,6 +1749,7 @@ static void open_system(struct s15_menu *m)
 	m->packs_item = wb_has(m->dev, WB_F_CONTENT_PACKS) &&
 			!refused(m) && !slave_lost(m) &&
 			m->env->dir_exists(m->env->ctx, DLC);
+	m->save_item = can_save_os(m);
 	draw_system(m, 0u);
 }
 
@@ -1740,6 +1800,11 @@ static void system_key(struct s15_menu *m, unsigned key)
 	case 3:
 		if (m->packs_item)
 			open_packs(m);
+		break;
+	case 4:
+		/* the unit's own key; the white knob gives digit 4 too */
+		if (!knob_click(m, key) && !m->host_event && can_save_os(m))
+			save_os(m);
 		break;
 	case 5:
 		open_format(m);

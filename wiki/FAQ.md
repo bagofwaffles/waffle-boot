@@ -36,6 +36,13 @@ stop it.
 The OS on the eMMC was stored encrypted, and waffle-boot loads only unencrypted images. An OS install
 writes it in a form waffle-boot can load. See [Updating the OS](Updating-the-OS).
 
+**Is there a downside to starting an OS from a file instead of the installed one?**
+Once it runs, no: it is loaded to the same place and started the same way. Before that, a file start opens the
+internal drive and so takes longer, and it needs a drive that can be read. The installed OS has a stored CRC-32
+that every start checks; a file has none, so damage to it can go unseen. **Boot once** is for one start, and a
+file of another version uses the content and projects on the drive, which may not fit it. Keep the OS you use
+installed, and files for trying another one or as a copy.
+
 **Will a factory reset remove waffle-boot?**
 No. It removes user data, logs and content packs only. See [Boot Menu](Boot-Menu#factory-reset).
 

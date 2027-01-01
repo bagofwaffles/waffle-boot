@@ -143,6 +143,16 @@ struct s15_osw_end {
 	bool select0_failed;       /* S-03.063 */
 };
 
+/* S-15.231: how saving the installed OS ended. */
+struct s15_os_saved {
+	bool ok;
+	bool there;			/* the same file was there: nothing written */
+	char name[S15_OS_SAVED_NAME];	/* its name in /os, when ok */
+	enum s15_osw_why why;		/* when not ok, */
+	unsigned part;			/* a failed eMMC read's partition */
+	uint32_t value, limit;		/* as why names them */
+};
+
 /* What the OS write reports while it runs (S-15.094): a step starts, its
  * progress, its success (a and b: s15_osw_done_row()'s). */
 struct s15_osw_report {
@@ -348,6 +358,9 @@ struct s15_env_ops {
 	 * asked for the keys' state; false: it did not answer. NULL: the events
 	 * given are all there are. */
 	bool (*keys_read)(void *ctx);
+	/* S-15.231: the installed OS saved as an OS file of /yaffs2/os, the
+	 * progress with s15_os_save_progress(). NULL: no such item. */
+	void (*os_save)(void *ctx, struct s15_os_saved *out);
 };
 
 /* What the upgrade screen is doing (S-15.103). */
@@ -431,6 +444,7 @@ struct s15_menu {
 
 	/* system menu */
 	bool packs_item;
+	bool save_item;            /* S-15.231: System offers to save the installed OS */
 
 	/* S-15.208: the Battery page's values; opened: not yet told to the
 	 * board (s15_menu_battery_opened()) */
@@ -480,6 +494,7 @@ struct s15_menu {
 	bool osw_host;             /* a host's write: its file, and where 8 goes */
 	enum s15_screen osw_back;
 	char osw_name[40];         /* the file as the drive shows it */
+	bool os_saving;            /* S-15.231: the installed OS is being saved */
 	int osw_step;        /* the OS write's step whose row is open, or -1 */
 	unsigned osw_p;      /* its last progress value */
 
@@ -700,6 +715,8 @@ enum s15_continue s15_menu_trial_ok(struct s15_menu *m);
 void s15_osw_step(struct s15_menu *m, enum s15_osw_step step);
 /* The open step's progress. */
 void s15_osw_progress(struct s15_menu *m, uint32_t done, uint32_t total);
+/* S-15.231: the file's bytes written so far; drawn when the percent moves. */
+void s15_os_save_progress(struct s15_menu *m, uint32_t done, uint32_t total);
 /* The open step succeeded; a and b as s15_osw_done_row() names them. */
 void s15_osw_done(struct s15_menu *m, uint32_t a, uint32_t b);
 

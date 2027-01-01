@@ -41,6 +41,9 @@ void s15_os_files_offer(struct s15_os_files *l, const char *name);
 /* Place i taken out (a directory, or a file that could not be read); the
  * ones after it move up. */
 void s15_os_files_drop(struct s15_os_files *l, unsigned i);
+/* S-15.231: the saved OS's name, its terminator included: "os-", a version
+ * of four 16-bit numbers, "-", a CRC-32, ".ldr". */
+#define S15_OS_SAVED_NAME 48u
 /* The path of place i, S15_OS_DIR "/" name; false past the list. */
 bool s15_os_file_path(const struct s15_os_files *l, unsigned i, char *out, size_t cap);
 
