@@ -178,7 +178,6 @@ static void mend(uint8_t sw)
 {
 	const size_t o = (sw & SW_FILE) != 0u ? S11_PREAMBLE_LEN : 0u;
 	const size_t m = o + S11_HEADER_LEN, payload = m + S11_MANIFEST_LEN;
-	uint16_t crc;
 
 	if (pkg_len < payload)
 		return;
@@ -192,7 +191,8 @@ static void mend(uint8_t sw)
 		wire_crypto_ops.sha256_final(&c, pkg + m + 0x9Cu);
 	}
 	if ((sw & SW_CRC) != 0u) {
-		crc = wire_crypto_ops.crc16(NULL, 0, pkg + m, pkg_len - m);
+		const uint16_t crc = wire_crypto_ops.crc16(NULL, 0, pkg + m, pkg_len - m);
+
 		pkg[o + 9u] = (uint8_t)(crc >> 8);
 		pkg[o + 10u] = (uint8_t)crc;
 	}

@@ -144,7 +144,6 @@ static void whole_frame(unsigned l, struct fz *f)
 	const uint8_t *p;
 	size_t n, w;
 	unsigned before;
-	int out;
 
 	p = fz_take(f, fz_u8(f) % (S06_MAX_PAYLOAD + 1u), &n);
 	if (links[l].raw)
@@ -175,7 +174,8 @@ static void whole_frame(unsigned l, struct fz *f)
 			 "a frame for the node is delivered as sent");
 		FZ_CHECK(all_drops() == before, "and nothing dropped");
 	} else {
-		out = route_of(l, route & 0x0Fu);
+		const int out = route_of(l, route & 0x0Fu);
+
 		if (out >= 0 && !links[out].raw && port[out].room >= w)
 			FZ_CHECK(port[out].writes == 1u && port[out].out_n == w &&
 				 memcmp(port[out].out, wire, w) == 0 && all_drops() == before,

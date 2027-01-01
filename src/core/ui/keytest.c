@@ -276,7 +276,6 @@ void s15_render_keytest(const struct s15_keytest *kt,
 {
 	struct s15_gray_draw gd;
 	struct s15_frame bars = *f;
-	struct s15_buf says[2];
 	struct s15_rect at;
 	unsigned i;
 
@@ -297,6 +296,7 @@ void s15_render_keytest(const struct s15_keytest *kt,
 	s15_keytest_grid(kt, g, d);
 	if (s15_keytest_display(g, &at)) {
 		const unsigned y = at.y + (at.h - 2u * g->glyph_h) / 2u;
+		struct s15_buf says[2];
 
 		s15_keytest_says(kt, says);
 		for (i = 0; i < 2u; i++)

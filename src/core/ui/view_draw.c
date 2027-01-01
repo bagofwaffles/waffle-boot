@@ -1045,7 +1045,6 @@ static void keytest_view(struct ui_view *v, struct uv_frame *f, const struct s15
 	const int cy = y0 + f->m.sec + f->m.text / 2;
 	struct s15_geometry g = *g15;
 	struct s15_gray_draw gd;
-	struct s15_buf says[2];
 	struct s15_rect at;
 
 	if (!v->menu->keytest) {
@@ -1066,6 +1065,7 @@ static void keytest_view(struct ui_view *v, struct uv_frame *f, const struct s15
 	s15_keytest_grid(&v->menu->kt, &g, s15_frame_ops(&gd, f->g.ops->base, &f->f));
 	if (s15_keytest_display(&g, &at)) {
 		const int half = at.h / 2;
+		struct s15_buf says[2];
 
 		s15_keytest_says(&v->menu->kt, says);
 		uv_text_center(&f->g, at.x, at.x + at.w, at.y + half - half / 2 + 2, UI_FACE_BODY,

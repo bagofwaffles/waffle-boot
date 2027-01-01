@@ -304,7 +304,6 @@ static void write_image(struct fz *f)
 	const unsigned passes = (shape & 0x80u) != 0u ? fz_u8(f) : WRITE_PASSES;
 	uint8_t pl[5u + FR_SHA256_LEN], d[4u + FR_PROTO_MAX_DATA];
 	struct fr_sha256 s;
-	uint8_t phase;
 
 	fz_put32(pl, (uint32_t)n);
 	fr_sha256_init(&s);
@@ -324,7 +323,8 @@ static void write_image(struct fz *f)
 	if (request(FR_T_END, NULL, 0) != FR_WR_OK)
 		return;
 	for (unsigned i = 0; i < passes; i++) {
-		phase = P.phase;
+		const uint8_t phase = P.phase;
+
 		pass();
 		if (phase != FR_PH_WRITING || P.phase != FR_PH_DONE)
 			continue;

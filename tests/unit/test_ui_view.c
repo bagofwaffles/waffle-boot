@@ -1713,12 +1713,12 @@ static void facts_fit(const struct unit *u, const struct ui_gfx *g, struct uv_li
 			part[n++] = ++s;
 		for (unsigned k = 0; k < n; k++) {
 			const size_t len = strcspn(part[k], "\t");
-			const int to = k == 3u || (k == 1u && n == 2u) ? l.xe : l.kv[k + 1u] - 8;
+			const int end = k == 3u || (k == 1u && n == 2u) ? l.xe : l.kv[k + 1u] - 8;
 			const int w = ui_text_width(g, k % 2u == 0u || l.small_kv ? UI_FACE_SMALL :
 								UI_FACE_BODY, part[k], len);
 
-			CHECK(l.kv[k] + w <= to, "%s: \"%.*s\" needs %d of %d", what, (int)len,
-			      part[k], w, to - l.kv[k]);
+			CHECK(l.kv[k] + w <= end, "%s: \"%.*s\" needs %d of %d", what, (int)len,
+			      part[k], w, end - l.kv[k]);
 		}
 	}
 	CHECK(rows >= 5u, "%s: %u rows", what, rows);

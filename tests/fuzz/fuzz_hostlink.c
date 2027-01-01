@@ -292,7 +292,7 @@ static int o_hash(void *c, const struct hl_path *p, uint8_t sha[32], uint32_t *s
 
 static int o_create(void *c, const struct hl_path *p)
 {
-	int i, rc;
+	int rc;
 
 	(void)c;
 	path_ok(p, true);
@@ -304,7 +304,8 @@ static int o_create(void *c, const struct hl_path *p)
 	if (p->root == HL_ROOT_USER) {
 		rc = hlfat_create(&U, p->rest);
 	} else {
-		i = mf_find(p->full);
+		int i = mf_find(p->full);
+
 		if (i >= 0 && mf[i].dir)
 			return HL_E_IO;
 		if (i < 0)
@@ -757,12 +758,12 @@ static void job_moves(struct fz *f)
 	char text[64];
 	size_t n;
 	const uint8_t *p;
-	const uint8_t state = fz_u8(f), step = fz_u8(f);
+	const uint8_t state = fz_u8(f), at = fz_u8(f);
 
 	p = fz_take(f, state % sizeof text, &n);
 	memcpy(text, p, n);
 	text[n] = '\0';
-	(void)hl_job_set(&H, state % 5u, step, step, 0, text);
+	(void)hl_job_set(&H, state % 5u, at, at, 0, text);
 	n = hl_event(&H, out);
 	FZ_CHECK(n <= HL_PAYLOAD && n >= 10u && out[0] == HL_EVENT, "a job's event fits its frame");
 }

@@ -1515,7 +1515,7 @@ static void test_listing(void)
 {
 	enum { FILES = 30 };
 	struct s09_stat st;
-	char name[S11_PATH_MAX], first[S11_PATH_MAX], path[S11_PATH_MAX];
+	char name[S11_PATH_MAX], first[S11_PATH_MAX], path[sizeof "logs/" + S11_PATH_MAX];
 	bool seen[FILES] = { false };
 	uint8_t type;
 	size_t i;
@@ -4728,10 +4728,10 @@ int main(void)
 			(void)yaffs_close(h);
 		test_requests();
 		test_listing();
-		if (pass == 0u)
+		if (pass == 0u) {
 			test_mount_ways();
-		if (pass == 0u)
 			test_content_lost();
+		}
 		if (pass == 0u || pass == 4u)
 			test_stage_full();
 		test_mtp_store(pass == 0u);
