@@ -746,7 +746,9 @@ static bool drv_xfer(uint8_t rhport, uint8_t ep, xfer_result_t result,
 	} else if (ep == u.midi_s.in) {
 		stream_kick_tx(&u.midi_s);
 	} else if (ep == u.midi_s.out) {
-		stream_rx_done(&u.midi_s, n);
+		/* Whole event packets alone: the ring is read four bytes at
+		 * a time, and a part left in it would shift all that follow. */
+		stream_rx_done(&u.midi_s, n & ~3u);
 	}
 	return true;
 }
