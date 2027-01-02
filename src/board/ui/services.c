@@ -1028,6 +1028,10 @@ _Static_assert(S15_AT_COUNT == S09_AT_COUNT && S15_AT_IN_POLL == S09_LOST_IN_POL
  * nothing about the image, so it is S05_FAIL_SELECT and writes no record. */
 enum s05_fail opxy_stage_fail(const struct s03_load *ld)
 {
+	/* S-03.076: an encrypted image that did not come out right is one
+	 * that could not be opened, for the reinstall line (S-15.161) */
+	if (ld->result == S03_LOAD_CRC && s03_header_mode(&ld->header) == S03_MODE_ENCRYPTED)
+		return S05_FAIL_ENCRYPTED;
 	switch (ld->result) {
 	case S03_LOAD_OK:
 		return S05_FAIL_NONE;
@@ -1766,6 +1770,52 @@ static void env_os_once(void *ctx)
 		opxy_reboot(m, S04_W12, 0u);
 }
 
+static void save_progress(void *ctx, uint32_t done, uint32_t total)
+{
+	struct opxy_master *m = ctx;
+
+	s15_os_save_progress(&m->sv.menu, done, total);
+	opxy_menu_show(m);
+}
+
+/* S-15.231: into the heap first, as os_write(). */
+static void env_os_save(void *ctx, struct s15_os_saved *out)
+{
+	struct opxy_master *m = ctx;
+	const bool offered = long_begin(m);
+	const struct s15_osw_report rep = { m, NULL, save_progress, NULL };
+	const uint16_t *v = m->meta.os_version;
+	const bool known = (v[0] | v[1] | v[2] | v[3]) != 0u;
+	uint8_t *image;
+	struct s14_text t;
+
+	s15_menu_hold(&m->sv.menu);
+	opxy_menu_show_now(m);
+	image = malloc(S03_OS_MAX);
+	if (image == NULL) {
+		out->why = S15_OSW_WHY_MEMORY;
+	} else {
+		opxy_bridge_fast(m);
+		(void)s09_files_os_save(&m->sv.files, &m->emmc, image, S03_OS_MAX,
+					known ? m->sv.os_text : "", &rep, out);
+		opxy_bridge_plain(m);
+		free(image);
+	}
+	s14_text_init(&t);
+	s14_text_str(&t, "installed os ");
+	if (out->ok) {
+		s14_text_str(&t, out->there ? "already saved: " : "saved: ");
+		s14_text_str(&t, out->name);
+	} else {
+		s14_text_str(&t, "not saved: why ");
+		s14_text_dec(&t, (uint32_t)out->why);
+		s14_text_str(&t, ", ");
+		s14_text_dec(&t, out->value);
+	}
+	s14_log_text(&m->sv.log, out->ok ? S14_INFO : S14_ERROR, S14_TAG("os"), &t);
+	long_end(m, offered);
+}
+
 /* S-15.203: the OS files of /yaffs2/os. */
 static bool env_os_files(void *ctx, struct s15_os_files *out)
 {
@@ -1906,6 +1956,7 @@ void opxy_menu_env(struct opxy_master *m, struct s15_env_ops *env)
 	/* S-15.203: the test OS starts no OS and writes none */
 	env->os_files = OPXY_TESTOS_OR(NULL, env_os_files);
 	env->os_file = OPXY_TESTOS_OR(NULL, env_os_file);
+	env->os_save = OPXY_TESTOS_OR(NULL, env_os_save);	/* S-15.231 */
 	opxy_logo_env(m, env);
 }
 

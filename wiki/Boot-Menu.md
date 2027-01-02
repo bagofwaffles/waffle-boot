@@ -87,8 +87,8 @@ The Boot page's last section lists the files in the folder `os` on the internal 
 `.ldr`, in name order, each with its size: the first seven (a line says how many there are in all). A file
 whose name is over 127 characters is counted but cannot be listed. The
 folder is read once the page shows (`Reading /os...` until then) and again each time the page comes back
-from a screen below it. Copy files there with MTP (the developer menu's MTP file transfer) or the host
-link; the folder is not made for you. Choosing a file opens its screen, on **Boot once**, whose **Back**
+from a screen below it. [System](#system)'s **Save installed OS** puts the OS on the eMMC there; copy other
+files with MTP (the developer menu's MTP file transfer) or the host link, which need the folder made first. Choosing a file opens its screen, on **Boot once**, whose **Back**
 returns to Boot:
 
 <img src="../docs/ui/view-os-file.png" width="480" alt="OS File">
@@ -198,6 +198,7 @@ The fourth tab (M4 on a top page).
 | Key test | Press every key and knob: each lights its box, and the picture's display counts them and gives the number of the last one pressed. **Shift + 8** leaves it |
 | Reset volume calibration | A hold: **Select** or a knob's click held 5 s. Resets the volume knob's calibration, then says `Volume calibration reset.`; **Back** returns to System |
 | Remove content packs | Shown when packs are installed. Hold **Select** or a knob's click on a pack for 5 s to remove it |
+| Save installed OS | Saves the OS on the eMMC as a file in `/os`, where the Boot page lists it ([OS files](#os-files)). The OS is checked before it is saved and the file is read back after; the installed OS is not changed. The file is named after the version, `os-1.2.1.ldr`, with its CRC-32 added when another OS has that name. Saving the same OS again writes nothing. Not shown while the drive cannot be read |
 | Format drive | Erases the whole internal drive, projects, sounds and packs with it, and the firmware has to be installed again after. On its screen, hold **Select** or a knob's click on **Format drive** for 5 s. After the format the unit opens **Install Firmware** |
 | Factory reset | Removes user data ([below](#factory-reset)) |
 

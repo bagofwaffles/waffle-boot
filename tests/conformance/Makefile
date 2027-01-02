@@ -59,7 +59,8 @@ H_s02_SRCS += src/core/flash/settings.c src/core/util/crc.c
 # The boot logo (S-02.109 - S-02.112): the main image's and the front's.
 H_s02_SRCS += src/core/flash/logo.c src/front/display/logo.c
 H_s02_TP := $(call tp_o,$(TP_crc_SRCS) $(TP_crc_GLUE) $(TP_zlib_SRCS) $(TP_zlib_GLUE))
-H_s03_SRCS := src/core/emmc/emmc.c src/core/boot/device.c
+H_s03_SRCS := src/core/emmc/emmc.c src/core/emmc/sealed.c src/core/boot/device.c \
+	src/core/boot/handoff.c src/core/boot/memmap.c
 H_s04_SRCS := src/core/boot/records.c src/core/host/text.c src/core/util/div64.c src/core/install/common.c src/core/util/version.c src/core/boot/device.c
 H_s05_SRCS := src/core/boot/handoff.c src/core/boot/memmap.c src/core/boot/device.c
 # The boot flow's order (S-05.001, S-15.175); built with the boot prompt's op
@@ -98,7 +99,7 @@ H_s11_SRCS := src/core/install/common.c src/core/install/content.c src/core/inst
 	src/core/flash/layout.c \
 	src/core/install/crypto.c src/core/install/zip.c src/core/fs/yaffs.c src/core/fs/checkpoint.c src/core/fs/fat.c \
 	src/core/bridge/files.c src/core/bridge/master.c src/core/bridge/slave.c src/core/bridge/records.c src/core/bridge/slave_files.c src/core/ui/settings.c \
-	src/core/ui/osfiles.c src/core/link/frame.c src/core/link/rx.c src/core/link/link.c src/core/emmc/emmc.c src/core/boot/records.c \
+	src/core/ui/osfiles.c src/core/link/frame.c src/core/link/rx.c src/core/link/link.c src/core/emmc/emmc.c src/core/emmc/sealed.c src/core/boot/records.c \
 	src/core/host/text.c src/core/util/div64.c
 H_s12_SRCS := src/core/boot/records.c src/core/util/div64.c src/core/host/text.c src/core/install/common.c src/core/util/version.c \
 	src/core/install/content.c src/core/log/export.c src/core/fs/fat.c src/core/install/crypto.c src/core/fs/yaffs.c src/core/fs/checkpoint.c \

@@ -34,6 +34,8 @@
 #include "s06_test.h"
 #include "s06_fake.h"
 #include "support/fake_core.h"
+#include "s03_toy_seal.h"
+#include "waffle/board/boot.h"
 #include "waffle/board/emmc_bridge.h"
 #include "waffle/board/ops.h"
 #include "waffle/emmc/emmc.h"
@@ -230,6 +232,7 @@ static void st_adjust(void *c, int64_t d) { (void)c; (void)d; }
 static uint8_t *sl_staging;
 static enum wire_os_file sl_file;
 
+static uint32_t pushed;		/* what the master sent of an image (S-09.084) */
 static uint32_t st_os(void *c, uint32_t len, uint32_t crc)
 {
 	(void)c;
@@ -237,11 +240,32 @@ static uint32_t st_os(void *c, uint32_t len, uint32_t crc)
 	cost_us += tm.release_us;
 	if (len == 0u)
 		return 0;		/* the slave's own OS staged and accepted */
-	/* as board/boot/slave.c's stage_file(), S-05.024's check apart */
+	/* as board/boot/slave.c's stage_pushed(), S-05.024's check apart */
+	if (pushed != 0u) {
+		const bool same = pushed == len && wire_crc32(0u, sl_staging, len) == crc;
+
+		pushed = 0;
+		return same ? 0u : 1u;
+	}
+	/* as its stage_file() */
 	sl_file = sl_part != S03_PART_USER ? WIRE_OS_FILE_UNREAD :
 		  wire_s09_os_file(&S, wire_crc32, NULL, sl_staging, S03_OS_MAX,
 				   len, crc);
 	return sl_file == WIRE_OS_FILE_OK ? 0u : 1u;
+}
+
+/* S-09.084: as board/boot/slave.c's stage_write() */
+static int32_t st_stage(void *c, uint32_t off, const uint8_t *d, uint32_t n)
+{
+	(void)c;
+	if (off == 0u)
+		pushed = 0;
+	if (off != pushed || n > S03_OS_MAX - off)
+		return -1;
+	if (n != 0u)
+		memcpy(sl_staging + off, d, n);
+	pushed = off + n;
+	return 0;
 }
 
 static int32_t st_file(void *c, const struct s09_req *r, const char *p1,
@@ -276,7 +300,7 @@ static int32_t st_read(void *c, uint32_t fd, uint8_t *buf, uint32_t n, uint32_t 
 
 static const struct s09_store_ops store = {
 	0, st_erase_group, st_boot_size, NULL /* dev_cmd */, st_emmc, st_file,
-	st_read, st_os, st_cycles, st_adjust, NULL /* stage_write */
+	st_read, st_os, st_cycles, st_adjust, st_stage
 };
 
 static struct s09_slave sl;
@@ -611,7 +635,10 @@ static void master_tick(void *ctx)
 
 /* ---- the run ---- */
 
-static struct s09_master ms;
+/* the board's master, for opxy_bridge_push(); its link is never raised here,
+ * as slave_present stays false */
+static struct opxy_master bm;
+#define ms (bm.bridge)
 static struct s09_files F;
 static uint8_t *image, *staging;
 static _Alignas(4) uint8_t emmc_scratch[4096];
@@ -1297,6 +1324,67 @@ static void test_file_refused(void)
 		     S15_OSW_WHY_TOO_LARGE, S03_OS_MAX + 1u, S03_OS_MAX);
 }
 
+/*
+ * S-05.046: an OS the eMMC holds encrypted. The master reads it over the
+ * bridge, opens it, sends the plain image to the slave and releases it by
+ * the header's length and CRC-32, as board/boot/master.c does; the slave
+ * reads nothing of the partition. A byte changed on the way is refused.
+ */
+static void test_opened_start(void)
+{
+	const uint32_t len = 742764u;
+	struct s03_emmc_ops bops;
+	struct s03_env env;
+	struct s03_load ld;
+	static struct toy toy;
+	static struct s03_sealed seal;
+	uint32_t crc;
+
+	for (unsigned bad = 0; bad < 2u; bad++) {
+		unsigned reads;
+
+		t_case = bad != 0u ? "opened start, a byte changed" : "opened start";
+		times_unit();
+		put_os(len, 11u);
+		toy_init(&toy, &seal);
+		toy_stream(image, len, 600u, 11u);
+		s03_header_encode(len, wire_crc32(0u, image, len), 1u, bp[1]);
+		bp[1][S03_ENCRYPTED_OFF] = 1u;
+		memcpy(bp[1] + S03_SECTOR, image, len);
+		toy_seal(&toy, 3u, false, bp[1] + S03_SECTOR, s03_sectors(len) * S03_SECTOR);
+		fresh();
+		pushed = 0;
+		while (!bus.ready(bus.ctx))
+			s06_idle(&sim.clock, sim.now + 100u);
+		CHECK(s09_master_start(&ms));
+		bops = opxy_bridge_emmc(&ms);
+		memset(&env, 0, sizeof env);
+		env.ops = &bops;
+		env.crc32 = opxy_crc32_long;
+		env.boot_size = opxy_bridge_boot_size(&ms);
+		env.scratch = emmc_scratch;
+		env.scratch_len = sizeof emmc_scratch;
+		env.max_xfer = 128u;
+		s03_load_os(&env, staging, S03_OS_MAX, &ld);
+		CHECK_EQ(ld.result, S03_LOAD_ENCRYPTED);	/* no way to open it */
+		env.sealed = &seal;
+		s03_load_os(&env, staging, S03_OS_MAX, &ld);
+		CHECK(ld.result == S03_LOAD_OK && ld.opened == S03_ONE_CHAIN && ld.length == len);
+		CHECK(memcmp(staging, image, len) == 0);
+		CHECK_EQ(sl_part, S03_PART_USER);
+		reads = mm.reads;
+		staging[len / 2u] ^= (uint8_t)bad;
+		CHECK(opxy_bridge_push(&bm, staging, len, NULL));
+		CHECK_EQ(pushed, len);
+		crc = ld.header.crc;
+		CHECK_EQ(opxy_bridge_release_file(&ms, staging, len, &crc, false, opxy_crc32_long),
+			 (int)bad);
+		CHECK(sv.released == (bad == 0u) && !ms.absent);
+		CHECK_EQ(mm.reads, reads);
+		CHECK(bad != 0u || memcmp(sl_staging, image, len) == 0);
+	}
+}
+
 int main(void)
 {
 	vol = calloc(1, VOL_LEN);
@@ -1321,6 +1409,7 @@ int main(void)
 	test_file_start();
 	test_listed_start();
 	test_file_refused();
+	test_opened_start();
 	wire_s09_release(&S);
 	wire_yaffs_detach(&Y);
 	free(vol);

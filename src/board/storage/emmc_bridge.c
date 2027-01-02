@@ -557,6 +557,27 @@ bool opxy_bridge_load_os(struct opxy_master *m, uint8_t *staging, uint32_t cap,
 	return true;
 }
 
+/* S-09.084: the image into the slave's staging area, in order from 0 */
+bool opxy_bridge_push(struct opxy_master *m, const uint8_t *img, uint32_t len,
+		      void (*progress)(struct opxy_master *m, uint32_t done, uint32_t total))
+{
+	uint32_t at = 0, err = 0;
+	bool ok = true;
+
+	opxy_bridge_fast(m);
+	while (ok && at < len) {
+		const uint32_t most = s09_master_write_max(&m->bridge);
+		const uint32_t k = len - at < most ? len - at : most;
+
+		ok = s09_master_stage_write(&m->bridge, at, img + at, k, &err) == 0;
+		at += ok ? k : 0u;
+		if (ok && at < len && progress != NULL)
+			progress(m, at, len);
+	}
+	opxy_bridge_plain(m);
+	return ok;
+}
+
 /* --- the record for a developer host (waffle/host/devhost.h) --- */
 
 static size_t put_u32(uint8_t *p, uint32_t v)

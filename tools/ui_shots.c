@@ -125,6 +125,11 @@ static void e_os_file(void *c, const char *path, unsigned place)
 	(void)c; (void)path; (void)place;
 }
 
+/* S-15.231: the save part of the way, where its shot goes, and done. */
+static const char *save_dir;
+static int save_bad;
+static void e_os_save(void *c, struct s15_os_saved *out);
+
 static enum s15_store_save e_clear(void *c)
 {
 	(void)c;
@@ -211,7 +216,7 @@ static const struct s15_env_ops env = {
 	e_remove, e_none, e_format, e_osw, e_none, e_none, e_none, e_option,
 	e_settings, NULL, e_lost, e_continue, NULL, NULL, e_clear, NULL, NULL,
 	e_logo_state, e_none, e_logo_load, e_logo_save, e_logo_save,
-	e_os_files, e_os_file, e_key_save, e_power, e_power_ready,
+	e_os_files, e_os_file, e_key_save, e_power, e_power_ready, NULL, e_os_save,
 };
 
 /* S-15.163: the image read lost the slave, as on a unit. */
@@ -431,6 +436,16 @@ static int vshot(const char *dir, const char *name)
 	return write_raw(dir, name);
 }
 
+static void e_os_save(void *c, struct s15_os_saved *out)
+{
+	(void)c;
+	s15_os_save_progress(&menu, 45, 100);
+	if (save_dir != NULL)
+		save_bad |= vshot(save_dir, "view-os-saving");
+	out->ok = true;
+	(void)snprintf(out->name, sizeof out->name, "os-1.2.1.ldr");
+}
+
 /* The Battery page's values, read while the unit runs on its battery. */
 static void battery_read(void)
 {
@@ -601,6 +616,14 @@ static int view_shots(const char *d)
 	vpress(0x37);
 	bad |= vshot(d, "view-system-digits");
 	vpress(0x37);
+	/* S-15.231: the installed OS saved */
+	save_dir = d;
+	vto(4);
+	vpress(0x0A);
+	save_dir = NULL;
+	bad |= save_bad;
+	bad |= vshot(d, "view-os-saved");
+	vpress(0x06);
 	/* the factory reset's sheet as knob 1's click goes down on it, then
 	 * held 2.5 of the 5 s (S-15.222) */
 	vto(7);

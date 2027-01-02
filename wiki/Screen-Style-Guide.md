@@ -475,7 +475,7 @@ number keys; the view shows them on request (shift or tempo).
 | Power | 1 Confirm power-on every boot, 2 Auto power-off (`Off`, `15 min`, `30 min`, `1 hour`, one step per press), 8 Back to Settings; saved with Settings' items |
 | Display | 1 Navigation (`Tabs`, `Buttons`, `Pages`, `One knob`, `Unfold`, the next at each press; in the view it opens the list of the five), 3 Color scheme (one of the sixteen, the next at each press; in the view it opens the scheme picker), 5 Row spacing (`Normal` or `Compact`, switched at each press), 6 Boot logo (its state as the value: `Built-in`, `Custom`, `No room`, `Unavailable`; the last two open nothing; no item without the logo's store, as in the test OS), 7 Text size (`Small`, `Normal`, `Large`, the next at each press, round from Large to Small), 8 Back to Settings; the scheme, the row spacing and the text size are saved with Settings' items |
 | Protected Writes | 2 Turn on (hold to select), 8 Back to Settings; off again after every restart; while it is on, Settings' 2 turns it off at once |
-| System | 1 Key test, 2 Reset volume calibration (hold to select; its result a view left with 8 alone), 3 Remove content packs (when there are packs), 5 Format drive, 7 Factory reset (6 is no item); the format is shown on every unit, whatever developer mode is |
+| System | 1 Key test, 2 Reset volume calibration (hold to select; its result a view left with 8 alone), 3 Remove content packs (when there are packs), 4 Save installed OS (when the drive can be read; its result a view left with 8 alone), 5 Format drive, 7 Factory reset (6 is no item); the format is shown on every unit, whatever developer mode is |
 | Boot Logo | 5 Remove (hold to select, while one is stored), 8 Back to Display; the disk offered, a picture dropped and ejected opens its view: 1 Save (hold to select) saves it, 8 cancels; the result is a view left with 8 alone |
 | Developer | 2 MTP file transfer (one item, its interface the MTP target's; 8 turns MTP off), 3 Start /os.ldr once (does not write), 4 Host link without hold (this start alone, the unit's key alone), 5 Write /os.ldr to boot partition (hold to select), 6 Restart, 7 Trusted key (`Set` or `None`); it offers no reset |
 | Trusted Key | No key: 8 Back to Developer. A key set: 5 Forget key (hold to select; its result a view left with 8 alone), 8 Back to Developer. A key offered by a computer: 1 Trust (hold to select), 8 Cancel, no timeout; the unit's own keys alone |
@@ -514,7 +514,7 @@ number keys; the view shows them on request (shift or tempo).
 - The settings are kept per slot in the SPI flash, each at its default when the slot's settings sector
   holds no valid record for the image it runs (S-15.172).
 - The main screen shows the failed-start notice only when this boot's start of the OS failed (S-15.163):
-  `The OS could not be started.` and a `   Reason: …` line; for an image marked encrypted the
+  `The OS could not be started.` and a `   Reason: …` line; for an image stored encrypted that could not be opened the
   OS-reinstall line is its reason (S-15.161). Device Info then gives the failed step on its `OS start`
   row.
 - The view's motion is off while a long operation holds the keys, a scan or an install runs, or a

@@ -33,8 +33,20 @@ Yes, during the 15 s countdown: switch the unit off or unplug USB. Stopping the 
 stop it.
 
 **Why does the boot menu say `OS needs reinstalling: install a TE firmware update`?**
-The OS on the eMMC was stored encrypted, and waffle-boot loads only unencrypted images. An OS install
-writes it in a form waffle-boot can load. See [Updating the OS](Updating-the-OS).
+The OS on the eMMC was stored encrypted, and waffle-boot could not open it with the unit's own key. An OS
+install writes it unencrypted. See [Updating the OS](Updating-the-OS).
+
+**Does waffle-boot start an OS that is stored encrypted?**
+Yes, when the unit's key can be read: each start decrypts it in memory and starts it only when its CRC-32 is
+right. Nothing on the eMMC is changed. Not yet run on a unit. An install of waffle-boot that goes on as the OS
+still needs the OS installed again afterward, because that write erases the start of the old one.
+
+**Is there a downside to starting an OS from a file instead of the installed one?**
+Once it runs, no: it is loaded to the same place and started the same way. Before that, a file start opens the
+internal drive and so takes longer, and it needs a drive that can be read. The installed OS has a stored CRC-32
+that every start checks; a file has none, so damage to it can go unseen. **Boot once** is for one start, and a
+file of another version uses the content and projects on the drive, which may not fit it. Keep the OS you use
+installed, and files for trying another one or as a copy.
 
 **Will a factory reset remove waffle-boot?**
 No. It removes user data, logs and content packs only. See [Boot Menu](Boot-Menu#factory-reset).

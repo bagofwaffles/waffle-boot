@@ -68,6 +68,16 @@ typedef uint32_t (*s03_crc32_fn)(uint32_t crc, const uint8_t *buf, uint32_t len)
  * one sector; a multiple of 512 bytes is used.  max_xfer is the most sectors
  * one read or write may move (0: no limit).
  */
+struct s03_sealed;
+
+/* S-03.076: whether an image was stored encrypted, and how the chain of its
+ * ciphertext went. */
+enum s03_opened {
+	S03_NOT_SEALED = 0,
+	S03_ONE_CHAIN,		/* over the whole region */
+	S03_CHAIN_RESTARTED	/* at every 64 KiB */
+};
+
 struct s03_env {
 	const struct s03_emmc_ops *ops;
 	s03_crc32_fn crc32;
@@ -79,6 +89,9 @@ struct s03_env {
 	 * NULL: a result equal to the header's CRC is the verdict, any other is
 	 * computed again by crc32. */
 	s03_crc32_fn crc32_fast;
+	/* S-03.076: what opens an image marked encrypted
+	 * (waffle/emmc/sealed.h). NULL: none is loaded (S-03.048). */
+	struct s03_sealed *sealed;
 };
 
 /* --- The eMMC (S-03.001, S-03.002, S-03.009, S-03.011) --- */
@@ -150,7 +163,7 @@ struct s03_header {
 
 enum s03_mode {
 	S03_MODE_PLAIN = 0,	/* the stored region is read as plaintext */
-	S03_MODE_ENCRYPTED,	/* format 2 or 3 marked encrypted: not loaded (S-03.048) */
+	S03_MODE_ENCRYPTED,	/* format 2 or 3 marked encrypted (S-03.048, S-03.076) */
 	S03_MODE_REFUSED	/* format above 3: fails the load (S-03.042) */
 };
 
@@ -199,6 +212,7 @@ struct s03_load {
 	uint32_t count;		/* and its sectors */
 	struct s03_header header;	/* the chosen partition's, once read */
 	uint32_t crc;		/* S03_LOAD_CRC: the image's own */
+	enum s03_opened opened;	/* S03_LOAD_OK */
 };
 
 /*

@@ -8,7 +8,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'conformance'))
-from images import emmc  # noqa: E402
+from images import aes, emmc  # noqa: E402
 from images.crc import crc32  # noqa: E402
 
 SECTOR = 512
@@ -32,6 +32,82 @@ def parse_header(b):
     if h['mode'] == 'open':
         h['mode'] = 'refused'
     return h
+
+
+# ---- the stored form of an encrypted image (S-03.076) ----
+
+SEALED_PIECE = 0x10000
+
+
+def sealed_offsets(format, n):
+    """The offsets of the region's n bytes that go through the cipher, in order: the rest is plaintext."""
+    if format == 3:
+        return [o for o in range(n) if o % 8 < 4]
+    if format == 2:
+        return [o for o in range(n) if o % SEALED_PIECE < 128]
+    raise ValueError('format %d' % format)
+
+
+def sealed(region, format, key, iv, encrypt, restart=False):
+    """The region (whole sectors) encrypted or decrypted. One chain over all of it, or with restart one
+    that starts again at every 64 KiB."""
+    cbc = aes.cbc_encrypt if encrypt else aes.cbc_decrypt
+    out = bytearray(region)
+    offs = sealed_offsets(format, len(region))
+    for piece in sorted({o // SEALED_PIECE for o in offs}) if restart else [None]:
+        part = offs if piece is None else [o for o in offs if o // SEALED_PIECE == piece]
+        for o, b in zip(part, cbc(key, iv, bytes(region[o] for o in part))):
+            out[o] = b
+    return bytes(out)
+
+
+def ldr_header(flags_and_code, target, count, argument):
+    h = bytearray(struct.pack('<IIII', 0xAD000000 | flags_and_code, target, count, argument))
+    for b in bytes(h):
+        h[2] ^= b
+    return bytes(h)
+
+
+def ldr_end(img, at):
+    """Where the stream that goes on at `at` ends, past its FINAL block; None when it does not."""
+    while at + 16 <= len(img):
+        h = img[at:at + 16]
+        code, _target, count, _argument = struct.unpack('<IIII', h)
+        x = 0
+        for b in h:
+            x ^= b
+        if h[3] != 0xAD or x or code & 15 != 4:
+            return None
+        at += 16 + (0 if code & 0x100 else count)
+        if at > len(img):
+            return None
+        if code & 0x8000 and not code & 0x1000:
+            return at
+    return None
+
+
+def open_sealed(region, format, key, length, crc):
+    """(image, restarted) of an encrypted region without the chain's first vector, or None. A vector of
+    zeros spoils the first 16 joined bytes alone; the image's first two headers, which hold them, are made
+    again, and the header's CRC says which way was right."""
+    raw = sealed(region, format, key, bytes(16), False)
+    if format == 2:
+        heads = [ldr_header(0x5004, 0x11A00000, 0, length - 16)]
+    else:
+        t1, a1, t2, a2 = (struct.unpack_from('<I', raw, o)[0] for o in (4, 12, 20, 28))
+        thirds = [o for o in range(32, length - 15, 4) if ldr_end(raw[:length], o) is not None][:16]
+        heads = [ldr_header(0x5004, t1, 0, a1) + ldr_header(0x0004, t2, o - 32, a2) for o in thirds]
+    for head in heads:
+        img = head + raw[len(head):]
+        if crc32(img[:length]) == crc:
+            return img[:length], False
+        if len(region) > SEALED_PIECE:
+            first = sealed_offsets(format, 1024)[:16]
+            iv = bytes(raw[o] ^ img[o] for o in first)
+            img = head + sealed(region, format, key, iv, False, True)[len(head):]
+            if crc32(img[:length]) == crc:
+                return img[:length], True
+    return None
 
 
 Emmc = emmc.Emmc                 # Emmc(B): BP1/BP2 bytearrays of B bytes; an erase zeroes one erase group

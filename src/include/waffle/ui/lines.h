@@ -184,7 +184,13 @@ enum s15_osw_why {
 	S15_OSW_WHY_FLUSH,	/* S-03.068 */
 	S15_OSW_WHY_READS_DIFFER,	/* the file read differently twice */
 	S15_OSW_WHY_NOT_OS,	/* S-05.024 would refuse the image */
-	S15_OSW_WHY_MOVED	/* S-15.204: its place in /os is another file's now */
+	S15_OSW_WHY_MOVED,	/* S-15.204: its place in /os is another file's now */
+	/* S-15.231, saving the installed OS: */
+	S15_OSW_WHY_NO_OS,	/* no boot partition holds an OS to start */
+	S15_OSW_WHY_ENCRYPTED,	/* it is stored encrypted, and could not be opened */
+	S15_OSW_WHY_CRC,	/* its CRC-32 is not its header's (S-03.044) */
+	S15_OSW_WHY_DRIVE_FULL,	/* value the bytes needed, limit those free */
+	S15_OSW_WHY_SAVE	/* the file was not written; value: the errno */
 };
 
 /* S-05.035, S-15.194: what a file start found of /yaffs2/os.ldr. */
@@ -394,6 +400,17 @@ void s15_osw_emmc_line(struct s15_buf *out, enum s15_style *style,
 extern const char s15_osw_written[];
 extern const char s15_osw_select0_failed[];	/* S15_ST_WARN, S-03.063 */
 extern const char s15_osw_back[];
+
+/* ---- S-15.231: the installed OS saved as an OS file ---------------- */
+
+extern const char s15_os_save_item[];		/* S15_ST_ITEM, System's digit 4 */
+extern const char s15_os_save_reading[];
+extern const char s15_os_save_failed[];		/* S15_ST_ERROR */
+extern const char s15_os_save_listed[];		/* S15_ST_DIM */
+/* The row while the file is written, and the result's (S15_ST_OK): saved,
+ * or there already. */
+void s15_os_save_row(struct s15_buf *out, unsigned p);
+void s15_os_saved_row(struct s15_buf *out, const char *name, bool there);
 
 /* ---- S-15.194: Start /os.ldr once (does not write) ----------- */
 

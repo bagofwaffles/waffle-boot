@@ -1396,6 +1396,174 @@ enum s15_os_write s09_files_os_write_from(struct s09_files *f, const char *path,
 	return end->result;
 }
 
+/* ---- the installed OS saved as an OS file: S-15.231 ---- */
+
+#define SAVE_TEMP S15_OS_DIR "/.saving"		/* no OS file's name (S-15.203) */
+#define SAVE_PIECE 0x10000u
+#define SAVE_RESERVE 0x400000u			/* kept free, as S-11.033 keeps it */
+
+static size_t put_text(char *out, size_t n, size_t cap, const char *s)
+{
+	while (*s != '\0' && n + 1u < cap)
+		out[n++] = *s++;
+	out[n] = '\0';
+	return n;
+}
+
+/* os-<version>.ldr, and with the image's CRC-32 when sum or when there is no
+ * version: os-<version>-<crc>.ldr, os-<crc>.ldr. */
+static void saved_name(char out[S15_OS_SAVED_NAME], const char *version, bool sum, uint32_t crc)
+{
+	static const char hex[] = "0123456789abcdef";
+	char h[9];
+	size_t n = put_text(out, 0, S15_OS_SAVED_NAME, "os-");
+
+	for (unsigned i = 0; i < 8u; i++)
+		h[i] = hex[(crc >> (28u - 4u * i)) & 15u];
+	h[8] = '\0';
+	n = put_text(out, n, S15_OS_SAVED_NAME - 14u, version);	/* room for the rest */
+	if (sum) {
+		if (version[0] != '\0')
+			n = put_text(out, n, S15_OS_SAVED_NAME, "-");
+		n = put_text(out, n, S15_OS_SAVED_NAME, h);
+	}
+	(void)put_text(out, n, S15_OS_SAVED_NAME, ".ldr");
+}
+
+static bool not_saved(struct s15_os_saved *out, enum s15_osw_why why, uint32_t value,
+		      uint32_t limit)
+{
+	out->why = why;
+	out->value = value;
+	out->limit = limit;
+	return false;
+}
+
+/* The installed OS as a start loads it, its CRC-32 and S-05.024's check
+ * passed; *ld its length and header. */
+static bool save_load(const struct s03_env *env, uint8_t *image, uint32_t cap,
+		      struct s03_load *ld, struct s15_os_saved *out)
+{
+	s03_load_os(env, image, cap, ld);
+	switch (ld->result) {
+	case S03_LOAD_OK:
+		break;
+	case S03_LOAD_ENCRYPTED:
+		return not_saved(out, S15_OSW_WHY_ENCRYPTED, 0, 0);
+	case S03_LOAD_CRC:
+		return not_saved(out, s03_header_mode(&ld->header) == S03_MODE_ENCRYPTED ?
+				      S15_OSW_WHY_ENCRYPTED : S15_OSW_WHY_CRC, 0, 0);
+	case S03_LOAD_IO:
+		out->part = ld->step_part;
+		return ld->step == S03_STEP_IMAGE || ld->step == S03_STEP_HEADER ?
+		       not_saved(out, S15_OSW_WHY_EMMC_READ, ld->sector, 0) :
+		       not_saved(out, S15_OSW_WHY_SELECT, 0, 0);
+	case S03_LOAD_NO_ACTIVE:
+	case S03_LOAD_ZERO_LENGTH:
+	case S03_LOAD_TOO_LONG:
+	case S03_LOAD_PAST_PARTITION:
+	case S03_LOAD_FORMAT:
+	default:
+		return not_saved(out, S15_OSW_WHY_NO_OS, 0, 0);
+	}
+	if (s05_check_image(image, ld->length) != S05_ACCEPT)
+		return not_saved(out, S15_OSW_WHY_NOT_OS, 0, 0);
+	return true;
+}
+
+/* The image into SAVE_TEMP, closed, then read back the same. */
+static bool save_write(struct s09_files *f, const uint8_t *image, uint32_t len,
+		       const struct s15_osw_report *rep, struct s15_os_saved *out)
+{
+	uint32_t at = 0, err;
+	int32_t fd;
+	int same;
+
+	if (!s09_files_mkdirs(f, SAVE_TEMP))
+		return not_saved(out, S15_OSW_WHY_SAVE, f->err, 0);
+	fd = s09_files_open(f, SAVE_TEMP, S09_O_WRONLY | S09_O_CREAT | S09_O_TRUNC);
+	if (fd < 0)
+		return not_saved(out, S15_OSW_WHY_SAVE, f->err, 0);
+	while (at < len) {
+		const uint32_t k = len - at < SAVE_PIECE ? len - at : SAVE_PIECE;
+
+		if (s09_files_write(f, fd, image + at, k) < 0)
+			break;
+		at += k;
+		if (rep != NULL && rep->progress != NULL)
+			rep->progress(rep->ctx, at, len);
+	}
+	err = f->err;
+	if (at < len) {
+		(void)s09_files_close(f, fd);
+		return not_saved(out, S15_OSW_WHY_SAVE, err, 0);
+	}
+	if (s09_files_close_sync(f, fd) != 0)	/* the last write may fail here */
+		return not_saved(out, S15_OSW_WHY_SAVE, f->err, 0);
+	same = osw_same(f, SAVE_TEMP, image, len);
+	if (same < 0)
+		return not_saved(out, S15_OSW_WHY_READ, f->err, 0);
+	if (same == 0)
+		return not_saved(out, S15_OSW_WHY_READS_DIFFER, 0, 0);
+	return true;
+}
+
+bool s09_files_os_save(struct s09_files *f, const struct s03_env *env, uint8_t *image,
+		       uint32_t cap, const char *version, const struct s15_osw_report *rep,
+		       struct s15_os_saved *out)
+{
+	char path[sizeof S15_OS_DIR + S15_OS_SAVED_NAME];
+	struct s03_load ld;
+	uint64_t room = 0;
+	bool sum = version[0] == '\0', wrong = false;
+
+	*out = (struct s15_os_saved){ 0 };
+	if (!save_load(env, image, cap, &ld, out))
+		return false;
+	if (!f->mounted && !s09_files_volume_refused(f))
+		(void)s09_files_mount(f);
+	if (!s09_files_for_write(f))
+		return not_saved(out, S15_OSW_WHY_REFUSED, 0, 0);
+	/* A file of this name: this OS, and nothing is left to do, or another
+	 * OS, which keeps its name. One named by this CRC-32 that differs is
+	 * damaged, and is written again. */
+	for (;;) {
+		int same;
+
+		saved_name(out->name, version, sum, ld.header.crc);
+		(void)put_text(path, put_text(path, 0, sizeof path, S15_OS_DIR "/"), sizeof path,
+			       out->name);
+		same = osw_same(f, path, image, ld.length);
+		if (same < 0 && f->err != S09_ENOENT)
+			return not_saved(out, S15_OSW_WHY_READ, f->err, 0);
+		if (same > 0) {
+			out->ok = out->there = true;
+			return true;
+		}
+		wrong = same == 0;
+		if (!wrong || sum)
+			break;
+		sum = true;
+	}
+	if (!s09_files_free_space(f, &room))
+		return not_saved(out, S15_OSW_WHY_READ, f->err, 0);
+	if (room < (uint64_t)ld.length + SAVE_RESERVE)
+		return not_saved(out, S15_OSW_WHY_DRIVE_FULL, ld.length + SAVE_RESERVE,
+				 (uint32_t)room);
+	if (!save_write(f, image, ld.length, rep, out)) {
+		(void)s09_files_unlink(f, SAVE_TEMP);
+		return false;
+	}
+	if ((wrong && s09_files_unlink(f, path) != 0) ||
+	    s09_files_rename(f, SAVE_TEMP, path) != 0 || s09_files_flush(f) != 0) {
+		(void)not_saved(out, S15_OSW_WHY_SAVE, f->err, 0);
+		(void)s09_files_unlink(f, SAVE_TEMP);
+		return false;
+	}
+	out->ok = true;
+	return true;
+}
+
 /* ---- the eMMC ---- */
 
 static int bridge_read(void *ctx, uint32_t sector, uint32_t count, uint8_t *buf)

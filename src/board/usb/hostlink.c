@@ -951,27 +951,6 @@ static void ram_progress(struct opxy_master *m, uint32_t done, uint32_t total)
 		wb_usb_task();
 }
 
-/* S-09.084: the image into the slave's staging area, in order from 0 */
-static bool push_ram(struct opxy_master *m, const uint8_t *img, uint32_t len,
-		     void (*progress)(struct opxy_master *m, uint32_t done, uint32_t total))
-{
-	uint32_t at = 0, err = 0;
-	bool ok = true;
-
-	opxy_bridge_fast(m);
-	while (ok && at < len) {
-		const uint32_t most = s09_master_write_max(&m->bridge);
-		const uint32_t k = len - at < most ? len - at : most;
-
-		ok = s09_master_stage_write(&m->bridge, at, img + at, k, &err) == 0;
-		at += ok ? k : 0u;
-		if (ok && at < len && progress != NULL)
-			progress(m, at, len);
-	}
-	opxy_bridge_plain(m);
-	return ok;
-}
-
 enum s05_fail opxy_ram_start(struct opxy_master *m, const uint8_t *img, uint32_t len,
 			     void (*progress)(struct opxy_master *m, uint32_t done,
 					      uint32_t total))
@@ -984,7 +963,7 @@ enum s05_fail opxy_ram_start(struct opxy_master *m, const uint8_t *img, uint32_t
 	if (wb_has(opxy_dev(m), WB_F_SECOND_CPU)) {
 		if (!m->slave_present || m->bridge.absent)
 			return S05_FAIL_SLAVE;
-		if (!push_ram(m, img, len, progress))
+		if (!opxy_bridge_push(m, img, len, progress))
 			return m->bridge.absent ? S05_FAIL_SLAVE : S05_FAIL_NO_OS;
 	}
 	if (progress != NULL)
